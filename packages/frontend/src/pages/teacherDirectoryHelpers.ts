@@ -230,21 +230,6 @@ export function toggleDivisionSelection(
 	return [...next];
 }
 
-const ACCOMPANIST_POLICY_HINTS: Record<
-	MembershipDivisionSelectionPolicy,
-	string
-> = {
-	exactly_one: "Select exactly 1 division.",
-	one_to_two: "Select 1 or 2 divisions.",
-	one_to_all: "Select 1 or more divisions.",
-};
-
-export function formatAccompanistDivisionPolicyHint(
-	policy: MembershipDivisionSelectionPolicy,
-): string {
-	return ACCOMPANIST_POLICY_HINTS[policy];
-}
-
 export function isAccompanistDivisionCheckboxDisabled(
 	policy: MembershipDivisionSelectionPolicy,
 	selectedIds: readonly string[],

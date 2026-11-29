@@ -1,4 +1,16 @@
-import { createEffect, createSignal, For, onMount, Show } from "solid-js";
+import {
+	getMembershipDivisionSelectionError,
+	getMembershipDivisionSelectionInstructions,
+	type MembershipDivisionSelectionPolicy,
+} from "@festival/common";
+import {
+	createEffect,
+	createMemo,
+	createSignal,
+	For,
+	onMount,
+	Show,
+} from "solid-js";
 import { Button } from "../components/Button.js";
 import {
 	CHECKBOX_HELP_TEXT,
@@ -31,7 +43,22 @@ export function AccompanistMembershipPage(props: { slug: string }) {
 	const [divisions, setDivisions] = createSignal<
 		Array<{ id: string; displayName: string }>
 	>([]);
+	const [policy, setPolicy] =
+		createSignal<MembershipDivisionSelectionPolicy>("exactly_one");
 	const [selected, setSelected] = createSignal<string[]>([]);
+	const [showDivisionValidation, setShowDivisionValidation] =
+		createSignal(false);
+	const [divisionSaveError, setDivisionSaveError] = createSignal("");
+	const selectionError = createMemo(() =>
+		showDivisionValidation()
+			? getMembershipDivisionSelectionError(
+					policy(),
+					selected(),
+					divisions().length,
+				)
+			: null,
+	);
+	const divisionError = () => selectionError() ?? divisionSaveError();
 	const [publicDirectoryOptIn, setPublicDirectoryOptIn] = createSignal(true);
 	const [membershipActivated, setMembershipActivated] = createSignal(false);
 	const [loading, setLoading] = createSignal(true);
@@ -64,6 +91,7 @@ export function AccompanistMembershipPage(props: { slug: string }) {
 			setPhone(profile.profile.phone ?? "");
 			setCity(profile.profile.mailingAddress?.city ?? "");
 			setDivisions(form.divisions);
+			setPolicy(form.policy.policy);
 			setSelected(
 				form.policy.policy === "one_to_all"
 					? form.divisions.map((division) => division.id)
@@ -122,16 +150,22 @@ export function AccompanistMembershipPage(props: { slug: string }) {
 	}
 
 	function toggle(id: string) {
+		setDivisionSaveError("");
 		setSelected((current) =>
 			current.includes(id)
 				? current.filter((entry) => entry !== id)
 				: [...current, id],
 		);
+		setShowDivisionValidation(true);
 	}
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
 		if (submitting()) return;
 		setError("");
+		setDivisionSaveError("");
+		setShowDivisionValidation(true);
+		if (selectionError()) return;
+		const divisionIds = selected();
 		setSubmitting(true);
 		let activated = membershipActivated();
 		try {
@@ -141,7 +175,7 @@ export function AccompanistMembershipPage(props: { slug: string }) {
 					email: email(),
 					city: city(),
 					phone: phone(),
-					divisionIds: selected(),
+					divisionIds,
 				});
 				activated = true;
 				setMembershipActivated(true);
@@ -149,18 +183,24 @@ export function AccompanistMembershipPage(props: { slug: string }) {
 			await upsertCustomerAccompanistProfile(props.slug, csrfToken(), {
 				displayName: name().trim(),
 				publicDirectoryOptIn: publicDirectoryOptIn(),
-				divisionIds: selected(),
+				divisionIds,
 			});
 			window.location.assign(
 				buildOrgCustomerAccountMembershipsPath(props.slug),
 			);
 		} catch (reason) {
+			const invalidDivision =
+				reason instanceof ApiError && reason.code === "invalid_division";
+			if (invalidDivision) setDivisionSaveError(reason.message);
 			if (activated) {
-				const detail = reason instanceof Error ? ` (${reason.message})` : "";
+				const detail =
+					!invalidDivision && reason instanceof Error
+						? ` (${reason.message})`
+						: "";
 				setError(
 					`Your accompanist membership was activated, but your Public Directory preference could not be saved${detail}. You can update your directory listing on Account Memberships.`,
 				);
-			} else {
+			} else if (!invalidDivision) {
 				setError(
 					reason instanceof Error
 						? reason.message
@@ -264,7 +304,11 @@ export function AccompanistMembershipPage(props: { slug: string }) {
 							required
 						/>
 					</label>
-					<fieldset class="field">
+					<fieldset
+						class="field"
+						aria-describedby="accompanist-division-instructions accompanist-division-error"
+						aria-invalid={Boolean(divisionError())}
+					>
 						<legend class="help-legend">
 							Divisions
 							<HelpTooltip
@@ -273,18 +317,29 @@ export function AccompanistMembershipPage(props: { slug: string }) {
 								text={CUSTOMER_HELP_TEXT.accompanistDivisions}
 							/>
 						</legend>
+						<p class="muted" id="accompanist-division-instructions">
+							{getMembershipDivisionSelectionInstructions(policy())}
+						</p>
 						<For each={divisions()}>
 							{(division) => (
 								<label class="membership-consent">
 									<input
 										type="checkbox"
 										checked={selected().includes(division.id)}
+										disabled={submitting()}
 										onChange={() => toggle(division.id)}
 									/>
 									<span>{division.displayName}</span>
 								</label>
 							)}
 						</For>
+						<p
+							class="field-error"
+							id="accompanist-division-error"
+							aria-live="polite"
+						>
+							{divisionError()}
+						</p>
 					</fieldset>
 					<div class="checkbox-help-row">
 						<label class="membership-consent">

@@ -4,6 +4,7 @@ import {
 	BILLING_LEDGER_DIRECTIONS,
 	BILLING_LEDGER_ENTRY_TYPES,
 } from "./billing.js";
+import { getMembershipDivisionSelectionInstructions } from "./entitlements.js";
 import { nonEmptyText } from "./schema-utils.js";
 
 export const AdminCheckoutIntentSchema = v.object({
@@ -139,7 +140,12 @@ export const RetireMembershipProductPayloadSchema = v.object({
 
 export const CustomerMembershipCheckoutPayloadSchema = v.strictObject({
 	offeringId: nonEmptyText("Offering ID", 200),
-	divisionId: nonEmptyText("Division ID", 200),
+	divisionId: v.pipe(
+		v.string(getMembershipDivisionSelectionInstructions("exactly_one")),
+		v.trim(),
+		v.minLength(1, getMembershipDivisionSelectionInstructions("exactly_one")),
+		v.maxLength(200, "Division ID must be 200 characters or less."),
+	),
 	staffAccessConsent: v.literal(true, "Staff access consent is required."),
 });
 

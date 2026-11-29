@@ -7,13 +7,75 @@ import {
 	calendarDaysUntil,
 	deriveEntitlementDates,
 	deriveEntitlementLifecycle,
+	getMembershipDivisionSelectionError,
+	getMembershipDivisionSelectionInstructions,
 	INITIAL_TEACHER_MEMBERSHIP_DURATION_DAYS,
 	isClassEntitlementStatus,
 	isEntitlementClass,
 	MAX_ENTITLEMENT_DURATION_DAYS,
 	normalizeVerifiedShopifyIdentityEmail,
 	TEACHER_MEMBERSHIP_RENEWAL_WINDOW_DAYS,
+	validateMembershipDivisionSelection,
 } from "../src/entitlements.js";
+
+describe("Membership division selection", () => {
+	it.each([
+		{
+			policy: "exactly_one",
+			instructions: "Select one division.",
+			errorsByCount: [
+				"Select one division.",
+				null,
+				"You can select only one division. Deselect the extra divisions.",
+				"You can select only one division. Deselect the extra divisions.",
+			],
+		},
+		{
+			policy: "one_to_two",
+			instructions: "Select one or two divisions.",
+			errorsByCount: [
+				"Select at least one division.",
+				null,
+				null,
+				"You can select at most two divisions. Deselect the extra divisions.",
+			],
+		},
+		{
+			policy: "one_to_all",
+			instructions:
+				"Select at least one division. You may select multiple divisions.",
+			errorsByCount: ["Select at least one division.", null, null, null],
+		},
+	] as const)("provides policy instructions and validates $policy", ({
+		policy,
+		instructions,
+		errorsByCount,
+	}) => {
+		const divisions = ["piano", "strings", "winds"];
+		expect(getMembershipDivisionSelectionInstructions(policy)).toBe(
+			instructions,
+		);
+		for (const [count, error] of errorsByCount.entries()) {
+			const selected = divisions.slice(0, count);
+			expect(
+				getMembershipDivisionSelectionError(policy, selected, divisions.length),
+			).toBe(error);
+			const validate = () =>
+				validateMembershipDivisionSelection(policy, selected, divisions.length);
+			if (error) expect(validate).toThrow(error);
+			else expect(validate).not.toThrow();
+		}
+		expect(
+			getMembershipDivisionSelectionError(policy, ["piano", "piano"], 3),
+		).toBe("Each membership division may be selected only once.");
+	});
+
+	it("limits the unrestricted policy to the active division count", () => {
+		expect(
+			getMembershipDivisionSelectionError("one_to_all", ["piano", "winds"], 1),
+		).toBe("Select only the divisions currently available.");
+	});
+});
 
 describe("Teacher Membership entitlement contracts", () => {
 	it("allows the bounded accompanist entitlement class without changing grant rules", () => {

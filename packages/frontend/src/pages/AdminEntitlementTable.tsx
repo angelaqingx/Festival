@@ -1,9 +1,10 @@
 // biome-ignore-all lint/a11y/useSemanticElements: Listing tables use the shared grid layout with explicit table roles.
 // biome-ignore-all lint/a11y/useFocusableInteractive: Table rows and headers are static. The controls inside them are focusable.
-import type {
-	EntitlementReportDivisionOption,
-	EntitlementReportEntry,
-	ProfileApprovalStatus,
+import {
+	type EntitlementReportDivisionOption,
+	type EntitlementReportEntry,
+	getMembershipDivisionSelectionInstructions,
+	type ProfileApprovalStatus,
 } from "@festival/common";
 import { createSignal, For, Show } from "solid-js";
 import {
@@ -63,6 +64,7 @@ function EntitlementDivisionCell(props: {
 				<select
 					class="entitlement-report-division-select"
 					aria-label={`Division for ${props.customer}`}
+					aria-describedby={`entitlement-division-${props.entry.id}-instructions`}
 					disabled={props.busy}
 					onChange={(event) => props.onChange(event.currentTarget)}
 				>
@@ -88,6 +90,12 @@ function EntitlementDivisionCell(props: {
 						)}
 					</For>
 				</select>
+				<small
+					class="entitlement-report-secondary"
+					id={`entitlement-division-${props.entry.id}-instructions`}
+				>
+					{getMembershipDivisionSelectionInstructions("exactly_one")}
+				</small>
 			</Show>
 		</div>
 	);

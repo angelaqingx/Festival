@@ -656,6 +656,7 @@ describe("CustomerTeacherDirectoryCard role division controls", () => {
 			async (h) => {
 				const card = findCard(h.docRoot, "accompanist-directory-card-heading");
 				if (!card) throw new Error("Missing accompanist card");
+				expect(textOf(card)).toContain("Select one division.");
 				toggleBox(divBox(card, "Strings"));
 				expect(Boolean(divBox(card, "Piano")?.props.checked)).toBe(false);
 				expect(Boolean(divBox(card, "Strings")?.props.checked)).toBe(true);
@@ -676,13 +677,16 @@ describe("CustomerTeacherDirectoryCard role division controls", () => {
 			async (h) => {
 				const card = findCard(h.docRoot, "accompanist-directory-card-heading");
 				if (!card) throw new Error("Missing accompanist card");
+				expect(textOf(card)).toContain("Select one or two divisions.");
 				toggleBox(divBox(card, "Strings"));
 				expect(isDisabled(divBox(card, "Voice") ?? mkNode("input"))).toBe(true);
 				toggleBox(divBox(card, "Piano"));
 				toggleBox(divBox(card, "Strings"));
+				expect(textOf(card)).toContain("Select at least one division.");
 				await submitCard(card);
 				expect(h.puts).toHaveLength(0);
 				toggleBox(divBox(card, "Piano"));
+				expect(textOf(card)).not.toContain("Select at least one division.");
 				toggleBox(divBox(card, "Strings"));
 				await submitCard(card);
 				expect(h.puts[0]?.body.divisionIds).toEqual([d1, d2]);
@@ -697,6 +701,9 @@ describe("CustomerTeacherDirectoryCard role division controls", () => {
 			async (h) => {
 				const card = findCard(h.docRoot, "accompanist-directory-card-heading");
 				if (!card) throw new Error("Missing accompanist card");
+				expect(textOf(card)).toContain(
+					"Select at least one division. You may select multiple divisions.",
+				);
 				expect(isDisabled(divBox(card, "Voice") ?? mkNode("input"))).toBe(
 					false,
 				);
@@ -706,6 +713,66 @@ describe("CustomerTeacherDirectoryCard role division controls", () => {
 			},
 		);
 	});
+
+	it("lets existing accompanists correct selections after the policy changes", () => {
+		const [piano, strings, voice] = MOCK_DIVS.map((division) => division.id);
+		return withHarness(
+			{
+				memberships: [am("active")],
+				accompanistPolicy: "one_to_two",
+				accompanistProfile: mkAccProf([piano, strings, voice]),
+			},
+			async (h) => {
+				const card = findCard(h.docRoot, "accompanist-directory-card-heading");
+				if (!card) throw new Error("Missing accompanist card");
+				const validation =
+					"You can select at most two divisions. Deselect the extra divisions.";
+				expect(textOf(card)).toContain(validation);
+				expect(Boolean(divBox(card, "Voice")?.props.checked)).toBe(true);
+				await submitCard(card);
+				expect(h.puts).toHaveLength(0);
+				toggleBox(divBox(card, "Voice"));
+				expect(textOf(card)).not.toContain(validation);
+				await submitCard(card);
+				expect(h.puts[0]?.body).toEqual({
+					displayName: "Ava Piano",
+					publicDirectoryOptIn: true,
+					divisionIds: [piano, strings],
+				});
+			},
+		);
+	});
+
+	it("lets accompanists remove unavailable divisions without losing active selections", () =>
+		withHarness(
+			{
+				memberships: [am("active")],
+				accompanistPolicy: "one_to_two",
+				accompanistProfile: mkAccProf([MOCK_DIVS[0].id, "inactive-division"]),
+			},
+			async (h) => {
+				const card = findCard(h.docRoot, "accompanist-directory-card-heading");
+				if (!card) throw new Error("Missing accompanist card");
+				await submitCard(card);
+				expect(h.puts).toHaveLength(0);
+				expect(textOf(card)).toContain(
+					"Some selected divisions are no longer available.",
+				);
+				const remove = allEls(card).find(
+					(el) =>
+						el.tag === "button" &&
+						textOf(el) === "Remove unavailable divisions",
+				);
+				if (!remove) throw new Error("Missing unavailable divisions action");
+				fireDom(remove, "onClick");
+				expect(textOf(card)).not.toContain(
+					"Some selected divisions are no longer available.",
+				);
+				expect(Boolean(divBox(card, "Piano")?.props.checked)).toBe(true);
+				await submitCard(card);
+				expect(h.puts[0]?.body.divisionIds).toEqual([MOCK_DIVS[0].id]);
+			},
+		));
 
 	it("renders dual-role account with read-only Teacher divisions alongside editable Accompanist divisions", () =>
 		withHarness(

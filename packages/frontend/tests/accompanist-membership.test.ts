@@ -3,7 +3,10 @@ import { existsSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as babel from "@babel/core";
-import type { AccompanistProfileRecord } from "@festival/common";
+import type {
+	AccompanistProfileRecord,
+	MembershipDivisionSelectionPolicy,
+} from "@festival/common";
 import solidPreset from "babel-preset-solid";
 import { createRenderer } from "solid-js/universal";
 import TypeScript from "typescript";
@@ -268,6 +271,19 @@ const pageMod = (await import(
 const RenderedAccompanistPage = pageMod.AccompanistMembershipPage;
 
 const DIV_ID = "11111111-1111-4111-8111-111111111111";
+const POLICY_TEST_DIVISIONS = [
+	{ id: DIV_ID, displayName: "Piano", displayOrder: 1 },
+	{
+		id: "22222222-2222-4222-8222-222222222222",
+		displayName: "Strings",
+		displayOrder: 2,
+	},
+	{
+		id: "33333333-3333-4333-8333-333333333333",
+		displayName: "Voice",
+		displayOrder: 3,
+	},
+];
 const flushUi = () => new Promise<void>((r) => setTimeout(r, 15));
 function sampleAccompanistProfile(optIn: boolean): AccompanistProfileRecord {
 	return {
@@ -291,6 +307,9 @@ async function withAccompanistDom(
 	opts: {
 		authenticated?: boolean;
 		existingProfile?: AccompanistProfileRecord | null;
+		policy?: MembershipDivisionSelectionPolicy;
+		divisions?: typeof POLICY_TEST_DIVISIONS;
+		rejectMoreThanOneDivision?: boolean;
 	},
 	fn: (ctx: {
 		root: DNode;
@@ -330,11 +349,26 @@ async function withAccompanistDom(
 			});
 		if (u.endsWith("/customer/accompanist-membership") && method === "GET")
 			return Response.json({
-				policy: { policy: "one_to_all" },
-				divisions: [{ id: DIV_ID, displayName: "Piano", displayOrder: 1 }],
+				policy: { policy: opts.policy ?? "one_to_all" },
+				divisions: opts.divisions ?? POLICY_TEST_DIVISIONS.slice(0, 1),
 			});
 		if (u.endsWith("/customer/accompanist-membership") && method === "POST") {
-			mutations.push({ method, url: u, body: parseBody(init) });
+			const body = parseBody(init);
+			mutations.push({ method, url: u, body });
+			if (
+				opts.rejectMoreThanOneDivision &&
+				Array.isArray(body.divisionIds) &&
+				body.divisionIds.length > 1
+			) {
+				return Response.json(
+					{
+						error:
+							"You can select only one division. Deselect the extra divisions.",
+						code: "invalid_division",
+					},
+					{ status: 400 },
+				);
+			}
 			return Response.json({
 				membership: {
 					id: "m-1",
@@ -423,7 +457,123 @@ async function withAccompanistDom(
 	}
 }
 
+function findLabeledInput(root: DNode, labelText: string): DNode {
+	const label = allEls(root).find(
+		(el) => el.tag === "label" && textOf(el) === labelText,
+	);
+	const input = label && allEls(label).find((el) => el.tag === "input");
+	if (!input) throw new Error(`Missing input labeled ${labelText}`);
+	return input;
+}
+
+function divisionErrorText(root: DNode): string {
+	const error = allEls(root).find(
+		(el) => el.props.id === "accompanist-division-error",
+	);
+	if (!error) throw new Error("Missing division validation message");
+	return textOf(error);
+}
+
 describe("AccompanistMembershipPage rendered DOM interactions", () => {
+	it.each([
+		["exactly_one", "Select one division.", "Select one division."],
+		[
+			"one_to_two",
+			"Select one or two divisions.",
+			"Select at least one division.",
+		],
+		[
+			"one_to_all",
+			"Select at least one division. You may select multiple divisions.",
+			"Select at least one division.",
+		],
+	] as const)("shows instructions and validates a missing division for %s", (policy, instructions, emptyError) =>
+		withAccompanistDom({ policy }, async (ctx) => {
+			const hint = allEls(ctx.root).find(
+				(el) => el.props.id === "accompanist-division-instructions",
+			);
+			expect(hint && textOf(hint)).toBe(instructions);
+			expect(divisionErrorText(ctx.root)).toBe("");
+
+			const city = findLabeledInput(ctx.root, "City");
+			const enterCity = city.props.onInput as (event: {
+				currentTarget: { value: string };
+			}) => void;
+			enterCity({ currentTarget: { value: "Everett" } });
+			const piano = findLabeledInput(ctx.root, "Piano");
+			ctx.setCheckbox(piano, false);
+			expect(divisionErrorText(ctx.root)).toBe(emptyError);
+			await ctx.submitForm();
+			expect(ctx.mutations).toHaveLength(0);
+			expect(piano.props.checked).toBe(false);
+			expect(city.props.value).toBe("Everett");
+
+			ctx.setCheckbox(piano, true);
+			expect(divisionErrorText(ctx.root)).toBe("");
+			await ctx.submitForm();
+			expect(ctx.mutations[0]?.body).toMatchObject({
+				city: "Everett",
+				divisionIds: [DIV_ID],
+			});
+		}));
+
+	it.each([
+		[
+			"exactly_one",
+			["Strings"],
+			"You can select only one division. Deselect the extra divisions.",
+		],
+		[
+			"one_to_two",
+			["Strings", "Voice"],
+			"You can select at most two divisions. Deselect the extra divisions.",
+		],
+	] as const)("explains and clears the over-limit selection for %s", (policy, labels, expectedError) =>
+		withAccompanistDom(
+			{ policy, divisions: POLICY_TEST_DIVISIONS },
+			async (ctx) => {
+				for (const label of labels)
+					ctx.setCheckbox(findLabeledInput(ctx.root, label), true);
+				expect(divisionErrorText(ctx.root)).toBe(expectedError);
+				await ctx.submitForm();
+				expect(ctx.mutations).toHaveLength(0);
+				for (const label of labels)
+					expect(findLabeledInput(ctx.root, label).props.checked).toBe(true);
+
+				ctx.setCheckbox(findLabeledInput(ctx.root, "Piano"), false);
+				expect(divisionErrorText(ctx.root)).toBe("");
+				await ctx.submitForm();
+				expect(ctx.mutations[0]?.body.divisionIds).toEqual(
+					POLICY_TEST_DIVISIONS.slice(1, 1 + labels.length).map(
+						(division) => division.id,
+					),
+				);
+			},
+		));
+
+	it("clears server division feedback when the selection is corrected", () =>
+		withAccompanistDom(
+			{
+				policy: "one_to_two",
+				divisions: POLICY_TEST_DIVISIONS,
+				rejectMoreThanOneDivision: true,
+			},
+			async (ctx) => {
+				const strings = findLabeledInput(ctx.root, "Strings");
+				ctx.setCheckbox(strings, true);
+				expect(divisionErrorText(ctx.root)).toBe("");
+				await ctx.submitForm();
+				expect(divisionErrorText(ctx.root)).toBe(
+					"You can select only one division. Deselect the extra divisions.",
+				);
+				expect(strings.props.checked).toBe(true);
+				ctx.setCheckbox(strings, false);
+				expect(divisionErrorText(ctx.root)).toBe("");
+				await ctx.submitForm();
+				expect(ctx.mutations[2]?.body.divisionIds).toEqual([DIV_ID]);
+			},
+		));
+
 	it("pre-checks Public Directory opt-in for new accompanists and submits $0 registration + profile upsert without consent", () =>
 		withAccompanistDom({ existingProfile: null }, async (ctx) => {
 			const checkbox = ctx.findDirectoryCheckbox();
