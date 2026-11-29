@@ -33,16 +33,30 @@ export function ThemeToggle() {
 	return (
 		<button
 			type="button"
-			class="parent-header-button theme-toggle"
+			class="theme-toggle"
 			role="switch"
 			aria-label="High contrast"
 			aria-checked={enabled()}
+			title="High contrast"
 			onClick={toggle}
 		>
-			<span aria-hidden="true">
-				<span class="theme-toggle-label-prefix">High </span>Contrast
+			<span class="theme-toggle-label" aria-hidden="true">
+				Light
+				<br />
+				theme
 			</span>
-			<span class="theme-toggle-track" aria-hidden="true" />
+			<span class="theme-toggle-track" aria-hidden="true">
+				<span class="theme-toggle-thumb">
+					<span class="material-symbols-outlined">
+						{enabled() ? "dark_mode" : "light_mode"}
+					</span>
+				</span>
+			</span>
+			<span class="theme-toggle-label" aria-hidden="true">
+				High
+				<br />
+				contrast
+			</span>
 		</button>
 	);
 }
