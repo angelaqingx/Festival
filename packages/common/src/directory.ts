@@ -1,4 +1,8 @@
 import * as v from "valibot";
+import {
+	getMembershipDivisionSelectionError,
+	getMembershipDivisionSelectionInstructions,
+} from "./entitlements.js";
 import { PROFILE_APPROVAL_STATUSES } from "./profile.js";
 import { nonEmptyText } from "./schema-utils.js";
 
@@ -40,11 +44,18 @@ export const UpdateProfileApprovalBodySchema = v.object({
 	approvalStatus: v.picklist(PROFILE_APPROVAL_STATUSES),
 });
 
-export const UpdateTeacherProfileDivisionsBodySchema = v.strictObject({
-	divisionIds: v.pipe(
-		v.array(nonEmptyText("Division ID", 200)),
-		v.length(1, "Exactly one division is required."),
+const teacherProfileDivisionIdsSchema = v.pipe(
+	v.array(nonEmptyText("Division ID", 200)),
+	v.length(
+		1,
+		({ input }) =>
+			getMembershipDivisionSelectionError("exactly_one", input, 1) ??
+			getMembershipDivisionSelectionInstructions("exactly_one"),
 	),
+);
+
+export const UpdateTeacherProfileDivisionsBodySchema = v.strictObject({
+	divisionIds: teacherProfileDivisionIdsSchema,
 });
 export type UpdateTeacherProfileDivisionsBody = v.InferOutput<
 	typeof UpdateTeacherProfileDivisionsBodySchema
@@ -52,10 +63,7 @@ export type UpdateTeacherProfileDivisionsBody = v.InferOutput<
 
 export const UpdateAdminTeacherProfileDivisionsInputSchema = v.strictObject({
 	profileId: nonEmptyText("Profile ID", 200),
-	divisionIds: v.pipe(
-		v.array(nonEmptyText("Division ID", 200)),
-		v.length(1, "Exactly one division is required."),
-	),
+	divisionIds: teacherProfileDivisionIdsSchema,
 });
 export type UpdateAdminTeacherProfileDivisionsInput = v.InferOutput<
 	typeof UpdateAdminTeacherProfileDivisionsInputSchema

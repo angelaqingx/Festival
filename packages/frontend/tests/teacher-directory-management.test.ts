@@ -46,9 +46,6 @@ type TeacherDirectoryHelpersModule = typeof customerHelpersMod & {
 			"public_directory_opt_in"
 		> | null,
 	) => boolean;
-	formatAccompanistDivisionPolicyHint?: (
-		policy: MembershipDivisionSelectionPolicy,
-	) => string;
 	isAccompanistDivisionCheckboxDisabled?: (
 		policy: MembershipDivisionSelectionPolicy,
 		selectedIds: readonly string[],
@@ -366,30 +363,17 @@ describe("customer teacher profile state and visibility helpers", () => {
 		).toBe("hidden_by_admin");
 	});
 
-	it("enforces accompanist division policy hints, checkbox disabling, and toggle transitions", async () => {
+	it("enforces accompanist division checkbox disabling and toggle transitions", async () => {
 		const h = await loadCustomerHelpers();
-		expect(typeof h.formatAccompanistDivisionPolicyHint).toBe("function");
 		expect(typeof h.isAccompanistDivisionCheckboxDisabled).toBe("function");
 		expect(typeof h.toggleAccompanistDivisionSelection).toBe("function");
 		if (
-			!h.formatAccompanistDivisionPolicyHint ||
 			!h.isAccompanistDivisionCheckboxDisabled ||
 			!h.toggleAccompanistDivisionSelection
 		)
 			return;
-		const hint = h.formatAccompanistDivisionPolicyHint;
 		const dis = h.isAccompanistDivisionCheckboxDisabled;
 		const tog = h.toggleAccompanistDivisionSelection;
-
-		const [h1, h2, hAll] = [
-			hint("exactly_one"),
-			hint("one_to_two"),
-			hint("one_to_all"),
-		];
-		expect(h1).toMatch(/1|one/i);
-		expect(h2).toMatch(/2|two/i);
-		expect(hAll.length).toBeGreaterThan(0);
-		expect(new Set([h1, h2, hAll]).size).toBe(3);
 
 		expect(dis("exactly_one", ["d1"], "d2")).toBe(false);
 		expect(dis("exactly_one", ["d1", "d2"], "d3")).toBe(true);

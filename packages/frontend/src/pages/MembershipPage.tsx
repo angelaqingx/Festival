@@ -1,4 +1,7 @@
-import type { PublicMembershipProductSummary } from "@festival/common";
+import {
+	getMembershipDivisionSelectionInstructions,
+	type PublicMembershipProductSummary,
+} from "@festival/common";
 import { createResource, createSignal, For, onMount, Show } from "solid-js";
 import type { FestivalAppController } from "../app/useFestivalAppController.js";
 import { Button } from "../components/Button.js";
@@ -54,6 +57,7 @@ function createCheckoutController(app: FestivalAppController) {
 		entitlementClass: null as string | null,
 		csrfToken: null as string | null,
 		divisionId: "",
+		divisionTouched: false,
 		staffAccessConsent: false,
 		directoryOptIn: true,
 		submitting: false,
@@ -101,6 +105,7 @@ async function preparePurchase(
 		entitlementClass,
 		csrfToken,
 		divisionId: "",
+		divisionTouched: false,
 		staffAccessConsent: false,
 		directoryOptIn: resolveInitialCheckoutDirectoryOptIn(
 			readPendingTeacherDirectoryOptIn(slug),
@@ -116,6 +121,7 @@ function cancelMembershipPurchase(ctrl: CheckoutController) {
 		entitlementClass: null,
 		csrfToken: null,
 		divisionId: "",
+		divisionTouched: false,
 		staffAccessConsent: false,
 		error: "",
 		status: "",
@@ -335,6 +341,7 @@ function MembershipDivisionStep(props: {
 	ctrl: CheckoutController;
 }) {
 	const s = () => props.ctrl.state();
+	const invalid = () => s().divisionTouched && !s().divisionId;
 	return (
 		<section class="membership-checkout-step">
 			<h3>
@@ -342,15 +349,30 @@ function MembershipDivisionStep(props: {
 			</h3>
 			<select
 				id="membership-division"
+				aria-describedby="membership-division-instructions"
+				aria-invalid={invalid()}
 				value={s().divisionId}
 				disabled={s().submitting || props.divisions.loading}
-				onInput={(e) => props.ctrl.patch({ divisionId: e.currentTarget.value })}
+				onInput={(e) =>
+					props.ctrl.patch({
+						divisionId: e.currentTarget.value,
+						divisionTouched: true,
+					})
+				}
 			>
 				<option value="">Select a division</option>
 				<For each={readSafeResource(props.divisions)?.divisions ?? []}>
 					{(d) => <option value={d.id}>{d.displayName}</option>}
 				</For>
 			</select>
+			<p
+				id="membership-division-instructions"
+				class={invalid() ? "field-error" : "muted"}
+				aria-live="polite"
+			>
+				<Show when={invalid()}>A division is required. </Show>
+				{getMembershipDivisionSelectionInstructions("exactly_one")}
+			</p>
 			<Show when={props.divisions.loading}>
 				<p class="muted">Loading available divisions.</p>
 			</Show>

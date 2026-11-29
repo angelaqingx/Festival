@@ -1,10 +1,18 @@
 import {
 	type CustomerMembershipStatusEntry,
+	getMembershipDivisionSelectionError,
+	getMembershipDivisionSelectionInstructions,
 	type MembershipDivisionSelectionPolicy,
 	type PublicOrganizationDivision,
-	validateMembershipDivisionSelection,
 } from "@festival/common";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import {
+	createMemo,
+	createSignal,
+	For,
+	onCleanup,
+	onMount,
+	Show,
+} from "solid-js";
 import { Button } from "../components/Button.js";
 import { CHECKBOX_HELP_TEXT, HelpTooltip } from "../components/HelpTooltip.js";
 import {
@@ -20,7 +28,6 @@ import {
 import {
 	buildTeacherDirectoryDraft,
 	clearPendingTeacherDirectoryOptIn,
-	formatAccompanistDivisionPolicyHint,
 	formatTeacherVisibilityBadge,
 	isAccompanistDivisionCheckboxDisabled,
 	readPendingTeacherDirectoryOptIn,
@@ -137,11 +144,11 @@ interface CardUiState {
 interface SaveDraftContext {
 	props: CustomerTeacherDirectoryCardProps;
 	role: () => DirectoryCardRole;
-	policy: () => MembershipDivisionSelectionPolicy;
-	divisions: () => readonly PublicOrganizationDivision[];
+	validateDivisions: (ids: readonly string[]) => string | null;
 	state: { disposed: boolean };
 	setDraft: (next: TeacherDirectoryDraftState) => void;
 	patchUi: (next: Partial<CardUiState>) => void;
+	setDivisionSaveError: (message: string) => void;
 }
 
 async function upsertRoleDirectoryProfile(
@@ -166,41 +173,25 @@ async function upsertRoleDirectoryProfile(
 	});
 }
 
-function validateDraftBeforeSave(
-	ctx: SaveDraftContext,
-	target: TeacherDirectoryDraftState,
-): string | null {
-	if (!target.displayName.trim()) {
-		return "Display name is required.";
-	}
-	if (ctx.role() !== "accompanist") return null;
-	try {
-		validateMembershipDivisionSelection(
-			ctx.policy(),
-			target.divisionIds,
-			ctx.divisions().length,
-		);
-		return null;
-	} catch (err) {
-		return err instanceof Error
-			? err.message
-			: "Selected divisions do not satisfy the membership policy.";
-	}
-}
-
 async function saveCardDraft(
 	ctx: SaveDraftContext,
 	target: TeacherDirectoryDraftState,
 	savedMessage: string,
 ): Promise<void> {
-	const validationError = validateDraftBeforeSave(ctx, target);
-	if (validationError) {
-		ctx.patchUi({ error: validationError, savedMessage: "" });
+	const displayName = target.displayName.trim();
+	const currentRole = ctx.role();
+	ctx.setDivisionSaveError("");
+	ctx.patchUi({ error: "", savedMessage: "" });
+	if (!displayName) {
+		ctx.patchUi({ error: "Display name is required." });
 		return;
 	}
-	const displayName = target.displayName.trim();
-	ctx.patchUi({ saving: true, error: "", savedMessage: "" });
-	const currentRole = ctx.role();
+	if (
+		currentRole === "accompanist" &&
+		ctx.validateDivisions(target.divisionIds)
+	)
+		return;
+	ctx.patchUi({ saving: true });
 	try {
 		const saved = await upsertRoleDirectoryProfile(ctx.props, currentRole, {
 			displayName,
@@ -219,7 +210,17 @@ async function saveCardDraft(
 			e instanceof ApiError
 				? e.message
 				: ROLE_CONFIG[currentRole].saveErrorText;
-		if (!ctx.state.disposed) ctx.patchUi({ error });
+		if (!ctx.state.disposed) {
+			if (
+				currentRole === "accompanist" &&
+				e instanceof ApiError &&
+				e.code === "invalid_division"
+			) {
+				ctx.setDivisionSaveError(error);
+			} else {
+				ctx.patchUi({ error });
+			}
+		}
 	} finally {
 		if (!ctx.state.disposed) ctx.patchUi({ saving: false });
 	}
@@ -245,12 +246,38 @@ function createTeacherCardController(props: CustomerTeacherDirectoryCardProps) {
 	const [draft, setDraft] = createSignal(
 		buildTeacherDirectoryDraft({ profile: null }),
 	);
+	const [divisionSaveError, setDivisionSaveError] = createSignal("");
+	const activeDivisionIds = createMemo(
+		() => new Set(divisions().map((div) => div.id)),
+	);
+	const isUnavailable = (id: string) => !activeDivisionIds().has(id);
+	const validateDivisions = (ids: readonly string[]) =>
+		ids.some(isUnavailable)
+			? "Some selected divisions are no longer available. Remove them to continue."
+			: getMembershipDivisionSelectionError(policy(), ids, divisions().length);
+	const hasUnavailableDivisions = () => draft().divisionIds.some(isUnavailable);
+	const divisionError = () =>
+		validateDivisions(draft().divisionIds) ?? divisionSaveError();
 	const patchDraft = (next: Partial<TeacherDirectoryDraftState>) =>
 		setDraft((cur) => ({ ...cur, ...next }));
+	const selectDivisions = (divisionIds: string[]) => {
+		setDivisionSaveError("");
+		patchDraft({ divisionIds });
+	};
+	const removeUnavailableDivisions = () =>
+		selectDivisions(draft().divisionIds.filter((id) => !isUnavailable(id)));
 	const state = { disposed: false };
 	const save = (target: TeacherDirectoryDraftState, msg: string) =>
 		saveCardDraft(
-			{ props, role, policy, divisions, state, setDraft, patchUi },
+			{
+				props,
+				role,
+				validateDivisions,
+				state,
+				setDraft,
+				patchUi,
+				setDivisionSaveError,
+			},
 			target,
 			msg,
 		);
@@ -267,6 +294,10 @@ function createTeacherCardController(props: CustomerTeacherDirectoryCardProps) {
 		draft,
 		setDraft,
 		patchDraft,
+		selectDivisions,
+		divisionError,
+		hasUnavailableDivisions,
+		removeUnavailableDivisions,
 		save,
 		state,
 	};
@@ -321,40 +352,53 @@ function AccompanistDivisionCheckboxes(props: { ctrl: TeacherCardCtrl }) {
 	const c = props.ctrl;
 	const ids = () => c.draft().divisionIds;
 	return (
-		<Show when={c.divisions().length > 0}>
-			<fieldset class="field">
-				<legend>Approved divisions</legend>
-				<p class="muted">{formatAccompanistDivisionPolicyHint(c.policy())}</p>
-				<For each={c.divisions()}>
-					{(div) => (
-						<label class="membership-consent">
-							<input
-								type="checkbox"
-								checked={ids().includes(div.id)}
-								disabled={
-									c.ui().saving ||
-									isAccompanistDivisionCheckboxDisabled(
-										c.policy(),
-										ids(),
-										div.id,
-									)
-								}
-								onChange={() =>
-									c.patchDraft({
-										divisionIds: toggleAccompanistDivisionSelection(
-											c.policy(),
-											ids(),
-											div.id,
-										),
-									})
-								}
-							/>
-							<span>{div.displayName}</span>
-						</label>
-					)}
-				</For>
-			</fieldset>
-		</Show>
+		<fieldset
+			class="field"
+			aria-describedby="accompanist-directory-division-instructions accompanist-directory-division-error"
+			aria-invalid={Boolean(c.divisionError())}
+		>
+			<legend>Approved divisions</legend>
+			<p id="accompanist-directory-division-instructions" class="muted">
+				{getMembershipDivisionSelectionInstructions(c.policy())}
+			</p>
+			<For each={c.divisions()}>
+				{(div) => (
+					<label class="membership-consent">
+						<input
+							type="checkbox"
+							checked={ids().includes(div.id)}
+							disabled={
+								c.ui().saving ||
+								isAccompanistDivisionCheckboxDisabled(c.policy(), ids(), div.id)
+							}
+							onChange={() =>
+								c.selectDivisions(
+									toggleAccompanistDivisionSelection(c.policy(), ids(), div.id),
+								)
+							}
+						/>
+						<span>{div.displayName}</span>
+					</label>
+				)}
+			</For>
+			<p
+				id="accompanist-directory-division-error"
+				class="field-error"
+				aria-live="polite"
+			>
+				{c.divisionError()}
+			</p>
+			<Show when={c.hasUnavailableDivisions()}>
+				<Button
+					type="button"
+					variant="secondary"
+					disabled={c.ui().saving}
+					onClick={c.removeUnavailableDivisions}
+				>
+					Remove unavailable divisions
+				</Button>
+			</Show>
+		</fieldset>
 	);
 }
 

@@ -154,6 +154,54 @@ test.describe("Phase 1 authenticated customer journeys", () => {
 		await expect(directoryCard).toContainText("Directory profile saved.");
 	});
 
+	for (const viewport of [
+		{ width: 390, height: 844 },
+		{ width: 1280, height: 800 },
+	]) {
+		test(`Accompanist division feedback is visible at ${viewport.width}px`, async ({
+			page,
+		}) => {
+			await page.setViewportSize(viewport);
+			await signInCustomer(page, "accompanist-prospect");
+			await page.route("**/customer/accompanist-membership", async (route) => {
+				await route.fulfill({
+					json: {
+						policy: { policy: "one_to_two" },
+						divisions: ["Piano", "Strings", "Voice"].map((displayName) => ({
+							id: displayName.toLowerCase(),
+							displayName,
+							isActive: true,
+						})),
+					},
+				});
+			});
+			await page.goto(`/org/${LOCAL_ORG_SLUG}/accompanist-membership`);
+			const instructions = page.getByText("Select one or two divisions.", {
+				exact: true,
+			});
+			await expect(instructions).toBeVisible();
+			await page.getByRole("checkbox", { name: "Strings", exact: true }).check();
+			const voice = page.getByRole("checkbox", { name: "Voice", exact: true });
+			await voice.check();
+			const error = page.getByText(
+				"You can select at most two divisions. Deselect the extra divisions.",
+			);
+			await error.scrollIntoViewIfNeeded();
+			await expect(error).toBeInViewport();
+			for (const text of [instructions, error]) {
+				const bounds = await text.boundingBox();
+				if (!bounds) throw new Error("Expected division text to have layout");
+				expect(bounds.x).toBeGreaterThanOrEqual(0);
+				expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width);
+			}
+			await voice.uncheck();
+			await expect(error).toHaveCount(0);
+			await expect(
+				page.getByRole("checkbox", { name: "Piano", exact: true }),
+			).toBeChecked();
+		});
+	}
+
 	test("POST form customer logout completes with zero 403 responses", async ({
 		page,
 	}) => {

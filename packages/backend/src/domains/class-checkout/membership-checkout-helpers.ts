@@ -1,4 +1,8 @@
-import { AppError, calendarDateInTimezone } from "@festival/common";
+import {
+	AppError,
+	calendarDateInTimezone,
+	getMembershipDivisionSelectionInstructions,
+} from "@festival/common";
 import { lifecycleForEntitlementRead } from "../../infra/s11-infra.js";
 import { assertAllowedCheckoutUrl } from "./checkout-recovery-helpers.js";
 import type {
@@ -49,7 +53,10 @@ export function validateStartMembershipInput(
 		);
 	}
 	if (!input.divisionId?.trim()) {
-		throw new AppError("Division selection is required.", 400);
+		throw new AppError(
+			getMembershipDivisionSelectionInstructions("exactly_one"),
+			400,
+		);
 	}
 }
 

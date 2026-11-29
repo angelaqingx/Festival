@@ -372,16 +372,23 @@ describe("Participant Profiles API End-to-End", () => {
 				policy: "exactly_one",
 			});
 			expect((await putAccompanist([divA1.id])).status).toBe(200);
-			for (const badIds of [
-				[],
-				[divA1.id, divA2.id],
-				[divA1.id, divA1.id],
-				["not-a-uuid"],
-				[divInactive.id],
-				[divB1.id],
-			]) {
+			for (const [badIds, message] of [
+				[[], "Select one division."],
+				[
+					[divA1.id, divA2.id],
+					"You can select only one division. Deselect the extra divisions.",
+				],
+				[
+					[divA1.id, divA1.id],
+					"Each membership division may be selected only once.",
+				],
+				[["not-a-uuid"], undefined],
+				[[divInactive.id], undefined],
+				[[divB1.id], undefined],
+			] satisfies Array<[string[], string | undefined]>) {
 				const res = await putAccompanist(badIds);
 				expect(res.status).toBe(400);
+				if (message) expect((await res.json()).error).toBe(message);
 				expect(
 					(await repository.getAccompanistProfile(orgA.id, "cust-1"))
 						?.division_ids,
@@ -399,13 +406,17 @@ describe("Participant Profiles API End-to-End", () => {
 				(await repository.getAccompanistProfile(orgA.id, "cust-1"))
 					?.division_ids,
 			).toEqual(expectedTwo);
-			for (const badIds of [
-				[],
-				[divA1.id, divA2.id, divA3.id],
-				[divA1.id, divInactive.id],
-			]) {
+			for (const [badIds, message] of [
+				[[], "Select at least one division."],
+				[
+					[divA1.id, divA2.id, divA3.id],
+					"You can select at most two divisions. Deselect the extra divisions.",
+				],
+				[[divA1.id, divInactive.id], undefined],
+			] satisfies Array<[string[], string | undefined]>) {
 				const res = await putAccompanist(badIds);
 				expect(res.status).toBe(400);
+				if (message) expect((await res.json()).error).toBe(message);
 				expect(
 					(await repository.getAccompanistProfile(orgA.id, "cust-1"))
 						?.division_ids,
@@ -417,7 +428,11 @@ describe("Participant Profiles API End-to-End", () => {
 				organizationId: orgA.id,
 				policy: "one_to_all",
 			});
-			expect((await putAccompanist([])).status).toBe(400);
+			const emptySelection = await putAccompanist([]);
+			expect(emptySelection.status).toBe(400);
+			expect((await emptySelection.json()).error).toBe(
+				"Select at least one division.",
+			);
 			expect((await putAccompanist([divInactive.id])).status).toBe(400);
 			expect(
 				(await putAccompanist([divA1.id, divA2.id, divA3.id])).status,

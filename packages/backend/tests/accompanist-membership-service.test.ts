@@ -4,6 +4,7 @@ import type {
 	AccompanistMembershipGrant,
 	CreateEntitlementGrantSnapshotInput,
 	EntitlementGrantSnapshot,
+	MembershipDivisionSelectionPolicy,
 	OrganizationDivision,
 } from "@festival/common";
 import { lifecycleForEntitlementRead } from "../src/commerce/entitlement-lifecycle.js";
@@ -16,7 +17,10 @@ import {
 	type ProductRecord,
 } from "../src/domains/teacher-directory/index.js";
 
-function createEntitlementTestStore(getNow: () => Date) {
+function createEntitlementTestStore(
+	getNow: () => Date,
+	policy: MembershipDivisionSelectionPolicy,
+) {
 	const orgs = new Map<string, { id: string; name: string; slug: string }>();
 	const divisions = new Map<string, OrganizationDivision>();
 	const products = new Map<string, ProductRecord>();
@@ -61,7 +65,7 @@ function createEntitlementTestStore(getNow: () => Date) {
 		async getAccompanistDivisionPolicy(organizationId: string) {
 			return {
 				organizationId,
-				policy: "one_to_all" as const,
+				policy,
 				updatedAtIso: getNow().toISOString(),
 			};
 		},
@@ -218,9 +222,9 @@ function createEntitlementTestStore(getNow: () => Date) {
 	return store;
 }
 
-async function setup() {
+async function setup(policy: MembershipDivisionSelectionPolicy = "one_to_all") {
 	let now = new Date("2026-09-12T12:00:00.000Z");
-	const repository = createEntitlementTestStore(() => now);
+	const repository = createEntitlementTestStore(() => now, policy);
 	const organization = await repository.createOrganization({
 		name: "Festival",
 		slug: "festival",
@@ -262,6 +266,50 @@ async function setup() {
 }
 
 describe("AccompanistMembershipService", () => {
+	it("explains the two-division limit and accepts a corrected registration", async () => {
+		const { repository, organization, division, service } =
+			await setup("one_to_two");
+		const strings = await repository.createDivision({
+			organizationId: organization.id,
+			displayName: "Strings",
+			normalizedName: "strings",
+		});
+		const winds = await repository.createDivision({
+			organizationId: organization.id,
+			displayName: "Winds",
+			normalizedName: "winds",
+		});
+		const acquire = (divisionIds: string[]) =>
+			service.acquire({
+				organizationId: organization.id,
+				organizationTimezone: "UTC",
+				customerId: "customer-1",
+				verifiedShopifyCustomerEmail: "shopper@example.com",
+				payload: {
+					name: "Ava Piano",
+					email: "ava@example.com",
+					city: "Seattle",
+					phone: "+1 206 555 0100",
+					divisionIds,
+				},
+			});
+		await expect(
+			acquire([division.id, strings.id, winds.id]),
+		).rejects.toMatchObject({
+			status: 400,
+			message:
+				"You can select at most two divisions. Deselect the extra divisions.",
+		});
+		expect(
+			await repository.listAccompanistMembershipGrants({
+				organizationId: organization.id,
+			}),
+		).toEqual([]);
+		expect((await acquire([division.id, strings.id])).membership.status).toBe(
+			"active",
+		);
+	});
+
 	it("acquires without staffAccessConsent and rejects deprecated staffAccessConsent fields with 400", async () => {
 		const { repository, organization, division, service } = await setup();
 		const basePayload = {

@@ -1,11 +1,11 @@
 import {
 	type AccompanistProfileRecord,
 	AppError,
+	getMembershipDivisionSelectionError,
 	type ProfileApprovalStatus,
 	type TeacherProfileRecord,
 	validateDisplayName,
 	validateDivisionIds,
-	validateMembershipDivisionSelection,
 	validateProfileApprovalStatus,
 	validatePublicDirectoryOptIn,
 } from "@festival/common";
@@ -160,9 +160,12 @@ export async function resolveSingleActiveTeacherDivision(
 ): Promise<string> {
 	assertAllowedFields(payload, ["divisionIds"], "Teacher profile divisions");
 	const rawIds = (payload as Record<string, unknown>).divisionIds;
-	if (!Array.isArray(rawIds) || rawIds.length !== 1) {
-		badRequest("Exactly one division is required.", "invalid_division");
-	}
+	const selectionError = getMembershipDivisionSelectionError(
+		"exactly_one",
+		Array.isArray(rawIds) ? rawIds : [],
+		1,
+	);
+	if (selectionError) badRequest(selectionError, "invalid_division");
 	const [divisionId] = withValidation(
 		() => validateDivisionIds(rawIds),
 		"Each division ID must be a valid UUID.",
@@ -213,12 +216,12 @@ async function validateAccompanistProfileDivisions(
 	const policy = deps.products
 		? (await deps.products.getAccompanistDivisionPolicy(organizationId)).policy
 		: "one_to_all";
-	withValidation(
-		() =>
-			validateMembershipDivisionSelection(policy, divisionIds, active.length),
-		"Selected divisions do not satisfy the membership policy.",
-		"invalid_division",
+	const selectionError = getMembershipDivisionSelectionError(
+		policy,
+		divisionIds,
+		active.length,
 	);
+	if (selectionError) badRequest(selectionError, "invalid_division");
 }
 
 export async function executeTeacherUpsert(

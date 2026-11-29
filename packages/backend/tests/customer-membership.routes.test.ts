@@ -242,6 +242,21 @@ describe("Customer Membership Routes", () => {
 			expect(res.status).toBe(400);
 		});
 
+		it("asks the customer to select one division before checkout", async () => {
+			const services = createFakeServices();
+			const app = createTestApp(services);
+			const res = await req(
+				app,
+				"POST",
+				"/checkout",
+				validHeaders,
+				JSON.stringify({ ...validPayload, divisionId: "" }),
+			);
+			expect(res.status).toBe(400);
+			expect((await res.json()).error).toBe("Select one division.");
+			expect(services.calls.startCheckout).toEqual([]);
+		});
+
 		it("returns 503 when service is missing", async () => {
 			const app = createTestApp({});
 			const res = await req(

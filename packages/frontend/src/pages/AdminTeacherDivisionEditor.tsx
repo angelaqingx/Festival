@@ -1,6 +1,7 @@
-import type {
-	OrganizationDivision,
-	TeacherProfileRecord,
+import {
+	getMembershipDivisionSelectionInstructions,
+	type OrganizationDivision,
+	type TeacherProfileRecord,
 } from "@festival/common";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { Button } from "../components/Button.js";
@@ -110,6 +111,7 @@ export function AdminTeacherDivisionEditor(
 			<select
 				id={selectId()}
 				aria-label={`Assigned division for ${props.profile.display_name}`}
+				aria-describedby={`${selectId()}-instructions`}
 				value={ctrl.selectedId()}
 				disabled={ctrl.isBusy() || props.activeDivisions.length === 0}
 				onChange={(e) => ctrl.setSelectedId(e.currentTarget.value)}
@@ -129,6 +131,9 @@ export function AdminTeacherDivisionEditor(
 			>
 				{ctrl.saving() ? "Saving…" : "Save Division"}
 			</Button>
+			<p class="muted" id={`${selectId()}-instructions`}>
+				{getMembershipDivisionSelectionInstructions("exactly_one")}
+			</p>
 		</div>
 	);
 }

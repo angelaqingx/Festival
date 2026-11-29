@@ -499,10 +499,21 @@ describe("@festival/common valibot schemas", () => {
 				divisionIds: [validDivisionId],
 			}).success,
 		).toBe(true);
-		expect(v.safeParse(bodySchema, { divisionIds: [] }).success).toBe(false);
+		expect(v.safeParse(bodySchema, { divisionIds: [] })).toMatchObject({
+			success: false,
+			issues: [{ message: "Select one division." }],
+		});
 		expect(
-			v.safeParse(bodySchema, { divisionIds: ["id-1", "id-2"] }).success,
-		).toBe(false);
+			v.safeParse(bodySchema, { divisionIds: ["id-1", "id-2"] }),
+		).toMatchObject({
+			success: false,
+			issues: [
+				{
+					message:
+						"You can select only one division. Deselect the extra divisions.",
+				},
+			],
+		});
 		expect(v.safeParse(bodySchema, { divisionIds: [""] }).success).toBe(false);
 		expect(
 			v.safeParse(bodySchema, {

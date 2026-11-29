@@ -7,10 +7,10 @@ import {
 	type EntitlementGrantSnapshot,
 	type EntitlementReportDirectoryProfile,
 	type EntitlementReportEntry,
+	getMembershipDivisionSelectionError,
 	type OrganizationDivision,
 	type TeacherProfileRecord,
 	validateAccompanistContact,
-	validateAccompanistDivisionSelection,
 } from "@festival/common";
 import { lifecycleForEntitlementRead } from "../../infra/s10-infra.js";
 import type {
@@ -98,23 +98,20 @@ export async function validateAndMapAccompanistDivisions(
 			(id) => !activeDivisions.some((division) => division.id === id),
 		)
 	) {
-		throw new AppError("Accompanist division is not available.", 400);
+		throw new AppError(
+			"Accompanist division is not available.",
+			400,
+			"invalid_division",
+		);
 	}
 	const policy = await products.getAccompanistDivisionPolicy(organizationId);
-	try {
-		validateAccompanistDivisionSelection(
-			policy.policy,
-			selectedIds,
-			activeDivisions.length,
-		);
-	} catch (error) {
-		throw new AppError(
-			error instanceof Error
-				? error.message
-				: "Accompanist division selection is invalid.",
-			400,
-		);
-	}
+	const selectionError = getMembershipDivisionSelectionError(
+		policy.policy,
+		selectedIds,
+		activeDivisions.length,
+	);
+	if (selectionError)
+		throw new AppError(selectionError, 400, "invalid_division");
 	return selectedIds.map((id) => {
 		const division = activeDivisions.find((candidate) => candidate.id === id);
 		if (!division) throw new Error("Validated division was not found.");
