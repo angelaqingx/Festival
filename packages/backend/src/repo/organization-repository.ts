@@ -136,6 +136,12 @@ export interface OrganizationRepository
 		profileId: string,
 		divisionIds: string[],
 	): Promise<TeacherProfileRecord | null>;
+	assignActiveTeacherMembershipDivision(
+		organizationId: string,
+		entitlementId: string,
+		divisionId: string,
+		today: string,
+	): Promise<void>;
 	listTeacherProfiles(organizationId: string): Promise<TeacherProfileRecord[]>;
 	getAccompanistProfile(
 		organizationId: string,

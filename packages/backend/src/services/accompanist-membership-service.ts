@@ -1,8 +1,9 @@
-import type {
-	EntitlementReportFilters,
-	EntitlementReportPageRequest,
-	EntitlementReportResponse,
-	EntitlementSummaryCounts,
+import {
+	calendarDateInTimezone,
+	type EntitlementReportFilters,
+	type EntitlementReportPageRequest,
+	type EntitlementReportResponse,
+	type EntitlementSummaryCounts,
 } from "@festival/common";
 import {
 	MembershipEntitlementService,
@@ -19,17 +20,20 @@ export type { StaffMembershipRosterEntry, StaffMembershipRosterResult };
  */
 export class AccompanistMembershipService {
 	private readonly entitlements: MembershipEntitlementService;
+	private readonly now: () => Date;
 
-	constructor(organizations: OrganizationRepository, now?: () => Date) {
+	constructor(
+		private readonly organizations: OrganizationRepository,
+		now?: () => Date,
+	) {
+		this.now =
+			now ?? (organizations as { now?: () => Date }).now ?? (() => new Date());
 		this.entitlements = new MembershipEntitlementService({
 			entitlements: organizations,
 			products: organizations,
 			organizations,
 			directory: organizations,
-			now:
-				now ??
-				(organizations as { now?: () => Date }).now ??
-				(() => new Date()),
+			now: this.now,
 		});
 	}
 
@@ -63,5 +67,20 @@ export class AccompanistMembershipService {
 
 	getSummaryCounts(organizationId: string): Promise<EntitlementSummaryCounts> {
 		return this.entitlements.getSummaryCounts(organizationId);
+	}
+
+	async assignTeacherDivision(
+		organizationId: string,
+		entitlementId: string,
+		divisionId: string,
+	): Promise<void> {
+		const timezone =
+			await this.organizations.getOrganizationTimezone(organizationId);
+		return this.organizations.assignActiveTeacherMembershipDivision(
+			organizationId,
+			entitlementId,
+			divisionId,
+			calendarDateInTimezone(this.now().toISOString(), timezone),
+		);
 	}
 }

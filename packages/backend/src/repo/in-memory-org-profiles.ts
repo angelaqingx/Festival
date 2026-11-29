@@ -8,7 +8,9 @@ import type {
 } from "@festival/common";
 import {
 	AppError,
+	deriveEntitlementLifecycle,
 	getDeterministicTeacherColor,
+	PROFILE_DISPLAY_NAME_MAX_LENGTH,
 	TEACHER_MEMBERSHIP_ENTITLEMENT_CLASS,
 	validateDisplayName,
 	validateDivisionIds,
@@ -16,6 +18,7 @@ import {
 	validatePublicDirectoryOptIn,
 	validatePublicDirectoryProfileDto,
 } from "@festival/common";
+import { inMemFindMembershipCustomerContacts } from "./in-memory-org-commerce-grants.js";
 import type {
 	InMemoryOrgState,
 	StoredDivision,
@@ -105,7 +108,9 @@ export function inMemUpsertTeacherProfile(
 			...existing,
 			display_name: displayName,
 			public_directory_opt_in: publicDirectoryOptIn,
-			division_ids: divisionIds,
+			division_ids: params.preserveExistingDivisions
+				? existing.division_ids
+				: divisionIds,
 			teacher_color: getDeterministicTeacherColor(params.customerId),
 			approval_status: approvalStatus,
 			updated_at: nowIso,
@@ -202,6 +207,67 @@ export function inMemUpdateTeacherProfileDivisions(
 	};
 	state.teacherProfiles.set(input.profileId, updated);
 	return { ...updated, division_ids: [...updated.division_ids] };
+}
+
+export function inMemAssignActiveTeacherMembershipDivision(
+	state: InMemoryOrgState,
+	organizationId: string,
+	entitlementId: string,
+	divisionId: string,
+	today: string,
+): void {
+	const grant = state.entitlementGrants.get(entitlementId);
+	if (
+		!grant ||
+		grant.organizationId !== organizationId ||
+		grant.entitlementClass !== TEACHER_MEMBERSHIP_ENTITLEMENT_CLASS
+	) {
+		throw new AppError("Teacher membership not found.", 404);
+	}
+	const status = deriveEntitlementLifecycle(
+		{
+			...grant,
+			supersededOn:
+				state.entitlementSupersededOn.get(entitlementId) ?? grant.supersededOn,
+		},
+		today,
+	);
+	if (state.entitlementRevocations.has(entitlementId) || status !== "active") {
+		throw new AppError(
+			"Only active teacher memberships can change divisions.",
+			409,
+		);
+	}
+
+	const existing = [...state.teacherProfiles.values()].find(
+		(profile) =>
+			profile.organization_id === organizationId &&
+			profile.customer_id === grant.customerId,
+	);
+	if (existing) {
+		inMemUpdateTeacherProfileDivisions(state, {
+			organizationId,
+			profileId: existing.id,
+			divisionIds: [divisionId],
+		});
+		return;
+	}
+
+	const divisionIds = assertActiveDivisionIds(state, organizationId, [
+		divisionId,
+	]);
+	const contact = inMemFindMembershipCustomerContacts(state, organizationId, [
+		grant.customerId,
+	]).get(grant.customerId);
+	inMemUpsertTeacherProfile(state, {
+		organizationId,
+		customerId: grant.customerId,
+		displayName:
+			contact?.name?.trim().slice(0, PROFILE_DISPLAY_NAME_MAX_LENGTH).trim() ||
+			"Teacher",
+		publicDirectoryOptIn: false,
+		divisionIds,
+	});
 }
 
 export function inMemUpsertAccompanistProfile(

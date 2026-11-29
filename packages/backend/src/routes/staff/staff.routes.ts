@@ -1,4 +1,5 @@
 import {
+	AssignTeacherMembershipDivisionBodySchema,
 	EntitlementReportQuerySchema,
 	parseEntitlementReportFilters,
 	parseEntitlementReportPage,
@@ -21,7 +22,7 @@ import {
 	type CoLocatedRouteSecurity,
 	defineRouteSecurity,
 } from "../shared/route-security-metadata.js";
-import { queryValidator } from "../shared/schema-validator.js";
+import { jsonValidator, queryValidator } from "../shared/schema-validator.js";
 
 export const STAFF_ROUTE_SECURITY = [
 	defineRouteSecurity({
@@ -34,6 +35,13 @@ export const STAFF_ROUTE_SECURITY = [
 	defineRouteSecurity({
 		method: "GET",
 		path: "/organizations/:slug/admin/entitlements",
+		authenticationClass: "admin",
+		csrfRequired: false,
+		browserAllowed: true,
+	}),
+	defineRouteSecurity({
+		method: "PATCH",
+		path: "/organizations/:slug/admin/entitlements/:entitlementId/division",
 		authenticationClass: "admin",
 		csrfRequired: false,
 		browserAllowed: true,
@@ -130,6 +138,7 @@ export function buildStaffRoutes(options: {
 	const { repository, authVerifier, accompanistMembershipService } = options;
 	const auth = requireAuth(authVerifier);
 	const tenant = requireTenant(repository);
+	const admin = [auth, tenant, requireTenantRole(["Admin"])] as const;
 
 	return new Hono<{ Variables: Partial<ApiVariables> }>()
 		.get(
@@ -141,9 +150,7 @@ export function buildStaffRoutes(options: {
 		)
 		.get(
 			"/organizations/:slug/admin/entitlements",
-			auth,
-			tenant,
-			requireTenantRole(["Admin"]),
+			...admin,
 			queryValidator(EntitlementReportQuerySchema),
 			(c) =>
 				handleAdminEntitlements(
@@ -151,5 +158,28 @@ export function buildStaffRoutes(options: {
 					c.req.valid("query"),
 					accompanistMembershipService,
 				),
+		)
+		.patch(
+			"/organizations/:slug/admin/entitlements/:entitlementId/division",
+			...admin,
+			jsonValidator(AssignTeacherMembershipDivisionBodySchema),
+			async (c) => {
+				try {
+					if (!accompanistMembershipService) {
+						throw new AppError(
+							"Teacher division assignment is unavailable.",
+							503,
+						);
+					}
+					await accompanistMembershipService.assignTeacherDivision(
+						getRequiredTenant(c).organization.id,
+						c.req.param("entitlementId"),
+						c.req.valid("json").divisionId,
+					);
+					return c.json({ ok: true as const });
+				} catch (error) {
+					return toJsonError(c, error);
+				}
+			},
 		);
 }

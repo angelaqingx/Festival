@@ -85,6 +85,38 @@ test.describe("Phase 1 admin journeys", () => {
 
 		await divisionSelect.selectOption({ label: "Piano" });
 		await expect(page.locator("body")).toContainText("Teacher division saved.");
+		await expect(dirSwitch).toHaveAttribute("aria-checked", "true");
+	});
+
+	test("Reassign a teacher without publishing a directory profile", async ({
+		page,
+	}) => {
+		await page.goto(`/org/${LOCAL_ORG_SLUG}/admin/memberships`);
+
+		const teacherRow = page
+			.getByRole("row")
+			.filter({ hasText: "Prof. Nadia Boulanger" });
+		await expect(teacherRow).toBeVisible();
+		await expect(teacherRow.getByRole("switch")).toHaveCount(0);
+		await teacherRow.getByRole("button", { name: /Edit/i }).click();
+
+		const division = teacherRow.getByRole("combobox", {
+			name: /Division for Prof\. Nadia Boulanger/i,
+		});
+		await expect(division.locator("option:checked")).toHaveText("Piano");
+		await division.selectOption({ label: "Strings" });
+		await expect(page.getByText("Teacher division saved.")).toBeVisible();
+
+		await page.reload();
+		await expect(teacherRow.getByRole("cell", { name: "Strings" })).toBeVisible();
+		await teacherRow.getByRole("button", { name: /Edit/i }).click();
+		const visibility = teacherRow.getByRole("switch");
+		await expect(visibility).toBeDisabled();
+		await expect(visibility).toHaveAttribute("aria-checked", "false");
+
+		await page.goto(`/org/${LOCAL_ORG_SLUG}/directory`);
+		await expect(page.getByText("Dr. Clara Schumann")).toBeVisible();
+		await expect(page.getByText("Prof. Nadia Boulanger")).toHaveCount(0);
 	});
 
 	test("Concerto repertoire CSV export and dry-run diff preview", async ({

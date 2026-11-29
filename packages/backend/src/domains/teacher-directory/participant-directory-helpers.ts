@@ -242,6 +242,7 @@ export async function executeTeacherUpsert(
 		customerId: access.customerId,
 		...parsed,
 		divisionIds,
+		preserveExistingDivisions: true,
 	});
 }
 

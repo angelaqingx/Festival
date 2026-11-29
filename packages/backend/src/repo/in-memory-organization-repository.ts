@@ -14,6 +14,7 @@ import {
 	inMemRevokeEntitlement,
 } from "./in-memory-org-commerce-grants.js";
 import {
+	inMemAssignActiveTeacherMembershipDivision,
 	inMemGetPublicDirectoryProfiles,
 	inMemListAccompanistProfiles,
 	inMemListTeacherProfiles,
@@ -77,6 +78,13 @@ class InMemoryOrgProfilesAdapter extends InMemoryTenantCatalogAdapter {
 			profileId,
 			divisionIds,
 		});
+	}
+	async assignActiveTeacherMembershipDivision(
+		...args: Parameters<
+			OrganizationRepository["assignActiveTeacherMembershipDivision"]
+		>
+	) {
+		inMemAssignActiveTeacherMembershipDivision(this.state, ...args);
 	}
 	async listTeacherProfiles(organizationId: string) {
 		return inMemListTeacherProfiles(this.state, organizationId);

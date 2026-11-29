@@ -139,8 +139,10 @@ export async function persistTeacherProfileTx(
 		publicDirectoryOptIn: boolean;
 		initialApprovalStatus: ProfileApprovalStatus;
 		divisionIds: readonly string[];
+		preserveExistingDivisions?: boolean;
 	},
 ): Promise<string> {
+	const newProfileId = randomUUID();
 	const row = await sql.begin(async (transaction) => {
 		const upserted = (await transaction.unsafe(
 			`INSERT INTO ${schema}.teacher_profiles (
@@ -157,7 +159,7 @@ export async function persistTeacherProfileTx(
 				updated_at = NOW()
 			RETURNING id`,
 			[
-				randomUUID(),
+				newProfileId,
 				params.organizationId,
 				params.customerId,
 				params.displayName,
@@ -166,6 +168,9 @@ export async function persistTeacherProfileTx(
 			],
 		)) as Array<{ id: string }>;
 		const profileId = upserted[0].id;
+		if (params.preserveExistingDivisions && profileId !== newProfileId) {
+			return upserted[0];
+		}
 		await transaction.unsafe(
 			`DELETE FROM ${schema}.teacher_profile_divisions WHERE teacher_profile_id = $1 AND organization_id = $2`,
 			[profileId, params.organizationId],

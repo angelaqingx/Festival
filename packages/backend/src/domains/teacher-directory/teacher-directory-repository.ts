@@ -105,6 +105,7 @@ export class PostgresTeacherDirectoryRepository
 				publicDirectoryOptIn,
 			),
 			divisionIds,
+			preserveExistingDivisions: params.preserveExistingDivisions,
 		});
 		const result = await this.getTeacherProfileById(
 			params.organizationId,
