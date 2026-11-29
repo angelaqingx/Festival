@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 describe("OrganizationSideNavigation mobile drawer links", () => {
-	it("closes the mobile navigation drawer and navigates when clicking Festival Home or Directory from /org/pafe/directory", async () => {
+	it("navigates from the mobile drawer and exposes Volunteers for the active festival", async () => {
 		const fixture = fileURLToPath(
 			new URL(
 				"./fixtures/organization-side-navigation-mobile.ts",

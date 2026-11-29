@@ -92,6 +92,7 @@ function runCase(options: {
 	activeFestival: string | null;
 	linkLabel: string;
 	expectedPath: string;
+	expectedCurrent?: boolean;
 }) {
 	solid.createRoot((dispose) => {
 		const [open, setOpen] = solid.createSignal(true);
@@ -116,11 +117,34 @@ function runCase(options: {
 			app,
 		});
 		const links = flatten(tree).filter((el) => el.type === "a");
+		if (!options.activeFestival) {
+			assert.ok(!links.some((el) => el.props?.["aria-label"] === "Volunteers"));
+		}
 		const target = links.find(
 			(el) => el.props?.["aria-label"] === options.linkLabel,
 		);
 		assert.ok(target, `Expected link ${options.linkLabel} to be rendered`);
 		assert.equal(target.props?.href, options.expectedPath);
+		if (options.linkLabel === "Volunteers") {
+			const festivalSection = tree.children[1] as TestElement;
+			assert.equal(festivalSection.type, "section");
+			assert.equal(
+				(festivalSection.children[0] as TestElement).children[0],
+				"Festival",
+			);
+			assert.ok(
+				flatten(festivalSection).some(
+					(el) => el.props?.["aria-label"] === "Volunteers",
+				),
+			);
+			const icon = target.children[0] as TestElement;
+			assert.equal(icon.props?.class, "material-symbols-outlined");
+			assert.equal(icon.children[0], "volunteer_activism");
+			assert.equal(
+				target.props?.["aria-current"],
+				options.expectedCurrent ? "page" : undefined,
+			);
+		}
 
 		const onClick = target.props?.onClick as
 			| ((event: MouseEvent) => void)
@@ -160,6 +184,21 @@ runCase({
 	activeFestival: null,
 	linkLabel: "Directory",
 	expectedPath: "/org/pafe/directory",
+});
+
+runCase({
+	currentPath: "/org/pafe/festival/spring-2027/register",
+	activeFestival: "spring-2027",
+	linkLabel: "Volunteers",
+	expectedPath: "/org/pafe/festival/spring-2027/volunteers",
+});
+
+runCase({
+	currentPath: "/org/pafe/festival/2026/volunteers",
+	activeFestival: "2026",
+	linkLabel: "Volunteers",
+	expectedPath: "/org/pafe/festival/2026/volunteers",
+	expectedCurrent: true,
 });
 
 console.log("ORG_SIDE_NAV_MOBILE_OK");
