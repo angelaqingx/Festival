@@ -1,0 +1,62 @@
+.masthead-actions {
+	align-items: center;
+}
+
+.masthead .theme-toggle,
+.parent-shell .parent-header .theme-toggle {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.5rem;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.masthead .theme-toggle {
+	min-height: 39px;
+	padding: 8px 12px;
+	border: 1px solid currentColor;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--bullet-ink);
+	font: inherit;
+	font-size: 14px;
+}
+
+.theme-toggle:focus-visible {
+	outline: 2px solid currentColor;
+	outline-offset: 2px;
+}
+
+.theme-toggle-track {
+	display: flex;
+	align-items: center;
+	width: 1.75rem;
+	height: 1rem;
+	padding: 2px;
+	border: 1px solid currentColor;
+	border-radius: 1rem;
+}
+
+.theme-toggle-track::after {
+	content: "";
+	width: 0.625rem;
+	height: 0.625rem;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.theme-toggle[aria-checked="true"] .theme-toggle-track {
+	justify-content: flex-end;
+	color: var(--bullet-accent-strong);
+}
+
+@media (max-width: 760px) {
+	.parent-header .theme-toggle-label-prefix {
+		display: none;
+	}
+	.parent-shell .parent-header .theme-toggle {
+		gap: 0.25rem;
+		font-size: 12px;
+	}
+}
