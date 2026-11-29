@@ -190,6 +190,11 @@ async function seedAccompanistGrant(
 	});
 }
 
+const get = (app: Hono, slug: string, token: string | undefined, query = "") =>
+	app.request(`/organizations/${slug}/admin/entitlements${query}`, {
+		headers: token ? { Authorization: `Bearer ${token}` } : {},
+	});
+
 describe("staff routes", () => {
 	describe("GET /organizations/:slug/staff/accompanists", () => {
 		it("returns 200 and roster when requested by an admin", async () => {
@@ -231,16 +236,6 @@ describe("staff routes", () => {
 		});
 	});
 	describe("staffRoutes - Admin Entitlement Report", () => {
-		const get = (
-			app: Hono,
-			slug: string,
-			token: string | undefined,
-			query = "",
-		) =>
-			app.request(`/organizations/${slug}/admin/entitlements${query}`, {
-				headers: token ? { Authorization: `Bearer ${token}` } : {},
-			});
-
 		it("returns the report with a no-store header for an admin", async () => {
 			const { app, organization } = await createTestApp();
 			const response = await get(app, organization.slug, "admin");
@@ -628,6 +623,112 @@ describe("staff routes", () => {
 		it("returns 503 when the membership service is not configured", async () => {
 			const { app, organization } = await createTestApp(false);
 			expect((await get(app, organization.slug, "admin")).status).toBe(503);
+		});
+	});
+
+	it("only lets admins assign active teachers to an active division in the same organization", async () => {
+		const { app, organization, repository } = await createTestApp();
+		const { piano, strings, product } = await seedDivisionsAndProduct(
+			repository,
+			organization.id,
+		);
+		await seedTeacherGrants(
+			repository,
+			organization.id,
+			piano.id,
+			piano.displayName,
+			strings.id,
+			strings.displayName,
+			product.id,
+		);
+		await seedAccompanistGrant(
+			repository,
+			organization.id,
+			strings.id,
+			strings.displayName,
+		);
+		const other = await repository.createOrganization({
+			name: "Other Festival",
+			slug: "other",
+		});
+		const admin = await repository.upsertUser({
+			uid: "uid-admin",
+			email: "admin@example.com",
+			displayName: "Admin",
+		});
+		await repository.createMembership({
+			organizationId: other.id,
+			userId: admin.id,
+			role: "Admin",
+			origin: "creator",
+		});
+		const otherDivision = await repository.createDivision({
+			organizationId: other.id,
+			displayName: "Winds",
+			normalizedName: "winds",
+		});
+		await repository.updateDivision({
+			organizationId: organization.id,
+			divisionId: piano.id,
+			isActive: false,
+		});
+		const report = (await (
+			await get(app, organization.slug, "admin")
+		).json()) as EntitlementReportResponse;
+		const teacher = report.entries.find(
+			(entry) => entry.customerName === "Alice Adams",
+		);
+		const expired = report.entries.find((entry) => entry.status === "expired");
+		const accompanist = report.entries.find(
+			(entry) => entry.entitlementClass === "accompanist_membership",
+		);
+		if (!teacher || !expired || !accompanist)
+			throw new Error("Missing seeded entitlements");
+		const assign = (
+			slug: string,
+			id: string,
+			divisionId: string,
+			token: string,
+		) =>
+			app.request(`/organizations/${slug}/admin/entitlements/${id}/division`, {
+				method: "PATCH",
+				headers: {
+					Authorization: `Bearer ${token}`,
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify({ divisionId }),
+			});
+
+		expect(
+			(await assign(organization.slug, teacher.id, strings.id, "chair")).status,
+		).toBe(403);
+		expect(
+			(await assign(other.slug, teacher.id, otherDivision.id, "admin")).status,
+		).toBe(404);
+		expect(
+			(await assign(organization.slug, expired.id, strings.id, "admin")).status,
+		).toBe(409);
+		expect(
+			(await assign(organization.slug, accompanist.id, strings.id, "admin"))
+				.status,
+		).toBe(404);
+		for (const invalidDivision of [piano.id, otherDivision.id]) {
+			expect(
+				(await assign(organization.slug, teacher.id, invalidDivision, "admin"))
+					.status,
+			).toBe(400);
+		}
+		expect(
+			await repository.getTeacherProfile(organization.id, "c-alice"),
+		).toBeNull();
+		expect(
+			(await assign(organization.slug, teacher.id, strings.id, "admin")).status,
+		).toBe(200);
+		expect(
+			await repository.getTeacherProfile(organization.id, "c-alice"),
+		).toMatchObject({
+			public_directory_opt_in: false,
+			division_ids: [strings.id],
 		});
 	});
 });

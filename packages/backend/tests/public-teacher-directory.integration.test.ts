@@ -18,6 +18,7 @@ import { AppError } from "../src/errors/app-error.js";
 import { PostgresOrganizationRepository } from "../src/repo/postgres-organization-repository.js";
 import { provisionPostgresTestSchema } from "../src/repo/postgres-schema.js";
 import { buildParticipantProfileRoutes } from "../src/routes/participant-profile/participant-profile.routes.js";
+import { buildStaffRoutes } from "../src/routes/staff/staff.routes.js";
 import { AccompanistMembershipService } from "../src/services/accompanist-membership-service.js";
 import { ParticipantProfileService } from "../src/services/participant-profile-service.js";
 
@@ -114,6 +115,16 @@ async function buildDirectoryFixture(schema: string) {
 			profileService,
 			authVerifier: adminVerifier,
 			repository,
+		}),
+	);
+	app.route(
+		"/api",
+		buildStaffRoutes({
+			repository,
+			authVerifier: adminVerifier,
+			accompanistMembershipService: new AccompanistMembershipService(
+				repository,
+			),
 		}),
 	);
 	return {
@@ -223,6 +234,22 @@ const patchTeacherDivisions = (
 				Authorization: "Bearer admin-token",
 			},
 			body: JSON.stringify({ divisionIds }),
+		},
+	);
+const assignTeacherDivision = (
+	ctx: DirectoryFixture,
+	entitlementId: string,
+	divisionId: string,
+) =>
+	ctx.app.request(
+		`/api/organizations/${ctx.orgSlug}/admin/entitlements/${entitlementId}/division`,
+		{
+			method: "PATCH",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: "Bearer admin-token",
+			},
+			body: JSON.stringify({ divisionId }),
 		},
 	);
 const getCustomerTeacherProfile = (ctx: DirectoryFixture, cid: string) =>
@@ -627,6 +654,88 @@ integrationTest(
 					approvedDivisions: [{ id: ctx.stringsId, name: "Strings" }],
 				},
 			]);
+		});
+	},
+);
+
+integrationTest(
+	"assigns a division to an active teacher before they save a profile and preserves their publishing choice",
+	async () => {
+		await withDirectoryFixture(async (ctx) => {
+			const customerId = "cust-assignment";
+			const grant = await grantActiveTeacher(ctx, customerId);
+			expect((await getCustomerTeacherProfile(ctx, customerId)).status).toBe(
+				404,
+			);
+
+			const assigned = await assignTeacherDivision(
+				ctx,
+				grant.id,
+				ctx.stringsId,
+			);
+			expect(assigned.status).toBe(200);
+			const privateProfile = await getCustomerTeacherProfile(ctx, customerId);
+			expect(privateProfile.status).toBe(200);
+			expect(await privateProfile.json()).toMatchObject({
+				display_name: "Teacher",
+				division_ids: [ctx.stringsId],
+				public_directory_opt_in: false,
+				approval_status: "pending",
+			});
+			expect(await fetchDirectory(ctx)).toEqual([]);
+			await assertEffectiveTeacherDivision(ctx, customerId, {
+				grantId: grant.id,
+				onId: ctx.stringsId,
+				onName: "Strings",
+				offId: ctx.pianoId,
+			});
+			const purchased = await ctx.repository.listEntitlementGrantSnapshots(
+				ctx.orgId,
+			);
+			expect(purchased).toMatchObject([
+				{ id: grant.id, divisionId: ctx.pianoId },
+			]);
+
+			const optedIn = await putTeacher(ctx, customerId, {
+				name: "Dr. Teacher",
+				optIn: true,
+			});
+			expect(optedIn.status).toBe(200);
+			expect(await optedIn.json()).toMatchObject({
+				division_ids: [ctx.stringsId],
+				public_directory_opt_in: true,
+				approval_status: "approved",
+			});
+			expect(
+				(await assignTeacherDivision(ctx, grant.id, ctx.pianoId)).status,
+			).toBe(200);
+			expect(await fetchDirectory(ctx)).toMatchObject([
+				{
+					displayName: "Dr. Teacher",
+					approvedDivisions: [{ id: ctx.pianoId, name: "Piano" }],
+				},
+			]);
+		});
+	},
+);
+
+integrationTest(
+	"preserves the admin assignment when teacher self-save overlaps the first reassignment",
+	async () => {
+		await withDirectoryFixture(async (ctx) => {
+			const customerId = "cust-assignment-race";
+			const grant = await grantActiveTeacher(ctx, customerId);
+			const [assigned, saved] = await Promise.all([
+				assignTeacherDivision(ctx, grant.id, ctx.stringsId),
+				putTeacher(ctx, customerId, { name: "Dr. Teacher", optIn: true }),
+			]);
+			expect([assigned.status, saved.status]).toEqual([200, 200]);
+			const profile = await getCustomerTeacherProfile(ctx, customerId);
+			expect(await profile.json()).toMatchObject({
+				display_name: "Dr. Teacher",
+				division_ids: [ctx.stringsId],
+				public_directory_opt_in: true,
+			});
 		});
 	},
 );

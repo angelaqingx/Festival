@@ -173,6 +173,13 @@ export class PostgresOrganizationRepository
 	) {
 		return this.profileDelegate.updateTeacherProfileDivisions(...args);
 	}
+	assignActiveTeacherMembershipDivision(
+		...args: Parameters<
+			OrganizationRepository["assignActiveTeacherMembershipDivision"]
+		>
+	) {
+		return this.profileDelegate.assignActiveTeacherMembershipDivision(...args);
+	}
 	listTeacherProfiles(
 		...args: Parameters<OrganizationRepository["listTeacherProfiles"]>
 	) {

@@ -220,6 +220,10 @@ export const AdminCustomerSearchQuerySchema = v.object({
 	query: v.optional(v.string()),
 });
 
+export const AssignTeacherMembershipDivisionBodySchema = v.strictObject({
+	divisionId: nonEmptyText("Division ID", 200),
+});
+
 export const EntitlementReportQuerySchema = v.object({
 	search: v.optional(v.string()),
 	entitlementClass: v.optional(v.string()),

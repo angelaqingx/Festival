@@ -365,20 +365,24 @@ function changeSelect(select: DNode | undefined, value: string) {
 }
 
 describe("AdminEntitlementReportPanel edits", () => {
-	it("keeps a pending division save locked through a filter reload", async () => {
+	it("reassigns a teacher with no directory profile and keeps the save locked through a filter reload", async () => {
 		let savedDivision = DIV_PIANO;
+		let hasPrivateProfile = false;
 		const pendingSave = Promise.withResolvers<Response>();
-		const saveCalls = mock(() => pendingSave.promise);
+		const saveCalls = mock((_body: unknown) => pendingSave.promise);
 		globalThis.fetch = (async (
 			input: RequestInfo | URL,
 			init?: RequestInit,
 		) => {
 			const { pathname } = new URL(String(input), "http://localhost");
 			if (
-				pathname.endsWith("/profiles/teachers/prof-1/divisions") &&
+				pathname.endsWith("/admin/entitlements/Clara/division") &&
 				init?.method === "PATCH"
 			) {
-				return saveCalls();
+				expect(new Headers(init.headers).get("Authorization")).toBe(
+					"Bearer admin-token",
+				);
+				return saveCalls(JSON.parse(String(init.body)));
 			}
 			if (pathname.endsWith("/admin/entitlements")) {
 				return Response.json({
@@ -387,11 +391,15 @@ describe("AdminEntitlementReportPanel edits", () => {
 							divisions: editableDivisions.filter(
 								(division) => division.divisionId === savedDivision,
 							),
-							directoryProfile: {
-								id: "prof-1",
-								publicDirectoryOptIn: true,
-								approvalStatus: "approved",
-							},
+							...(hasPrivateProfile
+								? {
+										directoryProfile: {
+											id: "prof-1",
+											publicDirectoryOptIn: false,
+											approvalStatus: "pending" as const,
+										},
+									}
+								: {}),
 						}),
 					],
 					divisions: editableDivisions,
@@ -420,12 +428,16 @@ describe("AdminEntitlementReportPanel edits", () => {
 			await flushUi();
 			const initialRow = rowFor(root, "Clara");
 			click(editClara(initialRow));
+			expect(
+				allEls(initialRow).some((node) => node.props.role === "switch"),
+			).toBe(false);
 			changeSelect(
 				allEls(initialRow).find((node) => node.tag === "select"),
 				DIV_VOICE,
 			);
 			await flushUi();
 			expect(saveCalls).toHaveBeenCalledTimes(1);
+			expect(saveCalls).toHaveBeenCalledWith({ divisionId: DIV_VOICE });
 			expect(editClara(initialRow).props.disabled).toBe(true);
 
 			changeSelect(
@@ -440,10 +452,19 @@ describe("AdminEntitlementReportPanel edits", () => {
 			expect(editClara(reloadedRow).props.disabled).toBe(true);
 
 			savedDivision = DIV_VOICE;
-			pendingSave.resolve(Response.json(sampleTeacher(savedDivision)));
+			hasPrivateProfile = true;
+			pendingSave.resolve(Response.json({ ok: true }));
 			await flushUi();
-			expect(editClara(rowFor(root, "Clara")).props.disabled).toBe(false);
-			expect(textOf(rowFor(root, "Clara"))).toContain("Voice");
+			const savedRow = rowFor(root, "Clara");
+			expect(editClara(savedRow).props.disabled).toBe(false);
+			expect(textOf(savedRow)).toContain("Voice");
+			click(editClara(savedRow));
+			const visibilitySwitch = rowButton(
+				savedRow,
+				"Public directory visibility for Clara",
+			);
+			expect(visibilitySwitch.props.disabled).toBe(true);
+			expect(textOf(visibilitySwitch)).toBe("Opted out");
 			expect(saveCalls).toHaveBeenCalledTimes(1);
 		} finally {
 			dispose();
@@ -452,7 +473,7 @@ describe("AdminEntitlementReportPanel edits", () => {
 });
 
 describe("AdminEntitlementTable row editing", () => {
-	it("uses one Edit column and saves a Teacher division immediately while Accompanist divisions stay read-only", async () => {
+	it("uses one Edit column and saves an active Teacher division immediately while other divisions stay read-only", async () => {
 		const root = mkNode("div");
 		const teacher = reportEntry("Clara", {
 			directoryProfile: {
@@ -467,10 +488,14 @@ describe("AdminEntitlementTable row editing", () => {
 			source: "accompanist_form",
 			divisions: editableDivisions,
 		});
-		const [entries, setEntries] = createStore([teacher, accompanist]);
+		const [entries, setEntries] = createStore([
+			teacher,
+			accompanist,
+			reportEntry("Scheduled teacher", { status: "scheduled" }),
+		]);
 		const [mutationPending, setMutationPending] = createSignal(false);
 		const onDivisionChange = mock(
-			async (_profileId: string, divisionId: string) => {
+			async (_entitlementId: string, divisionId: string) => {
 				const division = editableDivisions.find(
 					(item) => item.divisionId === divisionId,
 				);
@@ -543,10 +568,7 @@ describe("AdminEntitlementTable row editing", () => {
 			const select = allEls(teacherRow).find((node) => node.tag === "select");
 			expect(select?.props["aria-label"]).toBe("Division for Clara");
 			changeSelect(select, DIV_VOICE);
-			expect(onDivisionChange).toHaveBeenCalledWith(
-				"teacher-profile",
-				DIV_VOICE,
-			);
+			expect(onDivisionChange).toHaveBeenCalledWith("Clara", DIV_VOICE);
 			await Promise.resolve();
 
 			click(accompanistEdit);
@@ -564,6 +586,12 @@ describe("AdminEntitlementTable row editing", () => {
 			);
 			expect(textOf(elKids(accompanistRow)[2])).toContain("Piano, Voice");
 			expect(textOf(elKids(accompanistRow)[2])).toContain("Read-only");
+
+			const scheduledRow = rowFor(root, "Scheduled teacher");
+			click(rowButton(scheduledRow, "Edit membership for Scheduled teacher"));
+			expect(allEls(scheduledRow).some((node) => node.tag === "select")).toBe(
+				false,
+			);
 			expect(onDivisionChange).toHaveBeenCalledTimes(1);
 		} finally {
 			dispose();

@@ -86,7 +86,9 @@ export interface UpsertProfileInput {
 	divisionIds: string[];
 }
 
-export type UpsertTeacherProfileInput = UpsertProfileInput;
+export interface UpsertTeacherProfileInput extends UpsertProfileInput {
+	preserveExistingDivisions?: boolean;
+}
 export type UpsertAccompanistProfileInput = UpsertProfileInput;
 
 export interface CustomerProfileSessionContext {

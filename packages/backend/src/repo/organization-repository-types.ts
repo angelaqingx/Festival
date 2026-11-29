@@ -16,6 +16,11 @@ export type {
 	UpdateFestivalClassConfigurationInput,
 } from "../domains/catalog-repertoire/index.js";
 export type {
+	UpsertAccompanistProfileInput,
+	UpsertProfileInput,
+	UpsertTeacherProfileInput,
+} from "../domains/teacher-directory/index.js";
+export type {
 	AccompanistDivisionPolicyHistoryRecord,
 	AccompanistDivisionPolicyRecord,
 	CreateInviteRecordInput,
@@ -162,14 +167,3 @@ export interface MembershipCustomerContact {
 	phone?: string;
 	city?: string;
 }
-
-export interface UpsertProfileInput {
-	organizationId: string;
-	customerId: string;
-	displayName: string;
-	publicDirectoryOptIn: boolean;
-	divisionIds: string[];
-}
-
-export type UpsertTeacherProfileInput = UpsertProfileInput;
-export type UpsertAccompanistProfileInput = UpsertProfileInput;

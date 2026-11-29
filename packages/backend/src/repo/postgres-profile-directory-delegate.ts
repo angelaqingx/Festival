@@ -15,6 +15,7 @@ import type {
 import {
 	assertActiveDivisionIdsSql,
 	assertValidDivisionIdsSql,
+	assignActiveTeacherMembershipDivisionTx,
 	queryAccompanistProfileByCustomer,
 	queryAccompanistProfileById,
 	queryAccompanistProfiles,
@@ -122,6 +123,25 @@ export class PostgresProfileDirectoryDelegate {
 		);
 		if (!updated) return null;
 		return this.getTeacherProfileById(organizationId, profileId);
+	}
+
+	async assignActiveTeacherMembershipDivision(
+		organizationId: string,
+		entitlementId: string,
+		divisionId: string,
+		today: string,
+	): Promise<void> {
+		await this.ensureReady();
+		await sql.begin((tx) =>
+			assignActiveTeacherMembershipDivisionTx(
+				tx,
+				this.schema,
+				organizationId,
+				entitlementId,
+				divisionId,
+				today,
+			),
+		);
 	}
 
 	async listTeacherProfiles(

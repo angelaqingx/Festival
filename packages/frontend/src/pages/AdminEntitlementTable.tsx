@@ -23,7 +23,10 @@ interface AdminEntitlementTableProps {
 	canEdit: boolean;
 	mutationPending: boolean;
 	onMutationPendingChange: (pending: boolean) => void;
-	onDivisionChange: (profileId: string, divisionId: string) => Promise<void>;
+	onDivisionChange: (
+		entitlementId: string,
+		divisionId: string,
+	) => Promise<void>;
 	onDirectoryChange: (
 		entry: EntitlementReportEntry,
 		approvalStatus: ProfileApprovalStatus,
@@ -142,7 +145,6 @@ function EntitlementTableRow(props: {
 	const canChangeDivision = () =>
 		props.entry.status === "active" &&
 		props.entry.entitlementClass === "teacher_membership" &&
-		!!props.entry.directoryProfile &&
 		props.editableDivisions.length > 0;
 	return (
 		<div class="listing-table-row" role="row" data-editing={props.editing}>
@@ -238,14 +240,13 @@ export function AdminEntitlementTable(props: AdminEntitlementTableProps) {
 		entry: EntitlementReportEntry,
 		select: HTMLSelectElement,
 	) => {
-		const profile = entry.directoryProfile;
 		const divisionId = select.value;
-		if (!profile || !divisionId || props.mutationPending) return;
+		if (!divisionId || props.mutationPending) return;
 		props.onMutationPendingChange(true);
 		setError("");
 		setFeedback("");
 		try {
-			await props.onDivisionChange(profile.id, divisionId);
+			await props.onDivisionChange(entry.id, divisionId);
 			setFeedback("Teacher division saved.");
 		} catch (failure) {
 			select.value =

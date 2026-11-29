@@ -3,6 +3,7 @@ import {
 	type AccompanistProfileRecord,
 	AppError,
 	getDeterministicTeacherColor,
+	PROFILE_DISPLAY_NAME_MAX_LENGTH,
 	type ProfileApprovalStatus,
 	type PublicDirectoryDivisionDto,
 	type PublicDirectoryProfileDto,
@@ -171,6 +172,19 @@ export async function updateTeacherProfileDivisionsTx(
 		[params.organizationId, params.profileId],
 	)) as Array<{ id: string }>;
 	if (!updated[0]) return false;
+	await replaceTeacherProfileDivisions(tx, schema, params);
+	return true;
+}
+
+async function replaceTeacherProfileDivisions(
+	tx: SqlRunner,
+	schema: string,
+	params: {
+		organizationId: string;
+		profileId: string;
+		divisionIds: readonly string[];
+	},
+): Promise<void> {
 	await tx.unsafe(
 		`DELETE FROM ${schema}.teacher_profile_divisions WHERE teacher_profile_id = $1 AND organization_id = $2`,
 		[params.profileId, params.organizationId],
@@ -182,7 +196,61 @@ export async function updateTeacherProfileDivisionsTx(
 			[params.profileId, params.organizationId, divisionId],
 		);
 	}
-	return true;
+}
+
+export async function assignActiveTeacherMembershipDivisionTx(
+	tx: SqlRunner,
+	schema: string,
+	organizationId: string,
+	entitlementId: string,
+	divisionId: string,
+	today: string,
+): Promise<void> {
+	const [entitlement] = (await tx.unsafe(
+		`SELECT e.customer_id, c.name,
+			e.revoked_at IS NULL
+				AND (e.superseded_on IS NULL OR e.superseded_on > $3::date)
+				AND e.starts_on <= $3::date AND e.ends_on > $3::date AS active
+		 FROM ${schema}.membership_entitlements e
+		 JOIN ${schema}.festival_customers c
+		   ON c.id = e.customer_id AND c.organization_id = e.organization_id
+		 WHERE e.id = $1 AND e.organization_id = $2 AND e.entitlement_class = 'teacher_membership'
+		 FOR UPDATE OF e`,
+		[entitlementId, organizationId, today],
+	)) as Array<{ customer_id: string; name: string | null; active: boolean }>;
+	if (!entitlement) throw new AppError("Teacher membership not found.", 404);
+	if (!entitlement.active) {
+		throw new AppError(
+			"Only active teacher memberships can change divisions.",
+			409,
+		);
+	}
+	const [division] = (await tx.unsafe(
+		`SELECT id FROM ${schema}.organization_divisions
+		 WHERE id = $1 AND organization_id = $2 AND is_active = TRUE
+		 FOR SHARE`,
+		[divisionId, organizationId],
+	)) as Array<{ id: string }>;
+	if (!division)
+		throw invalidDivisionError("Select an active organization division.");
+
+	const displayName =
+		entitlement.name?.trim().slice(0, PROFILE_DISPLAY_NAME_MAX_LENGTH).trim() ||
+		"Teacher";
+	const [profile] = (await tx.unsafe(
+		`INSERT INTO ${schema}.teacher_profiles (
+			id, organization_id, customer_id, display_name, public_directory_opt_in, approval_status
+		 )
+		 VALUES ($1, $2, $3, $4, FALSE, 'pending')
+		 ON CONFLICT (organization_id, customer_id) DO UPDATE SET updated_at = NOW()
+		 RETURNING id`,
+		[randomUUID(), organizationId, entitlement.customer_id, displayName],
+	)) as Array<{ id: string }>;
+	await replaceTeacherProfileDivisions(tx, schema, {
+		organizationId,
+		profileId: profile.id,
+		divisionIds: [division.id],
+	});
 }
 
 export async function queryTeacherProfileByCustomer(
@@ -308,6 +376,7 @@ export async function upsertTeacherProfileTx(
 		null,
 		publicDirectoryOptIn,
 	);
+	const newProfileId = randomUUID();
 	const upserted = (await tx.unsafe(
 		`INSERT INTO ${schema}.teacher_profiles (
 			id, organization_id, customer_id, display_name, public_directory_opt_in, approval_status, created_at, updated_at
@@ -324,7 +393,7 @@ export async function upsertTeacherProfileTx(
 			updated_at = NOW()
 		 RETURNING id`,
 		[
-			randomUUID(),
+			newProfileId,
 			params.organizationId,
 			params.customerId,
 			displayName,
@@ -333,16 +402,12 @@ export async function upsertTeacherProfileTx(
 		],
 	)) as Array<{ id: string }>;
 	const id = upserted[0].id;
-	await tx.unsafe(
-		`DELETE FROM ${schema}.teacher_profile_divisions WHERE teacher_profile_id = $1 AND organization_id = $2`,
-		[id, params.organizationId],
-	);
-	for (const divisionId of divisionIds) {
-		await tx.unsafe(
-			`INSERT INTO ${schema}.teacher_profile_divisions (teacher_profile_id, organization_id, division_id)
-			 VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-			[id, params.organizationId, divisionId],
-		);
+	if (!params.preserveExistingDivisions || id === newProfileId) {
+		await replaceTeacherProfileDivisions(tx, schema, {
+			organizationId: params.organizationId,
+			profileId: id,
+			divisionIds,
+		});
 	}
 	return id;
 }

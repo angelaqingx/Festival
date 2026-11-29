@@ -303,9 +303,11 @@ describe("repository nginx security policy", () => {
 		}
 	});
 
-	it("allows PATCH and OPTIONS on admin teacher profile divisions without matching accompanist divisions", async () => {
+	it("allows PATCH and OPTIONS on admin teacher division assignments", async () => {
 		const teacherDivisionsPath =
 			"/api/admin/orgs/pafe/profiles/teachers/prof-1/divisions";
+		const entitlementDivisionPath =
+			"/api/organizations/pafe/admin/entitlements/grant-1/division";
 		const accompanistDivisionsPath =
 			"/api/admin/orgs/pafe/profiles/accompanists/prof-1/divisions";
 
@@ -314,14 +316,17 @@ describe("repository nginx security policy", () => {
 			"docker/nginx.festival.conf",
 		]) {
 			const locations = readLocations(await readConfig(configPath));
-			expect(proxiesRoute(locations, "PATCH", teacherDivisionsPath)).toBe(true);
-			expect(proxiesRoute(locations, "OPTIONS", teacherDivisionsPath)).toBe(
-				true,
-			);
-			for (const deniedMethod of ["GET", "PUT", "POST", "DELETE"]) {
-				expect(
-					proxiesRoute(locations, deniedMethod, teacherDivisionsPath),
-				).toBe(false);
+			for (const assignmentPath of [
+				teacherDivisionsPath,
+				entitlementDivisionPath,
+			]) {
+				expect(proxiesRoute(locations, "PATCH", assignmentPath)).toBe(true);
+				expect(proxiesRoute(locations, "OPTIONS", assignmentPath)).toBe(true);
+				for (const deniedMethod of ["GET", "PUT", "POST", "DELETE"]) {
+					expect(proxiesRoute(locations, deniedMethod, assignmentPath)).toBe(
+						false,
+					);
+				}
 			}
 
 			for (const method of [

@@ -21,8 +21,8 @@ import {
 	getAdminEntitlementReport,
 	revokeAdminEntitlement,
 	updateAdminAccompanistProfileApproval,
+	updateAdminTeacherMembershipDivision,
 	updateAdminTeacherProfileApproval,
-	updateAdminTeacherProfileDivisions,
 } from "../lib/api.js";
 import { AdminEntitlementTable } from "./AdminEntitlementTable.js";
 import {
@@ -189,12 +189,14 @@ export function AdminEntitlementReportPanel(props: {
 		}
 	};
 
-	const saveDivision = async (profileId: string, divisionId: string) => {
+	const saveDivision = async (entitlementId: string, divisionId: string) => {
 		const auth = await getEntitlementAdminAuth(props.app);
-		await updateAdminTeacherProfileDivisions(auth.token, auth.slug, {
-			profileId,
-			divisionIds: [divisionId],
-		});
+		await updateAdminTeacherMembershipDivision(
+			auth.token,
+			auth.slug,
+			entitlementId,
+			divisionId,
+		);
 		if (auth.isCurrent()) await load(true);
 	};
 

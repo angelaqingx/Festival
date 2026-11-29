@@ -267,6 +267,22 @@ export function getAdminEntitlementReport(
 	);
 }
 
+export function updateAdminTeacherMembershipDivision(
+	idToken: string,
+	slug: string,
+	entitlementId: string,
+	divisionId: string,
+): Promise<{ ok: true }> {
+	const endpoint = hc<OrgAdminRoutesType>(apiPrefix(true), {
+		fetch: createRpcFetch({ idToken }),
+	}).organizations[":slug"].admin.entitlements[":entitlementId"].division;
+	const param = { slug: enc(slug), entitlementId: enc(entitlementId) };
+	return rpcCall<{ ok: true }>(
+		endpoint.$patch({ param, json: { divisionId } }),
+		endpoint.$path({ param }),
+	);
+}
+
 export function getAdminEntitlementOperations(
 	idToken: string,
 	slug: string,

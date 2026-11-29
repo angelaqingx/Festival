@@ -563,6 +563,6 @@ describe("UI wiring contracts for teacher and accompanist directory opt-in and a
 		expect(panelSource).toContain("<AdminEntitlementTable");
 		expect(panelSource).toContain("updateAdminTeacherProfileApproval");
 		expect(panelSource).toContain("updateAdminAccompanistProfileApproval");
-		expect(panelSource).toContain("updateAdminTeacherProfileDivisions");
+		expect(panelSource).toContain("updateAdminTeacherMembershipDivision");
 	});
 });
