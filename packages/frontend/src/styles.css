@@ -4,6 +4,7 @@
 	--bullet-paper: #f7f4ee;
 	--bullet-panel: rgba(255, 255, 255, 0.82);
 	--bullet-panel-border: rgba(31, 36, 49, 0.12);
+	--bullet-field-border: #707784;
 	--bullet-accent: #303240;
 	--bullet-accent-strong: #2a2c40;
 	--bullet-gold: #b6872c;
@@ -109,7 +110,7 @@ button.link-button {
 input,
 select {
 	width: 100%;
-	border: 1px solid rgba(31, 36, 49, 0.16);
+	border: 1px solid var(--bullet-field-border);
 	border-radius: 12px;
 	padding: 0.9rem 1rem;
 	background: rgba(255, 255, 255, 0.94);
@@ -1852,6 +1853,10 @@ form.shopify-integration-card {
 	grid-template-columns: auto minmax(0, 1fr) minmax(120px, auto) auto;
 }
 
+.admin-user-row > strong {
+	overflow-wrap: anywhere;
+}
+
 .admin-user-row-accepted {
 	background: rgba(31, 122, 87, 0.08);
 }
@@ -1904,17 +1909,6 @@ form.shopify-integration-card {
 .festival-subtype-edit-actions {
 	display: flex;
 	gap: 0.5rem;
-}
-
-.status-dot {
-	width: 0.65rem;
-	height: 0.65rem;
-	border-radius: 999px;
-	background: var(--bullet-success);
-}
-
-.admin-user-row-pending .status-dot {
-	background: var(--bullet-gold);
 }
 
 .icon-button {
@@ -2174,7 +2168,7 @@ form.shopify-integration-card {
 .entitlement-report-division-select {
 	max-width: 100%;
 	padding: 0.4rem 0.45rem;
-	border-color: var(--bullet-gold);
+	border-color: var(--bullet-field-border);
 	background: #fff;
 }
 
@@ -2656,7 +2650,7 @@ form.shopify-integration-card {
 
 .shopify-diagnostic-failed,
 .shopify-diagnostic-error {
-	color: var(--bullet-error);
+	color: color-mix(in srgb, var(--bullet-error) 75%, var(--bullet-ink));
 	background: rgba(185, 28, 28, 0.06);
 }
 
@@ -3018,7 +3012,7 @@ form.shopify-integration-card {
 	border: 1px solid rgba(185, 77, 54, 0.3);
 	border-radius: 8px;
 	padding: 0.75rem;
-	color: var(--bullet-error);
+	color: color-mix(in srgb, var(--bullet-error) 75%, var(--bullet-ink));
 	margin-top: 0.25rem;
 	display: flex;
 	flex-direction: column;
@@ -3298,7 +3292,7 @@ button.availability-hour-slot.is-unavailable {
 }
 
 .availability-hour-slot.is-available .availability-hour-state {
-	color: var(--bullet-success);
+	color: color-mix(in srgb, var(--bullet-success) 75%, var(--bullet-ink));
 }
 
 .availability-actions {
