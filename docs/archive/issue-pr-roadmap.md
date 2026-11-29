@@ -1,9 +1,12 @@
 # Pull Request Roadmap & Issue Grouping Proposal
 
+> [!NOTE]
+> **Archived (2026-11-28):** Superseded by [docs/early-2027-enhancements-plan.md](../early-2027-enhancements-plan.md) and the class-registration lifecycle specification in [PR #482](https://github.com/pafenorthwest/Festival/pull/482) (`specs/class-registration-lifecycle.md`).
+
 This document outlines the architecture boundaries of the Festival monorepo, catalogs all 21 open GitHub issues by architectural layer and functional domain, establishes best practices for combining vs. separating Front End and Back End work in pull requests, and proposes a sequenced PR roadmap for team review.
 
 > [!NOTE]
-> **Active Master Ledger (`2026-11-17`)**: [specs/pre-thanksgiving-program.md](../specs/pre-thanksgiving-program.md) is the authoritative active execution ledger (`S00`–`S20`). Since this initial issue-grouping draft, `#332` (`#383`), `#327` (`#396`), `#330` (`#396`), `#336` (`#412`), `#410` checkout restoration code (`#413`; Issue `#410` stays open pending live partial-payment E2E), `S09`–`S14` modularization, `S15` (`#414`), and `S16` (`#415`) have merged onto `main`. Pre-`v0.4.0` work now runs along two tracks ahead of the **December 1, 2026 Phase 1 Live Launch** (Paid Teacher Shopify checkout + `$0` Unpaid Accompanist form; paid Accompanist `#133` deferred to summer): sequential `teacher-directory` packets **`S17` (`#417`) -> `S18` (`#416`) -> `S19` (`#418`, `READY`, `D6` locked: `exactly 1` active division)** alongside parallel `catalog-repertoire` packet **`S20` (`#359` Admin Concerto Repertoire CSV import/export, `READY`)**, leaving December (`Dec 1–31` -> `v1.0.0`) focused on **Phase 2 Student Class Registration** (`#357`, `#328`–`#329`, `#333`–`#335`, `#340`, `#341`).
+> **Active Master Ledger (`2026-11-17`)**: [specs/pre-thanksgiving-program.md](../../specs/archive/pre-thanksgiving-program.md) is the authoritative active execution ledger (`S00`–`S20`). Since this initial issue-grouping draft, `#332` (`#383`), `#327` (`#396`), `#330` (`#396`), `#336` (`#412`), `#410` checkout restoration code (`#413`; Issue `#410` stays open pending live partial-payment E2E), `S09`–`S14` modularization, `S15` (`#414`), and `S16` (`#415`) have merged onto `main`. Pre-`v0.4.0` work now runs along two tracks ahead of the **December 1, 2026 Phase 1 Live Launch** (Paid Teacher Shopify checkout + `$0` Unpaid Accompanist form; paid Accompanist `#133` deferred to summer): sequential `teacher-directory` packets **`S17` (`#417`) -> `S18` (`#416`) -> `S19` (`#418`, `READY`, `D6` locked: `exactly 1` active division)** alongside parallel `catalog-repertoire` packet **`S20` (`#359` Admin Concerto Repertoire CSV import/export, `READY`)**, leaving December (`Dec 1–31` -> `v1.0.0`) focused on **Phase 2 Student Class Registration** (`#357`, `#328`–`#329`, `#333`–`#335`, `#340`, `#341`).
 
 ---
 
@@ -158,7 +161,7 @@ flowchart LR
 
 ### Tier 1: Immediate Actionable Bugfix & UI PRs
 
-> Merged Wave 4 stabilization PRs (`#412` closing `#336`, `#413` landing `#410` checkout restoration code while `#410` stays open pending live partial-payment E2E, `S15` `#414`, and `S16` `#415`), sequential `teacher-directory` packets `S17` (`#417`) -> `S18` (`#416`) -> `S19` (`#418`, `READY`), parallel `catalog-repertoire` packet `S20` (`#359`), and December Phase 2 Student Class Registration QA items (`#357`, `#340`, `#341`) are tracked in [specs/pre-thanksgiving-program.md](../specs/pre-thanksgiving-program.md).
+> Merged Wave 4 stabilization PRs (`#412` closing `#336`, `#413` landing `#410` checkout restoration code while `#410` stays open pending live partial-payment E2E, `S15` `#414`, and `S16` `#415`), sequential `teacher-directory` packets `S17` (`#417`) -> `S18` (`#416`) -> `S19` (`#418`, `READY`), parallel `catalog-repertoire` packet `S20` (`#359`), and December Phase 2 Student Class Registration QA items (`#357`, `#340`, `#341`) are tracked in [specs/pre-thanksgiving-program.md](../../specs/archive/pre-thanksgiving-program.md).
 
 #### PR 1 — Back End: Repertoire Catalog Validation Hardening
 
@@ -170,7 +173,7 @@ flowchart LR
   - `packages/backend/src/domains/class-checkout/class-checkout-validation.ts`
   - `packages/backend/tests/class-checkout-service.test.ts` and customer metadata edit tests
 - **Rationale**: Both issues modify the exact same validation helper function in `class-checkout-validation.ts`. Validating array shape, piece count limits, and basic fields before issuing catalog DB lookups (#329) naturally precedes enforcing canonical work title/composer on resolved catalog works (#328).
-- **Merge Order**: Independent; scheduled in December Week 2 QA per [specs/pre-thanksgiving-program.md](../specs/pre-thanksgiving-program.md).
+- **Merge Order**: Independent; scheduled in December Week 2 QA per [specs/pre-thanksgiving-program.md](../../specs/archive/pre-thanksgiving-program.md).
 
 #### PR 2 — Front End / Back End: Customer Account Repertoire Save 404 Fixes (`DONE in #396`)
 
@@ -214,7 +217,7 @@ flowchart LR
   - **Option 4A + 4B Split**:
     - **PR 4A (Admin Memberships UI)**: Combine **#334 + #335** (both on `/org/:slug/admin/memberships` touching `AdminMembershipProductsPage.tsx`, `AdminEntitlementOperationsSection.tsx`, and `styles.css`).
     - **PR 4B (Admin Festivals UI)**: **#333** (`/org/:slug/admin/festivals` plus `styles.css`; **#336** merged in PR `#412`).
-- **Merge Order**: `#412` (`#336`) merged (`84df859`); remaining `#333`–`#335` are scheduled in December Week 2 QA per [specs/pre-thanksgiving-program.md](../specs/pre-thanksgiving-program.md).
+- **Merge Order**: `#412` (`#336`) merged (`84df859`); remaining `#333`–`#335` are scheduled in December Week 2 QA per [specs/pre-thanksgiving-program.md](../../specs/archive/pre-thanksgiving-program.md).
 
 #### PR 5 — Front End: Public Front Page Redesign (`DONE in #383`)
 
