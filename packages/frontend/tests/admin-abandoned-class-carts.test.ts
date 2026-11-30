@@ -35,7 +35,13 @@ afterEach(() => {
 	resetHarness();
 });
 
-function stubRecoveryApi(initiallyEligible = true) {
+function stubRecoveryApi({
+	initiallyEligible = true,
+	clearError,
+}: {
+	initiallyEligible?: boolean;
+	clearError?: { status: number; error: string; code?: string };
+} = {}) {
 	const lookups: URL[] = [];
 	const clears: Array<{ url: URL; body: unknown; headers: Headers }> = [];
 	let recoveriesLoaded = 0;
@@ -54,12 +60,16 @@ function stubRecoveryApi(initiallyEligible = true) {
 			eligible = true;
 			response = { recoveredCount: 1 };
 		} else if (url.pathname.endsWith("/clear-abandoned")) {
-			cleared = true;
 			clears.push({
 				url,
 				body: JSON.parse(String(init?.body)),
 				headers: new Headers(init?.headers),
 			});
+			if (clearError) {
+				const { status, ...body } = clearError;
+				return Response.json(body, { status });
+			}
+			cleared = true;
 			response = { cleared: true };
 		} else {
 			recoveriesLoaded += 1;
@@ -95,6 +105,28 @@ function submit(form: DNode) {
 	(form.props.onSubmit as (event: { preventDefault: () => void }) => void)({
 		preventDefault: () => {},
 	});
+}
+
+function confirmNoPayment(dialog: DNode) {
+	const checkbox = find(dialog, (el) => el.props.type === "checkbox");
+	(
+		checkbox.props.onChange as (event: {
+			currentTarget: { checked: boolean };
+		}) => void
+	)({ currentTarget: { checked: true } });
+}
+
+async function openClearDialog(root: DNode) {
+	const form = find(
+		root,
+		(el) => el.props["aria-label"] === "Find an abandoned cart",
+	);
+	const input = find(form, (el) => el.tag === "input");
+	inputText(input, CCR);
+	submit(form);
+	await Bun.sleep(0);
+	click(button(root, "Clear cart"));
+	return find(root, (el) => el.props.role === "dialog");
 }
 
 it("looks up an exact checkout reference and clears only after explicit confirmation", async () => {
@@ -144,14 +176,7 @@ it("looks up an exact checkout reference and clears only after explicit confirma
 
 		click(button(mounted.root, "Clear cart"));
 		const dialog = getDialog();
-		const checkbox = find(dialog, (el) => el.props.type === "checkbox");
-		(
-			checkbox.props.onChange as (event: {
-				currentTarget: { checked: boolean };
-			}) => void
-		)({
-			currentTarget: { checked: true },
-		});
+		confirmNoPayment(dialog);
 		expect(button(dialog, "Confirm and clear").props.disabled).toBe(false);
 		submit(find(dialog, (el) => el.tag === "form"));
 		await Bun.sleep(0);
@@ -177,6 +202,68 @@ it("looks up an exact checkout reference and clears only after explicit confirma
 	}
 });
 
+it("closes the clear confirmation, shows a notice, and reloads the lookup on conflict", async () => {
+	const slug = "pafe";
+	installBrowserStubs(`/org/${slug}/admin/checkout-recovery`);
+	const error =
+		"This cart can no longer be cleared. Refresh the lookup and check the cart's payment status.";
+	const api = stubRecoveryApi({
+		clearError: { status: 409, error, code: "abandoned_cart_clear_conflict" },
+	});
+	const app = makeController({ kind: "org-admin-checkout-recovery", slug });
+	const mounted = mountInBoundary(() =>
+		createComponent(AdminCheckoutRecoveryPage, { app }),
+	);
+	try {
+		const dialog = await openClearDialog(mounted.root);
+		confirmNoPayment(dialog);
+		submit(find(dialog, (el) => el.tag === "form"));
+		await Bun.sleep(0);
+
+		expect(api.clears).toHaveLength(1);
+		expect(
+			api.lookups.map((url) => url.searchParams.get("recoveryReference")),
+		).toEqual([CCR, CCR]);
+		expect(api.recoveriesLoaded()).toBe(1);
+		expect(allEls(mounted.root).some((el) => el.props.role === "dialog")).toBe(
+			false,
+		);
+		const notice = find(mounted.root, (el) => el.props.role === "alert");
+		expect(textOf(notice)).toBe(error);
+		expect(mounted.boundaryErrors).toEqual([]);
+	} finally {
+		mounted.dispose();
+	}
+});
+
+it("keeps the clear confirmation open with an inline error after a generic failure", async () => {
+	const slug = "pafe";
+	installBrowserStubs(`/org/${slug}/admin/checkout-recovery`);
+	const error = "Unable to clear this cart.";
+	const api = stubRecoveryApi({ clearError: { status: 500, error } });
+	const app = makeController({ kind: "org-admin-checkout-recovery", slug });
+	const mounted = mountInBoundary(() =>
+		createComponent(AdminCheckoutRecoveryPage, { app }),
+	);
+	try {
+		const dialog = await openClearDialog(mounted.root);
+		confirmNoPayment(dialog);
+		submit(find(dialog, (el) => el.tag === "form"));
+		await Bun.sleep(0);
+
+		expect(api.clears).toHaveLength(1);
+		expect(api.lookups).toHaveLength(1);
+		expect(api.recoveriesLoaded()).toBe(1);
+		expect(find(mounted.root, (el) => el.props.role === "dialog")).toBe(dialog);
+		const dialogError = find(dialog, (el) => el.props.role === "alert");
+		expect(textOf(dialogError)).toBe(error);
+		expect(button(dialog, "Confirm and clear").props.disabled).toBe(false);
+		expect(mounted.boundaryErrors).toEqual([]);
+	} finally {
+		mounted.dispose();
+	}
+});
+
 it("dismisses open payment help before closing the confirmation on Escape", async () => {
 	const slug = "pafe";
 	installBrowserStubs(`/org/${slug}/admin/checkout-recovery`);
@@ -186,23 +273,9 @@ it("dismisses open payment help before closing the confirmation on Escape", asyn
 		createComponent(AdminCheckoutRecoveryPage, { app }),
 	);
 	try {
-		const form = find(
-			mounted.root,
-			(el) => el.props["aria-label"] === "Find an abandoned cart",
-		);
-		const input = find(form, (el) => el.tag === "input");
-		inputText(input, CCR);
-		submit(form);
-		await Bun.sleep(0);
-		click(button(mounted.root, "Clear cart"));
-
-		const dialog = find(mounted.root, (el) => el.props.role === "dialog");
+		const dialog = await openClearDialog(mounted.root);
 		const checkbox = find(dialog, (el) => el.props.type === "checkbox");
-		(
-			checkbox.props.onChange as (event: {
-				currentTarget: { checked: boolean };
-			}) => void
-		)({ currentTarget: { checked: true } });
+		confirmNoPayment(dialog);
 		const help = find(
 			dialog,
 			(el) => el.props["aria-label"] === "About verifying payment",
@@ -307,7 +380,7 @@ it("looks up a selected customer's carts and discards confirmation on organizati
 it("refreshes the active reference lookup after an expired checkout sweep", async () => {
 	const slug = "pafe";
 	installBrowserStubs(`/org/${slug}/admin/checkout-recovery`);
-	const api = stubRecoveryApi(false);
+	const api = stubRecoveryApi({ initiallyEligible: false });
 	const app = makeController({ kind: "org-admin-checkout-recovery", slug });
 	const mounted = mountInBoundary(() =>
 		createComponent(AdminCheckoutRecoveryPage, { app }),
