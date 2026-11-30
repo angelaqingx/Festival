@@ -102,7 +102,10 @@ export function HelpTooltip(props: {
 					setOpen((current) => !current);
 				}}
 				onKeyDown={(event) => {
-					if (event.key === "Escape") setOpen(false);
+					if (event.key === "Escape" && open()) {
+						event.stopPropagation();
+						setOpen(false);
+					}
 				}}
 			>
 				<HelpInfoIcon />

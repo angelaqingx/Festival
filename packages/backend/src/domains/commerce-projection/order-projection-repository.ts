@@ -5,7 +5,7 @@ import {
 	initializePostgresSchema,
 	postgresSchemaName,
 } from "../../infra/s11-infra.js";
-import { advisoryLockExecutionTx } from "../class-checkout/checkout-execution-queries.js";
+import { advisoryLockExecutionTx } from "../class-checkout/index.js";
 import {
 	CLASS_ENTITLEMENT_COLUMNS,
 	classEntitlementFromRow,

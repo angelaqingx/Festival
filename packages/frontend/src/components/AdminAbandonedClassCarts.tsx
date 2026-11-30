@@ -1,3 +1,5 @@
+// biome-ignore-all lint/a11y/useSemanticElements: Listing tables use the shared grid layout with explicit table roles.
+// biome-ignore-all lint/a11y/useFocusableInteractive: Table rows and headers are static. The controls inside them are focusable.
 import type { AdminAbandonedClassCart } from "@festival/common";
 import {
 	createEffect,
@@ -18,6 +20,7 @@ import {
 	recoveryErrorMessage,
 } from "../pages/adminClassCheckoutRecoveryHelpers.js";
 import { Button } from "./Button.js";
+import { HelpTooltip } from "./HelpTooltip.js";
 import { ModalBackdrop } from "./ModalBackdrop.js";
 
 type CartLookup = Parameters<typeof listAdminAbandonedClassCarts>[1];
@@ -42,7 +45,7 @@ function ClearCartDialog(props: ClearCartDialogProps) {
 	return (
 		<ModalBackdrop>
 			<section
-				class="modal-card panel flow-panel class-modal-card"
+				class="modal-card panel flow-panel class-modal-card checkout-recovery-dialog"
 				role="dialog"
 				aria-modal="true"
 				aria-labelledby="clear-abandoned-cart-title"
@@ -50,14 +53,19 @@ function ClearCartDialog(props: ClearCartDialogProps) {
 					if (event.key === "Escape" && !props.saving) props.onCancel();
 				}}
 			>
-				<header class="class-modal-header">
+				<header class="class-modal-header help-heading-row">
 					<h3 id="clear-abandoned-cart-title">Clear abandoned cart?</h3>
-					<p>
-						Clearing <code>{props.cart.recoveryReference}</code> releases its
-						registration hold in Festival.
-					</p>
+					<HelpTooltip
+						id="clear-abandoned-cart-help"
+						label="About clearing an expired cart"
+						text="Clearing this cart releases its registration hold in Festival. Check the matching checkout in Shopify before confirming."
+					/>
 				</header>
-				<dl>
+				<dl class="checkout-recovery-cart-details">
+					<dt>Checkout reference</dt>
+					<dd>
+						<code>{props.cart.recoveryReference}</code>
+					</dd>
 					<dt>Customer</dt>
 					<dd>{customer()}</dd>
 					<dt>
@@ -74,18 +82,26 @@ function ClearCartDialog(props: ClearCartDialogProps) {
 						if (confirmed() && !props.saving) props.onConfirm();
 					}}
 				>
-					<label class="field-checkbox">
-						<input
-							type="checkbox"
-							checked={confirmed()}
-							disabled={props.saving}
-							onChange={(event) => setConfirmed(event.currentTarget.checked)}
+					<div class="checkbox-help-row">
+						<label class="field-checkbox">
+							<input
+								type="checkbox"
+								aria-describedby="clear-abandoned-payment-help"
+								checked={confirmed()}
+								disabled={props.saving}
+								onChange={(event) => setConfirmed(event.currentTarget.checked)}
+							/>
+							<span>
+								I verified in Shopify that this cart was abandoned and has no
+								attached payment that needs to be refunded.
+							</span>
+						</label>
+						<HelpTooltip
+							id="clear-abandoned-payment-help"
+							label="About verifying payment"
+							text="Match the customer and checkout attribute above to the checkout in Shopify, then verify its payment status."
 						/>
-						<span>
-							I verified in Shopify that this cart was abandoned and has no
-							attached payment that needs to be refunded.
-						</span>
-					</label>
+					</div>
 					<Show when={props.error}>
 						<p class="field-error" role="alert">
 							{props.error}
@@ -96,12 +112,17 @@ function ClearCartDialog(props: ClearCartDialogProps) {
 							ref={cancelButton}
 							type="button"
 							variant="secondary"
+							title="Close the confirmation and keep the registration hold."
 							disabled={props.saving}
 							onClick={props.onCancel}
 						>
 							Cancel
 						</Button>
-						<Button type="submit" disabled={!confirmed() || props.saving}>
+						<Button
+							type="submit"
+							title="Release the registration hold after you confirm the payment check."
+							disabled={!confirmed() || props.saving}
+						>
 							{props.saving ? "Clearing…" : "Confirm and clear"}
 						</Button>
 					</div>
@@ -246,45 +267,73 @@ export function AdminAbandonedClassCarts(props: AbandonedClassCartsProps) {
 	}
 
 	return (
-		<section class="flow-panel" aria-labelledby="abandoned-carts-title">
-			<h4 id="abandoned-carts-title">Clear abandoned carts</h4>
-			<p class="muted">
-				Select a customer above or look up an expired cart by its checkout
-				reference.
-			</p>
+		<section
+			class="panel flow-panel checkout-recovery-admin"
+			aria-labelledby="abandoned-carts-title"
+		>
+			<header class="help-heading-row">
+				<h2 id="abandoned-carts-title">Expired class carts</h2>
+				<HelpTooltip
+					id="abandoned-carts-help"
+					label="About expired class carts"
+					text="Select a customer or enter a checkout reference to find an expired class cart. Clear a cart only after verifying its payment status in Shopify."
+				/>
+			</header>
 			<form
 				aria-label="Find an abandoned cart"
 				class="customer-search-form"
 				onSubmit={searchReference}
 			>
-				<label class="field">
-					<span>Checkout reference</span>
+				<div class="field">
+					<div class="field-help-header">
+						<label for="abandoned-cart-reference">Checkout reference</label>
+						<HelpTooltip
+							id="abandoned-cart-reference-help"
+							label="About the checkout reference"
+							text="Use the full CCR- reference shown in the checkout recovery message."
+						/>
+					</div>
 					<input
+						id="abandoned-cart-reference"
 						type="text"
 						placeholder="CCR-…"
 						autocomplete="off"
+						aria-describedby="abandoned-cart-reference-help"
 						value={reference()}
 						onInput={(event) => setReference(event.currentTarget.value)}
 					/>
-				</label>
-				<Button variant="secondary" type="submit" disabled={saving()}>
-					Find cart
-				</Button>
-			</form>
-			<Show when={props.customer && !("customerId" in (lookup() ?? {}))}>
-				<div>
-					<Button
-						variant="secondary"
-						type="button"
-						disabled={saving()}
-						onClick={showCustomerCarts}
-					>
-						Show carts for{" "}
-						{props.customer?.name ??
-							props.customer?.email ??
-							"selected customer"}
-					</Button>
 				</div>
+				<div class="checkout-recovery-actions">
+					<Button
+						type="submit"
+						title="Look up an eligible expired cart by its exact checkout reference."
+						disabled={saving()}
+					>
+						Find cart
+					</Button>
+					<Show when={props.customer && !("customerId" in (lookup() ?? {}))}>
+						<Button
+							variant="secondary"
+							type="button"
+							title="Look up eligible expired carts for the selected customer."
+							disabled={saving()}
+							onClick={showCustomerCarts}
+						>
+							Show carts for{" "}
+							{props.customer?.name ??
+								props.customer?.email ??
+								"selected customer"}
+						</Button>
+					</Show>
+				</div>
+			</form>
+			<Show when={props.customer && "customerId" in (lookup() ?? {})}>
+				<p class="muted">
+					Customer:{" "}
+					{props.customer?.name ??
+						props.customer?.email ??
+						props.customer?.customerId}
+				</p>
 			</Show>
 			<Show when={loadError() ?? notice()}>
 				<p class="field-error" role="alert">
@@ -313,41 +362,39 @@ export function AdminAbandonedClassCarts(props: AbandonedClassCartsProps) {
 				<p class="muted">No eligible abandoned carts found.</p>
 			</Show>
 			<Show when={carts().length > 0}>
-				<div class="table-container">
-					<table class="admin-table">
-						<thead>
-							<tr>
-								<th>Checkout reference</th>
-								<th>Expired</th>
-								<th>Action</th>
-							</tr>
-						</thead>
-						<tbody>
-							<For each={carts()}>
-								{(cart) => (
-									<tr>
-										<td>
-											<code>{cart.recoveryReference}</code>
-										</td>
-										<td>{formatRecoveryTime(cart.expiresAtIso)}</td>
-										<td>
-											<Button
-												type="button"
-												variant="secondary"
-												disabled={saving()}
-												onClick={() => {
-													setDialogError(null);
-													setTarget(cart);
-												}}
-											>
-												Clear cart
-											</Button>
-										</td>
-									</tr>
-								)}
-							</For>
-						</tbody>
-					</table>
+				<div
+					class="listing-table checkout-recovery-carts"
+					role="table"
+					aria-labelledby="abandoned-carts-title"
+				>
+					<div class="listing-table-header" role="row">
+						<span role="columnheader">Checkout reference</span>
+						<span role="columnheader">Expired</span>
+						<span role="columnheader" aria-label="Actions" />
+					</div>
+					<For each={carts()}>
+						{(cart) => (
+							<div class="listing-table-row" role="row">
+								<span role="cell">
+									<code>{cart.recoveryReference}</code>
+								</span>
+								<span role="cell">{formatRecoveryTime(cart.expiresAtIso)}</span>
+								<span class="listing-table-actions" role="cell">
+									<Button
+										type="button"
+										title={`Review ${cart.recoveryReference} before releasing its registration hold.`}
+										disabled={saving()}
+										onClick={() => {
+											setDialogError(null);
+											setTarget(cart);
+										}}
+									>
+										Clear cart
+									</Button>
+								</span>
+							</div>
+						)}
+					</For>
 				</div>
 			</Show>
 			<Show when={target()} keyed>

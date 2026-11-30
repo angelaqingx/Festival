@@ -109,7 +109,10 @@ function submitSearch(root: DNode): void {
 
 function clickButtonContaining(root: DNode, label: string): void {
 	const btn = allEls(root).find(
-		(el) => el.tag === "button" && textOf(el).includes(label),
+		(el) =>
+			el.tag === "button" &&
+			(textOf(el).includes(label) ||
+				el.props["aria-label"] === `Select ${label}`),
 	);
 	expect(btn).toBeDefined();
 	(btn?.props.onClick as () => void)();

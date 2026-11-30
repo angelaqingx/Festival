@@ -177,6 +177,70 @@ it("looks up an exact checkout reference and clears only after explicit confirma
 	}
 });
 
+it("dismisses open payment help before closing the confirmation on Escape", async () => {
+	const slug = "pafe";
+	installBrowserStubs(`/org/${slug}/admin/checkout-recovery`);
+	const api = stubRecoveryApi();
+	const app = makeController({ kind: "org-admin-checkout-recovery", slug });
+	const mounted = mountInBoundary(() =>
+		createComponent(AdminCheckoutRecoveryPage, { app }),
+	);
+	try {
+		const form = find(
+			mounted.root,
+			(el) => el.props["aria-label"] === "Find an abandoned cart",
+		);
+		const input = find(form, (el) => el.tag === "input");
+		inputText(input, CCR);
+		submit(form);
+		await Bun.sleep(0);
+		click(button(mounted.root, "Clear cart"));
+
+		const dialog = find(mounted.root, (el) => el.props.role === "dialog");
+		const checkbox = find(dialog, (el) => el.props.type === "checkbox");
+		(
+			checkbox.props.onChange as (event: {
+				currentTarget: { checked: boolean };
+			}) => void
+		)({ currentTarget: { checked: true } });
+		const help = find(
+			dialog,
+			(el) => el.props["aria-label"] === "About verifying payment",
+		);
+		(help.props.onFocus as () => void)();
+		expect(help.props["aria-expanded"]).toBe(true);
+
+		function pressEscape() {
+			let stopped = false;
+			const event = {
+				key: "Escape",
+				stopPropagation: () => {
+					stopped = true;
+				},
+			};
+			(help.props.onKeyDown as (keyEvent: typeof event) => void)(event);
+			if (!stopped) {
+				(dialog.props.onKeyDown as (keyEvent: typeof event) => void)(event);
+			}
+		}
+
+		pressEscape();
+		expect(help.props["aria-expanded"]).toBe(false);
+		expect(allEls(mounted.root).includes(dialog)).toBe(true);
+		expect(checkbox.props.checked).toBe(true);
+		expect(button(dialog, "Confirm and clear").props.disabled).toBe(false);
+
+		pressEscape();
+		expect(allEls(mounted.root).some((el) => el.props.role === "dialog")).toBe(
+			false,
+		);
+		expect(api.clears).toHaveLength(0);
+		expect(mounted.boundaryErrors).toEqual([]);
+	} finally {
+		mounted.dispose();
+	}
+});
+
 it("looks up a selected customer's carts and discards confirmation on organization change", async () => {
 	installBrowserStubs("/org/pafe/admin/checkout-recovery");
 	const api = stubRecoveryApi();
@@ -207,18 +271,27 @@ it("looks up a selected customer's carts and discards confirmation on organizati
 			find(mounted.root, (el) => el.tag === "form" && !el.props["aria-label"]),
 		);
 		await Bun.sleep(0);
+		const matches = find(
+			mounted.root,
+			(el) =>
+				el.props["aria-labelledby"] === "checkout-recovery-matches" &&
+				el.props.role === "table",
+		);
 		click(
-			find(
-				mounted.root,
-				(el) =>
-					el.tag === "button" && el.props.class === "customer-result-item ",
-			),
+			find(matches, (el) => el.props["aria-label"] === "Select Test Customer"),
 		);
 		await Bun.sleep(0);
 		expect(
 			api.lookups.map((url) => url.searchParams.get("customerId")),
 		).toEqual([customerId]);
 		click(button(mounted.root, "Clear cart"));
+		const carts = find(
+			mounted.root,
+			(el) =>
+				el.props.role === "table" &&
+				String(el.props.class).includes("checkout-recovery-carts"),
+		);
+		expect(textOf(carts)).toContain(CCR);
 		expect(textOf(mounted.root)).toContain("Clear abandoned cart?");
 		setRoute(routeFor("another-org"));
 		await Bun.sleep(0);
