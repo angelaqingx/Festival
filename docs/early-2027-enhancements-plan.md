@@ -1,15 +1,15 @@
 # Early 2027 Enhancements Plan
 
-This document is the umbrella delivery plan and triage ledger for all **24 currently open issues** in `pafenorthwest/Festival` targeting late 2026 through Early 2027. It supersedes the initial 30-issue breakdown after PR #499 closed `#476` and PR #482 / PR #497 consolidated the class registration and ensemble backlogs into `#490`–`#496` (plus `#498` for standalone recovery reaper packaging).
+This document is the umbrella delivery plan and triage ledger for all **26 currently open issues** in `pafenorthwest/Festival` targeting late 2026 through Early 2027. It supersedes the initial 30-issue breakdown after PR #499 closed `#476`, PR #482 / PR #497 consolidated the class registration and ensemble backlogs into `#490`–`#496` (plus `#498` for standalone recovery reaper packaging), and `#505`–`#506` were filed for pre-Jan 12 registration bugs.
 
 ## Overview and Relationship to PR #482, PR #497, and PR #503
 
-The Early 2027 roadmap is anchored by three active specifications/PRs alongside this umbrella ledger:
+The Early 2027 roadmap is anchored by three active specifications/PRs alongside this umbrella ledger and the [Festival Board (Jan 12 Registration Launch)](https://github.com/orgs/pafenorthwest/projects/1/views/2?sliceBy%5Bvalue%5D=Jan+12+Registration+Launch):
 
 - **Class registration lifecycle specification ([PR #482](https://github.com/pafenorthwest/Festival/pull/482), `specs/class-registration-lifecycle.md` + `specs/class-registration/phase-1..5-*.md`)**: Defines the four-state registration contract (`Waitlist`, `Available for registration`, `Registered`, `Withdrawn`), state diagram, withdrawal rules, and the five-phase implementation sequence tracked in `#490`, `#491`, `#492`, `#495`, and `#496` (with narrow Phase 2 follow-ups `#410`, `#357`, and `#458`).
 - **Ensemble registration specification ([PR #497](https://github.com/pafenorthwest/Festival/pull/497), `specs/ensemble-registration.md`)**: Extracts multi-performer ensembles into a dedicated Jan 12 specification (single owning parent and single payment, immediately usable six-digit join code, oldest-performer Jan 1 age-bracket recalculation, and provisional class correction before checkout), tracked in `#494` and `#493` (superseding `#483`).
 - **Abandoned class cart recovery ([PR #503](https://github.com/pafenorthwest/Festival/pull/503))**: Adds audited admin clearing of abandoned class checkout carts in the Checkout Recovery panel (operational companion advancing Phase 2 `#357` / `#410` / `#491` without closing `#357` or `#410`).
-- **Umbrella Early 2027 delivery and triage ledger (this document)**: Maps all 24 open issues—embedding PR #482 and PR #497 into concrete 2027 calendar checkpoints while tracking the remaining admin, membership, operations, deferred, and follow-up issues (`#341`, `#333`, `#453`, `#454`, `#459`, `#95`, `#498`, `#247`, `#260`, `#38`, `#172`, `#133`, `#98`, `#216`).
+- **Umbrella Early 2027 delivery and triage ledger (this document)**: Maps all 26 open issues—embedding PR #482 and PR #497 into concrete 2027 calendar checkpoints while tracking the remaining admin, membership, pre-launch bug (`#505`, `#506`), operations, deferred, and follow-up issues (`#341`, `#333`, `#453`, `#454`, `#459`, `#95`, `#498`, `#247`, `#260`, `#38`, `#172`, `#133`, `#98`, `#216`).
 
 ### Key Calendar Checkpoints
 
@@ -61,9 +61,9 @@ These 7 open issues are independent of the new four-state class registration mac
 
 ## Checkpoint 1: Jan 12 Class Registration Opening
 
-Checkpoint 1 delivers the core four-state registration lifecycle (`#490`–`#492`), narrow checkout recovery/integrity fixes (`#410`, `#357`, plus PR `#503`), and cross-household Ensemble registration (`#494`, `#493`) before class registration opens on **January 12, 2027 at noon PT**.
+Checkpoint 1 delivers the core four-state registration lifecycle (`#490`–`#492`), narrow checkout recovery/integrity fixes (`#410`, `#357`, plus PR `#503`), high-priority pre-payment and checkout contact bugs (`#505`, `#506`), and cross-household Ensemble registration (`#494`, `#493`) before class registration opens on **January 12, 2027 at noon PT**.
 
-### Class Registration Lifecycle (PR #482 Phases 1–3 + Narrow Follow-Ups)
+### Class Registration Lifecycle (PR #482 Phases 1–3 + Narrow Follow-Ups & Launch Bugs)
 
 | Order | Issue | Scope | Labels | Milestone | Dependencies / Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -71,14 +71,16 @@ Checkpoint 1 delivers the core four-state registration lifecycle (`#490`–`#492
 | 9 | [#491](https://github.com/pafenorthwest/Festival/issues/491) | Class registration phase 2: Checkout and payment integration | `target: jan-12-launch`, `backend`, `registration`, `shopify` | `Jan 12 Registration Launch` | Governed by `specs/class-registration/phase-2-checkout-and-payment.md`; depends on `#490` |
 | 10 | [#410](https://github.com/pafenorthwest/Festival/issues/410) | Class registration phase 2: Verify existing same-cart checkout recovery | `target: jan-12-launch`, `bug`, `backend`, `frontend`, `shopify` | `Jan 12 Registration Launch` | PR `#413` landed core restoration; verify promoted `available_for_registration` entries, live payment confirmation, and withdrawal locks |
 | 11 | [#357](https://github.com/pafenorthwest/Festival/issues/357) | Class registration phase 2: Prevent stranded carts and duplicate checkout | `target: jan-12-launch`, `auth`, `backend`, `shopify` | `Jan 12 Registration Launch` | Launch-relevant stranded/duplicate checkout fixes (partially advanced by [PR #503](https://github.com/pafenorthwest/Festival/pull/503)); `#260` owns deferred replacement-cart recovery |
-| 12 | [#492](https://github.com/pafenorthwest/Festival/issues/492) | Class registration phase 3: Parent, administrator and registrar experiences | `target: jan-12-launch`, `backend`, `frontend`, `registration` | `Jan 12 Registration Launch` | Governed by `specs/class-registration/phase-3-parent-and-admin.md` (consolidates `#479` FE, `#480`, `#481` FE, `#340`, `#328`, `#484`) |
+| 12 | [#506](https://github.com/pafenorthwest/Festival/issues/506) | Shopify checkout contact information missing after class registration payment | `bug`, `target: jan-12-launch`, `registration`, `shopify`, `high priority` | `Jan 12 Registration Launch` | High-priority bug on `int.artsfestival.online`: contact details supplied at Shopify checkout must persist and remain visible after refresh |
+| 13 | [#492](https://github.com/pafenorthwest/Festival/issues/492) | Class registration phase 3: Parent, administrator and registrar experiences | `target: jan-12-launch`, `backend`, `frontend`, `registration` | `Jan 12 Registration Launch` | Governed by `specs/class-registration/phase-3-parent-and-admin.md` (consolidates `#479` FE, `#480`, `#481` FE, `#340`, `#328`, `#484`) |
+| 14 | [#505](https://github.com/pafenorthwest/Festival/issues/505) | Preserve unsaved class registration fields before payment | `bug`, `ux`, `frontend`, `target: jan-12-launch`, `registration`, `high priority` | `Jan 12 Registration Launch` | High-priority session-draft persistence fix for unsaved musical piece and registration fields across tab switches/navigation (cleared on explicit Clear or full browser restart) |
 
 ### Ensemble Registration Track (PR #497)
 
 | Order | Issue | Scope | Labels | Milestone | Dependencies / Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 13 | [#494](https://github.com/pafenorthwest/Festival/issues/494) | Ensemble phase 1: Schema and data representation | `target: jan-12-launch`, `backend`, `registration` | `Jan 12 Registration Launch` | Governed by `specs/ensemble-registration.md` (supersedes `#483`); depends on `#490` registration data contracts |
-| 14 | [#493](https://github.com/pafenorthwest/Festival/issues/493) | Ensemble phase 2: Backend API, frontend and user experience | `target: jan-12-launch`, `backend`, `frontend`, `registration` | `Jan 12 Registration Launch` | Builds on `#494` and shared PR `#482` payment/checkout contracts (single owning parent, 6-digit join code, oldest-performer Jan 1 age bracket) |
+| 15 | [#494](https://github.com/pafenorthwest/Festival/issues/494) | Ensemble phase 1: Schema and data representation | `target: jan-12-launch`, `backend`, `registration` | `Jan 12 Registration Launch` | Governed by `specs/ensemble-registration.md` (supersedes `#483`); depends on `#490` registration data contracts |
+| 16 | [#493](https://github.com/pafenorthwest/Festival/issues/493) | Ensemble phase 2: Backend API, frontend and user experience | `target: jan-12-launch`, `backend`, `frontend`, `registration` | `Jan 12 Registration Launch` | Builds on `#494` and shared PR `#482` payment/checkout contracts (single owning parent, 6-digit join code, oldest-performer Jan 1 age bracket) |
 
 > **Pre-Jan 12 Concurrency Gate (`#496`):** Before opening registration on Jan 12, run the focused Phase 5 lifecycle concurrency tests and one 500-user burst from `#496` (full 500-user journey, 1,000-request mixed burst, and measured tuning follow post-launch).
 
@@ -92,7 +94,7 @@ Corresponding to PR #482 **Phase 4b**, `#495` also owns the post-February 16 one
 
 | Order | Issue | Title & Focus | Labels | Milestone | Dependencies / Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 15 | [#495](https://github.com/pafenorthwest/Festival/issues/495) | Class registration phase 4: Registration reports and schedule publication | `target: reports-and-schedule`, `backend`, `frontend`, `scheduling` | `Registration Reports & Schedule` | Governed by `specs/class-registration/phase-4-reports-and-scheduling.md` (consolidates `#477`, `#478`, `#485`); reports/CSV ship first, followed by roster export and validated schedule import after Feb 16 |
+| 17 | [#495](https://github.com/pafenorthwest/Festival/issues/495) | Class registration phase 4: Registration reports and schedule publication | `target: reports-and-schedule`, `backend`, `frontend`, `scheduling` | `Registration Reports & Schedule` | Governed by `specs/class-registration/phase-4-reports-and-scheduling.md` (consolidates `#477`, `#478`, `#485`); reports/CSV ship first, followed by roster export and validated schedule import after Feb 16 |
 
 ## Post-Launch Hardening and Deferred Backlog
 
@@ -100,15 +102,15 @@ These 9 open issues sit outside the January 12 launch and 2027 schedule publicat
 
 | Order | Issue | Title & Focus | Labels | Milestone | Disposition / Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 16 | [#496](https://github.com/pafenorthwest/Festival/issues/496) | Class registration phase 5: Performance and defense in depth | `target: jan-12-launch`, `target: post-launch`, `backend`, `performance` | `Post-Launch / Backlog` | Governed by `specs/class-registration/phase-5-performance.md` (consolidates `#30`, `#451`); focused lifecycle tests + one 500-user burst gate Jan 12, full 500-user journey + 1,000-request burst + tuning post-launch |
-| 17 | [#498](https://github.com/pafenorthwest/Festival/issues/498) | Class checkout follow-up: Package the standalone recovery reaper | `target: post-launch`, `backend` | `Post-Launch / Backlog` | Follow-up packaging task for standalone recovery reaper |
-| 18 | [#247](https://github.com/pafenorthwest/Festival/issues/247) | Back End (Deferred): Shopify Defense in Depth | `target: post-launch`, `low priority`, `backend`, `shopify` | `Post-Launch / Backlog` | Independently deferred follow-up safeguard; not a Jan 12 launch gate |
-| 19 | [#260](https://github.com/pafenorthwest/Festival/issues/260) | Class checkout follow-up: Recover an unpaid multi-line purchase in one replacement cart | `target: post-launch`, `low priority`, `enhancement`, `backend`, `frontend`, `shopify` | `Post-Launch / Backlog` | Deferred past Jan 12; `#410` covers safe same-cart recovery for launch |
-| 20 | [#38](https://github.com/pafenorthwest/Festival/issues/38) | Scheduling follow-up: Personalized and public schedule portal | `target: post-launch`, `help wanted`, `low priority`, `scheduling` | `Post-Launch / Backlog` | Deferred past 2027 schedule publication (`#495` covers 2027 delivery) |
-| 21 | [#172](https://github.com/pafenorthwest/Festival/issues/172) | Front End / Back End (Deferred): Teacher multi-division policy and checkout snapshots | `target: post-launch`, `low priority`, `enhancement`, `backend`, `frontend` | `Post-Launch / Backlog` | Deferred past Early 2027 critical path |
-| 22 | [#133](https://github.com/pafenorthwest/Festival/issues/133) | Front End / Back End (Later Phase): Paid accompanist Shopify checkout and order projection | `target: post-launch`, `low priority`, `enhancement`, `backend`, `frontend`, `shopify` | `Post-Launch / Backlog` | Later phase; `$0` free accompanist path remains active for 2027 |
-| 23 | [#98](https://github.com/pafenorthwest/Festival/issues/98) | Front End / Back End (Post-MVP): Membership cancellation and refund approval workflow | `target: post-launch`, `low priority`, `enhancement`, `backend`, `frontend`, `shopify` | `Post-Launch / Backlog` | Post-MVP; manual Shopify refunds + Festival withdrawal cover 2027 |
-| 24 | [#216](https://github.com/pafenorthwest/Festival/issues/216) | Front End / Back End (FYI): Repository files exceeding 500 lines for modularization review | `target: post-launch`, `low priority` | `Post-Launch / Backlog` | Ongoing maintainability awareness tracker; not on the Jan–Feb 2027 critical path |
+| 18 | [#496](https://github.com/pafenorthwest/Festival/issues/496) | Class registration phase 5: Performance and defense in depth | `target: jan-12-launch`, `target: post-launch`, `backend`, `performance` | `Post-Launch / Backlog` | Governed by `specs/class-registration/phase-5-performance.md` (consolidates `#30`, `#451`); focused lifecycle tests + one 500-user burst gate Jan 12, full 500-user journey + 1,000-request burst + tuning post-launch |
+| 19 | [#498](https://github.com/pafenorthwest/Festival/issues/498) | Class checkout follow-up: Package the standalone recovery reaper | `target: post-launch`, `backend` | `Post-Launch / Backlog` | Follow-up packaging task for standalone recovery reaper |
+| 20 | [#247](https://github.com/pafenorthwest/Festival/issues/247) | Back End (Deferred): Shopify Defense in Depth | `target: post-launch`, `low priority`, `backend`, `shopify` | `Post-Launch / Backlog` | Independently deferred follow-up safeguard; not a Jan 12 launch gate |
+| 21 | [#260](https://github.com/pafenorthwest/Festival/issues/260) | Class checkout follow-up: Recover an unpaid multi-line purchase in one replacement cart | `target: post-launch`, `low priority`, `enhancement`, `backend`, `frontend`, `shopify` | `Post-Launch / Backlog` | Deferred past Jan 12; `#410` covers safe same-cart recovery for launch |
+| 22 | [#38](https://github.com/pafenorthwest/Festival/issues/38) | Scheduling follow-up: Personalized and public schedule portal | `target: post-launch`, `help wanted`, `low priority`, `scheduling` | `Post-Launch / Backlog` | Deferred past 2027 schedule publication (`#495` covers 2027 delivery) |
+| 23 | [#172](https://github.com/pafenorthwest/Festival/issues/172) | Front End / Back End (Deferred): Teacher multi-division policy and checkout snapshots | `target: post-launch`, `low priority`, `enhancement`, `backend`, `frontend` | `Post-Launch / Backlog` | Deferred past Early 2027 critical path |
+| 24 | [#133](https://github.com/pafenorthwest/Festival/issues/133) | Front End / Back End (Later Phase): Paid accompanist Shopify checkout and order projection | `target: post-launch`, `low priority`, `enhancement`, `backend`, `frontend`, `shopify` | `Post-Launch / Backlog` | Later phase; `$0` free accompanist path remains active for 2027 |
+| 25 | [#98](https://github.com/pafenorthwest/Festival/issues/98) | Front End / Back End (Post-MVP): Membership cancellation and refund approval workflow | `target: post-launch`, `low priority`, `enhancement`, `backend`, `frontend`, `shopify` | `Post-Launch / Backlog` | Post-MVP; manual Shopify refunds + Festival withdrawal cover 2027 |
+| 26 | [#216](https://github.com/pafenorthwest/Festival/issues/216) | Front End / Back End (FYI): Repository files exceeding 500 lines for modularization review | `target: post-launch`, `low priority` | `Post-Launch / Backlog` | Ongoing maintainability awareness tracker; not on the Jan–Feb 2027 critical path |
 
 ## GitHub Labels and Milestones
 
