@@ -4,6 +4,7 @@
 	--bullet-paper: #f7f4ee;
 	--bullet-panel: rgba(255, 255, 255, 0.82);
 	--bullet-panel-border: rgba(31, 36, 49, 0.12);
+	--bullet-account-card-fill: rgba(255, 255, 255, 0.72);
 	--bullet-field-border: #707784;
 	--bullet-field-error: #9a3d2e;
 	--bullet-accent: #303240;
@@ -11,6 +12,14 @@
 	--bullet-gold: #b6872c;
 	--bullet-error: #b94d36;
 	--bullet-success: #1f7a57;
+	--bullet-status-neutral-fill: #eef0f1;
+	--bullet-status-neutral-ink: #606971;
+	--bullet-status-success-fill: #eef6ef;
+	--bullet-status-success-ink: #246748;
+	--bullet-status-waitlist-fill: #f7f0df;
+	--bullet-status-waitlist-ink: #84601e;
+	--bullet-status-warning-fill: #fbf0e7;
+	--bullet-status-warning-ink: #9a5130;
 	--bullet-shadow: 0 24px 60px rgba(31, 36, 49, 0.12);
 	--bullet-radius: 18px;
 	--bullet-serif:
@@ -915,7 +924,7 @@ button.compact-header-button {
 	padding: 1rem;
 	border: 1px solid var(--bullet-panel-border);
 	border-radius: 12px;
-	background: rgba(255, 255, 255, 0.72);
+	background: var(--bullet-account-card-fill);
 	display: grid;
 	gap: 0.35rem;
 }
@@ -955,7 +964,7 @@ button.compact-header-button {
 	border: 1px solid var(--bullet-panel-border);
 	border-left-width: 5px;
 	border-radius: 12px;
-	background: rgba(255, 255, 255, 0.72);
+	background: var(--bullet-account-card-fill);
 }
 
 .customer-membership-badge {
