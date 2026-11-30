@@ -36,6 +36,41 @@ async function openAndAssertTooltip(
 }
 
 test.describe("Phase 1 public journeys", () => {
+	test("Saved high contrast colors the first paint before the app loads", async ({
+		page,
+	}) => {
+		test.skip(isExternalTarget(), "Requires the local production build");
+		await page.goto("/");
+		const toggle = page.getByRole("switch", { name: "High contrast" });
+		await expect(toggle).toHaveAttribute("aria-checked", "false");
+		await toggle.click();
+		await expect(toggle).toHaveAttribute("aria-checked", "true");
+
+		const appModule = await page
+			.locator('script[type="module"][src]')
+			.evaluate((script: HTMLScriptElement) => script.src);
+		const releaseModule = Promise.withResolvers<void>();
+		await page.route(appModule, async (route) => {
+			await releaseModule.promise;
+			await route.continue();
+		});
+		try {
+			await page.reload({ waitUntil: "commit" });
+			await page.waitForFunction(
+				() => performance.getEntriesByName("first-paint", "paint").length > 0,
+			);
+			await expect(page.locator("#app")).toBeEmpty();
+			await expect(page.locator("html")).toHaveClass(/\bhigh-contrast\b/);
+			await expect(page.locator("html")).toHaveCSS(
+				"background-color",
+				"rgb(0, 0, 0)",
+			);
+		} finally {
+			releaseModule.resolve();
+		}
+		await expect(toggle).toHaveAttribute("aria-checked", "true");
+	});
+
 	test("HomePage organizations, SignInModal, and Privacy Policy", async ({
 		page,
 	}) => {

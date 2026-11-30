@@ -1,17 +1,8 @@
 import { createSignal } from "solid-js";
 
+// Keep the stored preference in sync with the early script in index.html.
 const storageKey = "festival:high-contrast";
 const theme = "high-contrast";
-
-export function restoreHighContrastTheme() {
-	try {
-		if (window.localStorage.getItem(storageKey) === theme) {
-			document.documentElement.classList.add(theme);
-		}
-	} catch {
-		// The switch still works when storage is unavailable.
-	}
-}
 
 export function ThemeToggle() {
 	const [enabled, setEnabled] = createSignal(

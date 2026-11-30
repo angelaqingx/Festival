@@ -1,7 +1,5 @@
 /* Dark High Contrast follows VS Code's black canvas, cyan borders, and amber focus. */
 html.high-contrast {
-	color-scheme: dark;
-	--bullet-paper: #000;
 	--bullet-panel: #0d1520;
 	--bullet-ink: #fff;
 	--bullet-soft-ink: #d4d4d4;
