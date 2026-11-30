@@ -158,6 +158,7 @@ export function AdminClassCheckoutRecoveryResolveDialog(
 							<input
 								id="resolve-recovery-cart-id"
 								type="text"
+								aria-describedby="resolve-recovery-cart-id-help"
 								value={cartId()}
 								disabled={props.isSaving}
 								onInput={(e) => setCartId(e.currentTarget.value)}
