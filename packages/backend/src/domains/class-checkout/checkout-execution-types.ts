@@ -153,6 +153,11 @@ export interface ListAbandonedClassCartsInput {
 	recoveryReference?: string;
 }
 
+export type AdminAbandonedClassCartMatch = Omit<
+	AdminAbandonedClassCart,
+	"customerName" | "customerEmail"
+>;
+
 export interface ClearAbandonedClassCartInput {
 	organizationId: string;
 	recoveryReference: string;
@@ -206,7 +211,7 @@ export interface ClassCheckoutExecutionRepository {
 	): Promise<ClassCheckoutExecution[]>;
 	listAbandonedCarts?(
 		input: ListAbandonedClassCartsInput,
-	): Promise<AdminAbandonedClassCart[]>;
+	): Promise<AdminAbandonedClassCartMatch[]>;
 	clearAbandonedCart?(
 		input: ClearAbandonedClassCartInput,
 	): Promise<{ intentId: string; customerId: string } | null>;

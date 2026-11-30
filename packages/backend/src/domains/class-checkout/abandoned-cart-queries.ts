@@ -1,4 +1,3 @@
-import type { AdminAbandonedClassCart } from "@festival/common";
 import { sql } from "bun";
 import { executionIso } from "./checkout-execution-helpers.js";
 import {
@@ -8,6 +7,7 @@ import {
 import {
 	ABANDONED_CART_CLEARED,
 	ABANDONED_CART_INTENT_STATUSES,
+	type AdminAbandonedClassCartMatch,
 	type ClearAbandonedClassCartInput,
 	type ListAbandonedClassCartsInput,
 } from "./checkout-execution-types.js";
@@ -16,6 +16,7 @@ import type { SqlRunner } from "./registration-metadata-queries.js";
 interface AbandonedCartRow {
 	intent_id: string;
 	customer_id: string;
+	correlation_id: string;
 	cart_reference: string;
 	recovery_reference: string;
 	generation: number | string;
@@ -30,7 +31,7 @@ async function eligibleAbandonedCarts(
 ): Promise<AbandonedCartRow[]> {
 	const lock = expectedGeneration === undefined ? "" : "FOR UPDATE OF e, i, c";
 	return (await runner.unsafe(
-		`SELECT e.intent_id, e.customer_id, i.cart_reference, e.recovery_reference,
+		`SELECT e.intent_id, i.customer_id, i.correlation_id, i.cart_reference, e.recovery_reference,
 			e.generation, i.expires_at::text
 		FROM ${schema}.class_checkout_executions e
 		JOIN ${schema}.checkout_intents i ON i.id = e.intent_id
@@ -86,12 +87,14 @@ export async function listAbandonedCartsQuery(
 	runner: SqlRunner,
 	schema: string,
 	input: ListAbandonedClassCartsInput,
-): Promise<AdminAbandonedClassCart[]> {
+): Promise<AdminAbandonedClassCartMatch[]> {
 	const carts = await eligibleAbandonedCarts(runner, schema, input);
 	return carts.map((cart) => ({
 		recoveryReference: cart.recovery_reference,
 		generation: Number(cart.generation),
 		expiresAtIso: executionIso(cart.expires_at),
+		customerId: cart.customer_id,
+		correlationId: cart.correlation_id,
 	}));
 }
 

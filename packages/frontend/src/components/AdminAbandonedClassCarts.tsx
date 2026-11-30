@@ -23,7 +23,7 @@ import { ModalBackdrop } from "./ModalBackdrop.js";
 type CartLookup = Parameters<typeof listAdminAbandonedClassCarts>[1];
 
 interface ClearCartDialogProps {
-	recoveryReference: string;
+	cart: AdminAbandonedClassCart;
 	saving: boolean;
 	error: string | null;
 	onCancel: () => void;
@@ -32,6 +32,10 @@ interface ClearCartDialogProps {
 
 function ClearCartDialog(props: ClearCartDialogProps) {
 	const [confirmed, setConfirmed] = createSignal(false);
+	const customer = () =>
+		[props.cart.customerName, props.cart.customerEmail]
+			.filter(Boolean)
+			.join(" · ") || props.cart.customerId;
 	let cancelButton: HTMLButtonElement | undefined;
 	onMount(() => cancelButton?.focus?.());
 
@@ -49,10 +53,20 @@ function ClearCartDialog(props: ClearCartDialogProps) {
 				<header class="class-modal-header">
 					<h3 id="clear-abandoned-cart-title">Clear abandoned cart?</h3>
 					<p>
-						Clearing <code>{props.recoveryReference}</code> releases its
+						Clearing <code>{props.cart.recoveryReference}</code> releases its
 						registration hold in Festival.
 					</p>
 				</header>
+				<dl>
+					<dt>Customer</dt>
+					<dd>{customer()}</dd>
+					<dt>
+						Shopify checkout attribute <code>festival_checkout_intent_id</code>
+					</dt>
+					<dd>
+						<code>{props.cart.correlationId}</code>
+					</dd>
+				</dl>
 				<form
 					class="flow-panel"
 					onSubmit={(event) => {
@@ -339,7 +353,7 @@ export function AdminAbandonedClassCarts(props: AbandonedClassCartsProps) {
 			<Show when={target()} keyed>
 				{(cart) => (
 					<ClearCartDialog
-						recoveryReference={cart.recoveryReference}
+						cart={cart}
 						saving={saving()}
 						error={dialogError()}
 						onCancel={() => setTarget(null)}

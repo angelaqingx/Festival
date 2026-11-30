@@ -1,5 +1,4 @@
 import {
-	type AdminAbandonedClassCart,
 	type AdminClearAbandonedClassCartInput,
 	type AdminClearAbandonedClassCartResponse,
 	AppError,
@@ -117,7 +116,7 @@ export class ClassCheckoutExecutionService {
 		organizationId: string;
 		customerId?: string;
 		recoveryReference?: string;
-	}): Promise<AdminAbandonedClassCart[]> {
+	}) {
 		const executions = this.deps.checkout.classExecutions;
 		if (!executions?.listAbandonedCarts) {
 			throw new AppError("Abandoned cart lookup is unavailable.", 503);

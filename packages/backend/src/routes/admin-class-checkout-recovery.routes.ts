@@ -1,4 +1,5 @@
 import {
+	type AdminAbandonedClassCartListResponse,
 	AdminAbandonedClassCartQuerySchema,
 	type AdminClearAbandonedClassCartInput,
 	AdminClearAbandonedClassCartParamsSchema,
@@ -17,6 +18,7 @@ import {
 } from "../auth/tenant-context.js";
 import type { AuthVerifier } from "../auth/types.js";
 import type { ClassCheckoutService } from "../checkout/class-checkout-service.js";
+import type { CustomerAccountService } from "../customer/customer-account-service.js";
 import { AppError } from "../errors/app-error.js";
 import type { OrganizationRepository } from "../repo/organization-repository.js";
 import { resolveRequestOrigin } from "./shared/csrf-guard.js";
@@ -73,6 +75,10 @@ export interface AdminClassCheckoutRecoveryOptions {
 	authVerifier: AuthVerifier;
 	repository: OrganizationRepository;
 	classCheckoutService?: ClassCheckoutService;
+	customerAccountService?: Pick<
+		CustomerAccountService,
+		"findAdminCustomerProfile"
+	>;
 	publicOrigin?: string;
 }
 
@@ -144,7 +150,22 @@ async function listAbandonedCartsHandler(
 			organizationId: tenant.organization.id,
 			...query,
 		});
-		return c.json({ carts });
+		// Each lookup is limited to a single customer or an exact reference.
+		const [cart] = carts;
+		const customer = cart
+			? await options.customerAccountService?.findAdminCustomerProfile(
+					tenant.organization.id,
+					cart.customerId,
+					tenant.identity.uid,
+				)
+			: null;
+		return c.json<AdminAbandonedClassCartListResponse>({
+			carts: carts.map((match) => ({
+				...match,
+				customerName: customer?.profile.name ?? null,
+				customerEmail: customer?.profile.email ?? null,
+			})),
+		});
 	} catch (error) {
 		return toJsonError(c, error);
 	}

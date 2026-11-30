@@ -23,6 +23,10 @@ const cart = {
 	recoveryReference: CCR,
 	generation: 3,
 	expiresAtIso: "2026-11-15T22:00:00.000Z",
+	customerId,
+	customerName: "Cart Customer",
+	customerEmail: "cart-customer@example.com",
+	correlationId: "ffc09772-7613-4b77-8e9a-9bbcf6a271b2",
 };
 const originalFetch = globalThis.fetch;
 
@@ -122,7 +126,12 @@ it("looks up an exact checkout reference and clears only after explicit confirma
 		const getDialog = () =>
 			find(mounted.root, (el) => el.props.role === "dialog");
 		click(button(mounted.root, "Clear cart"));
-		expect(textOf(getDialog())).toContain(
+		const confirmation = textOf(getDialog());
+		expect(confirmation).toContain(cart.customerName);
+		expect(confirmation).toContain(cart.customerEmail);
+		expect(confirmation).toContain("festival_checkout_intent_id");
+		expect(confirmation).toContain(cart.correlationId);
+		expect(confirmation).toContain(
 			"attached payment that needs to be refunded",
 		);
 		expect(button(getDialog(), "Confirm and clear").props.disabled).toBe(true);

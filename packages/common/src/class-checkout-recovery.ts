@@ -84,6 +84,11 @@ export interface AdminAbandonedClassCart {
 	recoveryReference: string;
 	generation: number;
 	expiresAtIso: string;
+	customerId: string;
+	customerName: string | null;
+	customerEmail: string | null;
+	/** Value of the Shopify checkout attribute festival_checkout_intent_id. */
+	correlationId: string;
 }
 
 export interface AdminAbandonedClassCartListResponse {

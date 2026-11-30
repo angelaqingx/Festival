@@ -198,7 +198,7 @@ export const AdminClearAbandonedClassCartParamsSchema = v.object({
 export const AdminClearAbandonedClassCartPayloadSchema = v.strictObject({
 	expectedGeneration: v.pipe(
 		v.number("Expected generation must be a number."),
-		v.integer("Expected generation must be an integer."),
+		v.safeInteger("Expected generation must be a safe integer."),
 		v.minValue(0, "Expected generation must be non-negative."),
 	),
 	confirmNoPayment: v.literal(

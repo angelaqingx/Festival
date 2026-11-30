@@ -863,6 +863,8 @@ postgresTest(
 				recoveryReference: before.recoveryReference,
 				generation: before.generation,
 				expiresAtIso: expect.any(String),
+				customerId: "customer",
+				correlationId: "correlation",
 			},
 		]);
 		expect(

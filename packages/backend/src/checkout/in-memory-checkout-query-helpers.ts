@@ -149,6 +149,8 @@ function findAbandonedCart(
 		return null;
 	return {
 		expiresAtIso: intent.expiresAtIso,
+		customerId: intent.customerId,
+		correlationId: intent.correlationId,
 		clear() {
 			intent.status = "superseded";
 			cart.status = "superseded";

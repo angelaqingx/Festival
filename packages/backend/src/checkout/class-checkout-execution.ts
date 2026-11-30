@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type { AdminAbandonedClassCart } from "@festival/common";
 import {
 	ABANDONED_CART_CLEARED,
+	type AdminAbandonedClassCartMatch,
 	type ClassCheckoutClaim,
 	type ClassCheckoutEvidence,
 	type ClassCheckoutExecution,
@@ -72,7 +72,12 @@ export class InMemoryClassCheckoutExecutionRepository
 		) => boolean = () => false,
 		private readonly findAbandonedCart?: (
 			execution: ClassCheckoutExecution,
-		) => { expiresAtIso: string; clear: () => void } | null,
+		) => {
+			expiresAtIso: string;
+			customerId: string;
+			correlationId: string;
+			clear: () => void;
+		} | null,
 	) {}
 
 	private store(): InMemoryExecutionStore {
@@ -262,7 +267,7 @@ export class InMemoryClassCheckoutExecutionRepository
 	async listAbandonedCarts(input: ListAbandonedClassCartsInput) {
 		if (Boolean(input.customerId) === Boolean(input.recoveryReference))
 			return [];
-		const carts: AdminAbandonedClassCart[] = [];
+		const carts: AdminAbandonedClassCartMatch[] = [];
 		for (const value of this.records.values()) {
 			if (
 				value.organizationId !== input.organizationId ||
@@ -277,6 +282,8 @@ export class InMemoryClassCheckoutExecutionRepository
 					recoveryReference: value.recoveryReference,
 					generation: value.generation,
 					expiresAtIso: cart.expiresAtIso,
+					customerId: cart.customerId,
+					correlationId: cart.correlationId,
 				});
 			}
 		}

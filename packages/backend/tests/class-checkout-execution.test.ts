@@ -97,7 +97,13 @@ describe("class checkout execution evidence and ownership", () => {
 		expect(await repository.clearAbandonedCart(clear)).toBeNull();
 		now += 31_000;
 		expect(await repository.listAbandonedCarts(lookup)).toEqual([
-			{ recoveryReference, generation, expiresAtIso: input.expiresAtIso },
+			{
+				recoveryReference,
+				generation,
+				expiresAtIso: input.expiresAtIso,
+				customerId: input.customerId,
+				correlationId: created.intent.correlationId,
+			},
 		]);
 		expect(
 			await checkout.hasProcessingIntent(

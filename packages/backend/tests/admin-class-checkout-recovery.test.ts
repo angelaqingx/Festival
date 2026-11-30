@@ -9,6 +9,15 @@ const abandonedCart = {
 	recoveryReference: "CCR-08B4965465B9",
 	generation: 2,
 	expiresAtIso: "2026-11-15T00:00:00.000Z",
+	customerId: "parent",
+	correlationId: "cart-correlation",
+};
+const customerProfile = {
+	name: "Test Parent",
+	email: "parent@example.com",
+	phone: null,
+	mailingAddress: null,
+	updatedAtIso: null,
 };
 
 function mockRecoveryService(calls: unknown[]): ClassCheckoutService {
@@ -39,7 +48,7 @@ function mockRecoveryService(calls: unknown[]): ClassCheckoutService {
 }
 
 async function fixture(
-	options: { publicOrigin?: string } = {
+	options: { publicOrigin?: string; customerProfileVisible?: boolean } = {
 		publicOrigin: "https://festival.example",
 	},
 ) {
@@ -65,12 +74,21 @@ async function fixture(
 		});
 	}
 	const calls: unknown[] = [];
+	const profileCalls: [string, string, string][] = [];
 	const app = new Hono();
 	app.route(
 		"/api",
 		buildAdminClassCheckoutRecoveryRoutes({
 			repository,
 			classCheckoutService: mockRecoveryService(calls),
+			customerAccountService: {
+				findAdminCustomerProfile: async (...args) => {
+					profileCalls.push(args);
+					return options.customerProfileVisible === false
+						? null
+						: { customerId: args[1], profile: customerProfile };
+				},
+			},
 			publicOrigin: options.publicOrigin,
 			authVerifier: {
 				verify: async (uid: string): Promise<AuthenticatedUser> => ({
@@ -81,7 +99,7 @@ async function fixture(
 			},
 		}),
 	);
-	return { app, calls, organization };
+	return { app, calls, organization, profileCalls };
 }
 
 describe("class checkout operator recovery routes", () => {
@@ -104,7 +122,15 @@ describe("class checkout operator recovery routes", () => {
 			});
 			expect(result.status).toBe(200);
 			expect(result.headers.get("Cache-Control")).toBe("no-store");
-			expect(await result.json()).toEqual({ carts: [abandonedCart] });
+			expect(await result.json()).toEqual({
+				carts: [
+					{
+						...abandonedCart,
+						customerName: customerProfile.name,
+						customerEmail: customerProfile.email,
+					},
+				],
+			});
 		}
 		expect(f.calls).toEqual([
 			{ organizationId: f.organization.id, customerId: "parent" },
@@ -113,6 +139,22 @@ describe("class checkout operator recovery routes", () => {
 				recoveryReference: abandonedCart.recoveryReference,
 			},
 		]);
+		expect(f.profileCalls).toEqual([
+			[f.organization.id, "parent", "admin"],
+			[f.organization.id, "parent", "admin"],
+		]);
+	});
+
+	it("returns matching identifiers when the customer profile is unavailable to staff", async () => {
+		const f = await fixture({ customerProfileVisible: false });
+		const result = await f.app.request(
+			`${base}/abandoned-carts?recoveryReference=${abandonedCart.recoveryReference}`,
+			{ headers },
+		);
+		expect(result.status).toBe(200);
+		expect(await result.json()).toEqual({
+			carts: [{ ...abandonedCart, customerName: null, customerEmail: null }],
+		});
 	});
 
 	it("rejects unscoped, ambiguous, or partial abandoned cart lookups", async () => {
@@ -160,6 +202,11 @@ describe("class checkout operator recovery routes", () => {
 			{
 				headers,
 				body: { expectedGeneration: -1, confirmNoPayment: true },
+				status: 400,
+			},
+			{
+				headers,
+				body: { expectedGeneration: 1e20, confirmNoPayment: true },
 				status: 400,
 			},
 		];
