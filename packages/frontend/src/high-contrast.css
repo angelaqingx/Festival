@@ -12,7 +12,7 @@ html.high-contrast {
 	--bullet-error: #ff9a91;
 	--bullet-success: #8de7ad;
 	--bullet-shadow: none;
-	--high-contrast-hover: #182633;
+	--high-contrast-subtle-fill: #182633;
 	--high-contrast-muted-border: #929da8;
 	--high-contrast-warning-fill: #271900;
 	--high-contrast-error-fill: #270e0c;
@@ -50,13 +50,13 @@ html.high-contrast .customer-account-navigation button.compact-header-button {
 	border-color: var(--bullet-panel-border);
 }
 
-html.high-contrast button.home-primary-action,
-html.high-contrast .parent-shell .parent-header-button {
+html.high-contrast button.home-primary-action {
+	background: var(--bullet-panel);
 	box-shadow: none;
 }
 
-html.high-contrast .parent-shell .parent-header-button:hover {
-	border-color: var(--bullet-panel-border);
+html.high-contrast .parent-shell .parent-header-button {
+	box-shadow: none;
 }
 
 html.high-contrast
@@ -70,30 +70,35 @@ html.high-contrast button.link-button {
 	text-decoration: underline;
 }
 
+html.high-contrast .concerto-title-suggestions > button:hover,
 html.high-contrast
 	:is(
-		button.home-primary-action:hover,
-		button.button:enabled:hover,
-		.parent-shell .parent-header-button:hover,
-		.organization-side-navigation-toggle:hover,
-		.organization-side-navigation a:hover,
-		.parent-shell .parent-side-navigation .org-nav-link:hover,
 		.catalog-suggestion-button:is(:hover, :focus),
-		.concerto-title-suggestions > button:is(:hover, [aria-selected="true"]),
 		.help-tooltip-trigger:hover,
 		.parent-shell .registration-edit-info:hover
 	) {
-	background: var(--high-contrast-hover);
+	background: transparent;
+}
+
+html.high-contrast .help-tooltip-trigger:hover:not(:focus-visible) {
+	color: var(--bullet-soft-ink);
 }
 
 html.high-contrast
 	:is(
-		.organization-side-navigation a:is(.active, [aria-current="page"]),
-		.parent-shell .parent-side-navigation .org-nav-link[aria-current="page"],
-		.parent-shell .parent-header-button[aria-current="page"]
-	) {
-	background: var(--high-contrast-hover);
-	box-shadow: inset 0 0 0 1px var(--bullet-panel-border);
+		.organization-side-navigation a,
+		.parent-shell .parent-side-navigation .org-nav-link
+	):is(:hover, :focus-visible) {
+	background: transparent;
+}
+
+html.high-contrast
+	:is(
+		.organization-side-navigation a,
+		.parent-shell .parent-side-navigation .org-nav-link
+	):is(.active, [aria-current="page"]),
+html.high-contrast .concerto-title-suggestions > button[aria-selected="true"] {
+	background: var(--high-contrast-subtle-fill);
 }
 
 html.high-contrast
@@ -159,7 +164,8 @@ html.high-contrast .home-organization-tile {
 }
 
 html.high-contrast .home-organization-tile:hover {
-	border-color: var(--bullet-gold);
+	border-color: var(--bullet-accent-strong);
+	text-decoration: none;
 }
 
 html.high-contrast .listing-table-row:not(:last-child)::after,
@@ -171,7 +177,7 @@ html.high-contrast
 		.directory-division-tag,
 		code
 	) {
-	background: var(--high-contrast-hover);
+	background: var(--high-contrast-subtle-fill);
 }
 
 html.high-contrast
@@ -276,7 +282,7 @@ html.high-contrast
 		.badge-inactive,
 		.parent-shell :is(.parent-status, .badge, .parent-badge)
 	) {
-	background: var(--high-contrast-hover);
+	background: var(--high-contrast-subtle-fill);
 	color: var(--bullet-soft-ink);
 	box-shadow: inset 0 0 0 1px var(--high-contrast-muted-border);
 }
@@ -367,7 +373,7 @@ html.high-contrast
 html.high-contrast .org-landing .org-festival-banner[data-season] {
 	--festival-banner-accent: var(--bullet-accent);
 	--festival-banner-fill: var(--bullet-panel);
-	--festival-banner-hover: var(--high-contrast-hover);
+	--festival-banner-hover: var(--festival-banner-fill);
 	--festival-banner-text: var(--bullet-ink);
 	--festival-banner-border: var(--bullet-panel-border);
 	--festival-banner-image: none;
@@ -378,7 +384,7 @@ html.high-contrast
 	:is(.festival-home-banner, .customer-membership-acquire-actions .button) {
 	--role-accent: var(--bullet-accent);
 	--role-fill: var(--bullet-panel);
-	--role-hover: var(--high-contrast-hover);
+	--role-hover: var(--role-fill);
 	--role-text: var(--bullet-ink);
 	--role-border: var(--bullet-panel-border);
 }
