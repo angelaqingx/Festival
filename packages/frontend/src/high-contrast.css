@@ -8,6 +8,7 @@ html.high-contrast {
 	--bullet-accent-strong: #9cdcfe;
 	--bullet-gold: #ffb454;
 	--bullet-error: #ff9a91;
+	--bullet-field-error: var(--bullet-error);
 	--bullet-success: #8de7ad;
 	--bullet-shadow: none;
 	--high-contrast-subtle-fill: #182633;
@@ -216,8 +217,8 @@ html.high-contrast :is(input, textarea)::placeholder {
 	opacity: 1;
 }
 
-html.high-contrast input[aria-invalid="true"] {
-	border-color: var(--bullet-error);
+html.high-contrast :is(input, select, textarea)[aria-invalid="true"] {
+	border-color: var(--bullet-field-error);
 	box-shadow: none;
 }
 
@@ -252,10 +253,6 @@ html.high-contrast
 	.parent-shell
 	:is(.muted, .registration-edit-info, .parent-side-summary dt) {
 	color: var(--bullet-soft-ink);
-}
-
-html.high-contrast .parent-shell .field-error {
-	color: var(--bullet-error);
 }
 
 html.high-contrast

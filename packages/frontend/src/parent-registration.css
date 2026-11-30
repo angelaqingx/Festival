@@ -293,8 +293,8 @@
 	font-size: 15px;
 	line-height: 1.4;
 }
-.parent-shell input[aria-invalid="true"] {
-	border-color: var(--bullet-error);
+.parent-shell :is(input, select, textarea)[aria-invalid="true"] {
+	border-color: var(--bullet-field-error);
 }
 .parent-shell .field {
 	min-width: 0;
@@ -306,7 +306,6 @@
 	font-weight: 600;
 }
 .parent-shell .field-error {
-	color: #a74332;
 	font-size: 14px;
 }
 .parent-shell .parent-page-heading {
