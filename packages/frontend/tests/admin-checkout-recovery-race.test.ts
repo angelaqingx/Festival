@@ -28,11 +28,12 @@ afterEach(() => {
 });
 
 function stubEmptyRecoveriesFetch(): void {
-	globalThis.fetch = (async () =>
-		new Response(JSON.stringify({ recoveries: [] }), {
-			status: 200,
-			headers: { "Content-Type": "application/json" },
-		})) as unknown as typeof fetch;
+	globalThis.fetch = (async (request) =>
+		Response.json(
+			String(request).includes("/abandoned-carts")
+				? { carts: [] }
+				: { recoveries: [] },
+		)) as typeof fetch;
 }
 
 interface Deferred<T> {

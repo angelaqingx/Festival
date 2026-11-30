@@ -164,7 +164,8 @@ export function AdminCheckoutRecoveryPage(
 		}
 	}
 
-	async function loadCustomerIntents(customerId: string) {
+	async function loadCustomerIntents(customerId: string | undefined) {
+		if (!customerId) return;
 		const slug = orgSlug();
 		const requestId = ++latestIntentsRequest;
 		s.setIsLoadingIntents(true);
@@ -199,8 +200,7 @@ export function AdminCheckoutRecoveryPage(
 			await invalidateAdminCheckoutIntent(orgSlug(), intentId);
 			s.setConfirmInvalidateId(null);
 			s.setFeedbackMessage("Checkout intent invalidated successfully.");
-			const currentCust = selectedCustomer();
-			if (currentCust) await loadCustomerIntents(currentCust.customerId);
+			await loadCustomerIntents(selectedCustomer()?.customerId);
 		} catch (err) {
 			s.setErrorMessage(
 				resolveRecoveryError(err, "Failed to invalidate checkout intent."),
@@ -252,10 +252,7 @@ export function AdminCheckoutRecoveryPage(
 				<header class="admin-page-header">
 					<div>
 						<h2>Checkout Recovery</h2>
-						<p>
-							Search customer sessions, review interrupted checkouts, and
-							generate recovery links.
-						</p>
+						<p>Review interrupted checkouts and generate recovery links.</p>
 					</div>
 				</header>
 
@@ -390,6 +387,9 @@ export function AdminCheckoutRecoveryPage(
 				<AdminClassCheckoutRecoveries
 					slug={orgSlug()}
 					customer={selectedCustomer()}
+					onCartCleared={() =>
+						void loadCustomerIntents(selectedCustomer()?.customerId)
+					}
 				/>
 			</section>
 		</Show>

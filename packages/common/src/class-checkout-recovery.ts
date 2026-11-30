@@ -80,6 +80,25 @@ export interface AdminClassCheckoutRecoverySweepResponse {
 	recoveredCount: number;
 }
 
+export interface AdminAbandonedClassCart {
+	recoveryReference: string;
+	generation: number;
+	expiresAtIso: string;
+}
+
+export interface AdminAbandonedClassCartListResponse {
+	carts: AdminAbandonedClassCart[];
+}
+
+export interface AdminClearAbandonedClassCartInput {
+	expectedGeneration: number;
+	confirmNoPayment: true;
+}
+
+export interface AdminClearAbandonedClassCartResponse {
+	cleared: true;
+}
+
 export interface AdminResolveClassCheckoutRecoveryInput {
 	expectedGeneration: number;
 	reason: string;

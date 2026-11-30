@@ -1,4 +1,8 @@
 import {
+	AdminAbandonedClassCartQuerySchema,
+	type AdminClearAbandonedClassCartInput,
+	AdminClearAbandonedClassCartParamsSchema,
+	AdminClearAbandonedClassCartPayloadSchema,
 	AdminResolveClassCheckoutRecoveryPayloadSchema,
 	CustomerIdQuerySchema,
 } from "@festival/common";
@@ -22,6 +26,7 @@ import {
 } from "./shared/route-security-metadata.js";
 import {
 	jsonValidator,
+	paramValidator,
 	preValidationGuard,
 	queryValidator,
 } from "./shared/schema-validator.js";
@@ -32,6 +37,20 @@ export const ADMIN_CLASS_CHECKOUT_RECOVERY_ROUTE_SECURITY = [
 		path: "/organizations/:slug/admin/class-checkout-recoveries",
 		authenticationClass: "admin",
 		csrfRequired: false,
+		browserAllowed: true,
+	}),
+	defineRouteSecurity({
+		method: "GET",
+		path: "/organizations/:slug/admin/class-checkout-recoveries/abandoned-carts",
+		authenticationClass: "admin",
+		csrfRequired: false,
+		browserAllowed: true,
+	}),
+	defineRouteSecurity({
+		method: "POST",
+		path: "/organizations/:slug/admin/class-checkout-recoveries/:recoveryReference/clear-abandoned",
+		authenticationClass: "admin",
+		csrfRequired: true,
 		browserAllowed: true,
 	}),
 	defineRouteSecurity({
@@ -112,6 +131,46 @@ async function listRecoveriesHandler(
 	}
 }
 
+async function listAbandonedCartsHandler(
+	c: AdminContext,
+	options: AdminClassCheckoutRecoveryOptions,
+	query: { customerId?: string; recoveryReference?: string },
+) {
+	try {
+		c.header("Cache-Control", "no-store");
+		const tenant = getRequiredTenant(c);
+		const service = requireRecoveryService(options.classCheckoutService);
+		const carts = await service.listAbandonedCarts({
+			organizationId: tenant.organization.id,
+			...query,
+		});
+		return c.json({ carts });
+	} catch (error) {
+		return toJsonError(c, error);
+	}
+}
+
+async function clearAbandonedCartHandler(
+	c: AdminContext,
+	options: AdminClassCheckoutRecoveryOptions,
+	recoveryReference: string,
+	confirmation: AdminClearAbandonedClassCartInput,
+) {
+	try {
+		const tenant = getRequiredTenant(c);
+		const service = requireRecoveryService(options.classCheckoutService);
+		const result = await service.clearAbandonedCart({
+			organizationId: tenant.organization.id,
+			actorId: tenant.identity.uid,
+			recoveryReference,
+			...confirmation,
+		});
+		return c.json(result);
+	} catch (error) {
+		return toJsonError(c, error);
+	}
+}
+
 async function reapRecoveriesHandler(
 	c: AdminContext,
 	options: AdminClassCheckoutRecoveryOptions,
@@ -179,6 +238,25 @@ export function buildAdminClassCheckoutRecoveryRoutes(
 			...auth,
 			queryValidator(CustomerIdQuerySchema),
 			(c) => listRecoveriesHandler(c, options, c.req.valid("query").customerId),
+		)
+		.get(
+			"/organizations/:slug/admin/class-checkout-recoveries/abandoned-carts",
+			...auth,
+			queryValidator(AdminAbandonedClassCartQuerySchema),
+			(c) => listAbandonedCartsHandler(c, options, c.req.valid("query")),
+		)
+		.post(
+			"/organizations/:slug/admin/class-checkout-recoveries/:recoveryReference/clear-abandoned",
+			...operatorCsrf,
+			paramValidator(AdminClearAbandonedClassCartParamsSchema),
+			jsonValidator(AdminClearAbandonedClassCartPayloadSchema),
+			(c) =>
+				clearAbandonedCartHandler(
+					c,
+					options,
+					c.req.valid("param").recoveryReference,
+					c.req.valid("json"),
+				),
 		)
 		.post(
 			"/organizations/:slug/admin/class-checkout-recoveries/reap",

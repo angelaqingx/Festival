@@ -19,11 +19,13 @@ import {
 	recoveryStatusBadgeClass,
 	shortRecoveryReference,
 } from "../pages/adminClassCheckoutRecoveryHelpers.js";
+import { AdminAbandonedClassCarts } from "./AdminAbandonedClassCarts.js";
 import { AdminClassCheckoutRecoveryResolveDialog } from "./AdminClassCheckoutRecoveryResolveDialog.js";
 import { Button } from "./Button.js";
 
 interface AdminClassCheckoutRecoveriesProps {
 	slug: string;
+	onCartCleared?: () => void;
 	/** The customer chosen in the search above, if any. */
 	customer?: {
 		customerId: string;
@@ -45,6 +47,7 @@ export function AdminClassCheckoutRecoveries(
 	const [notice, setNotice] = createSignal<string | null>(null);
 	const [onlySelected, setOnlySelected] = createSignal(false);
 	const [sweeping, setSweeping] = createSignal(false);
+	const [completedSweeps, setCompletedSweeps] = createSignal(0);
 	const [resolving, setResolving] =
 		createSignal<AdminClassCheckoutRecoveryDto | null>(null);
 	const [saving, setSaving] = createSignal(false);
@@ -85,18 +88,19 @@ export function AdminClassCheckoutRecoveries(
 	});
 
 	async function sweep() {
+		const slug = props.slug;
 		setSweeping(true);
 		setFeedback(null);
 		setNotice(null);
 		try {
-			const { recoveredCount } = await sweepAdminClassCheckoutRecoveries(
-				props.slug,
-			);
+			const { recoveredCount } = await sweepAdminClassCheckoutRecoveries(slug);
+			if (slug !== props.slug) return;
 			setFeedback(
 				recoveredCount === 0
 					? "No expired checkouts were found."
 					: `${recoveredCount} expired checkout${recoveredCount === 1 ? "" : "s"} moved to recovery.`,
 			);
+			setCompletedSweeps((count) => count + 1);
 			await load();
 		} catch (reason) {
 			setNotice(recoveryErrorMessage(reason));
@@ -155,6 +159,16 @@ export function AdminClassCheckoutRecoveries(
 					</p>
 				</div>
 			</header>
+
+			<AdminAbandonedClassCarts
+				slug={props.slug}
+				customer={props.customer}
+				completedSweeps={completedSweeps()}
+				onCleared={() => {
+					void load();
+					props.onCartCleared?.();
+				}}
+			/>
 
 			<div class="class-recovery-toolbar">
 				<Button

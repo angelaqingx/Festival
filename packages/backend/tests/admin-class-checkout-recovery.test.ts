@@ -5,6 +5,12 @@ import type { ClassCheckoutService } from "../src/checkout/class-checkout-servic
 import { InMemoryOrganizationRepository } from "../src/repo/in-memory-organization-repository.js";
 import { buildAdminClassCheckoutRecoveryRoutes } from "../src/routes/admin-class-checkout-recovery.routes.js";
 
+const abandonedCart = {
+	recoveryReference: "CCR-08B4965465B9",
+	generation: 2,
+	expiresAtIso: "2026-11-15T00:00:00.000Z",
+};
+
 function mockRecoveryService(calls: unknown[]): ClassCheckoutService {
 	const record =
 		<T>(value: T) =>
@@ -13,6 +19,8 @@ function mockRecoveryService(calls: unknown[]): ClassCheckoutService {
 			return value;
 		};
 	return {
+		listAbandonedCarts: record([abandonedCart]),
+		clearAbandonedCart: record({ cleared: true }),
 		listRecoveries: record([
 			{
 				recoveryReference: "recovery",
@@ -84,6 +92,112 @@ describe("class checkout operator recovery routes", () => {
 		"X-CSRF-Token": "operator-command",
 		"Content-Type": "application/json",
 	};
+
+	it("looks up abandoned carts by customer or an exact normalized reference", async () => {
+		const f = await fixture();
+		for (const query of [
+			"customerId=parent",
+			"recoveryReference=%20ccr-08b4965465b9%20",
+		]) {
+			const result = await f.app.request(`${base}/abandoned-carts?${query}`, {
+				headers,
+			});
+			expect(result.status).toBe(200);
+			expect(result.headers.get("Cache-Control")).toBe("no-store");
+			expect(await result.json()).toEqual({ carts: [abandonedCart] });
+		}
+		expect(f.calls).toEqual([
+			{ organizationId: f.organization.id, customerId: "parent" },
+			{
+				organizationId: f.organization.id,
+				recoveryReference: abandonedCart.recoveryReference,
+			},
+		]);
+	});
+
+	it("rejects unscoped, ambiguous, or partial abandoned cart lookups", async () => {
+		const f = await fixture();
+		for (const query of [
+			"",
+			"customerId=parent&recoveryReference=CCR-08B4965465B9",
+			"recoveryReference=CCR-08B496",
+			"customerId=parent&customerId=another",
+		]) {
+			const result = await f.app.request(`${base}/abandoned-carts?${query}`, {
+				headers,
+			});
+			expect(result.status).toBe(400);
+		}
+		expect(f.calls).toEqual([]);
+	});
+
+	it("requires an Admin, same-origin CSRF, and affirmative payment confirmation before clearing", async () => {
+		const f = await fixture();
+		const clearPath = `${base}/${abandonedCart.recoveryReference}/clear-abandoned`;
+		const confirmed = { expectedGeneration: 2, confirmNoPayment: true };
+		const requestCases = [
+			{
+				headers: { ...headers, Authorization: "Bearer reader" },
+				body: confirmed,
+				status: 403,
+			},
+			{
+				headers: { ...headers, Origin: "https://other.example" },
+				body: confirmed,
+				status: 403,
+			},
+			{
+				headers: { ...headers, "X-CSRF-Token": "" },
+				body: confirmed,
+				status: 403,
+			},
+			{ headers, body: { expectedGeneration: 2 }, status: 400 },
+			{
+				headers,
+				body: { expectedGeneration: 2, confirmNoPayment: false },
+				status: 400,
+			},
+			{
+				headers,
+				body: { expectedGeneration: -1, confirmNoPayment: true },
+				status: 400,
+			},
+		];
+		for (const request of requestCases) {
+			const result = await f.app.request(clearPath, {
+				method: "POST",
+				headers: request.headers,
+				body: JSON.stringify(request.body),
+			});
+			expect(result.status).toBe(request.status);
+		}
+		expect(f.calls).toEqual([]);
+	});
+
+	it("passes the authenticated actor and current generation when clearing a cart", async () => {
+		const f = await fixture();
+		const result = await f.app.request(
+			`${base}/${abandonedCart.recoveryReference.toLowerCase()}/clear-abandoned`,
+			{
+				method: "POST",
+				headers,
+				body: JSON.stringify({ expectedGeneration: 2, confirmNoPayment: true }),
+			},
+		);
+		expect(result.status).toBe(200);
+		expect(result.headers.get("Cache-Control")).toBe("no-store");
+		expect(await result.json()).toEqual({ cleared: true });
+		expect(f.calls).toEqual([
+			{
+				organizationId: f.organization.id,
+				actorId: "admin",
+				recoveryReference: abandonedCart.recoveryReference,
+				expectedGeneration: 2,
+				confirmNoPayment: true,
+			},
+		]);
+	});
+
 	for (const endpoint of ["reap", "recovery/resolve"]) {
 		const body = JSON.stringify({
 			action: "abandon_unknown",

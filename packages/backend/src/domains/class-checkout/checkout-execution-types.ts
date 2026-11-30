@@ -1,3 +1,15 @@
+import type { AdminAbandonedClassCart } from "@festival/common";
+
+export const ABANDONED_CART_CLEARED = "abandoned_cart_cleared";
+export const ABANDONED_CART_INTENT_STATUSES = [
+	"ready",
+	"checkout_started",
+	"expired",
+	"superseded",
+	"failed",
+	"rejected",
+] as const;
+
 export type ClassCheckoutExecutionState =
 	| "ready"
 	| "running"
@@ -135,6 +147,19 @@ export interface InMemoryClassCheckoutRestartLookup {
 	): boolean;
 }
 
+export interface ListAbandonedClassCartsInput {
+	organizationId: string;
+	customerId?: string;
+	recoveryReference?: string;
+}
+
+export interface ClearAbandonedClassCartInput {
+	organizationId: string;
+	recoveryReference: string;
+	expectedGeneration: number;
+	actorId: string;
+}
+
 export interface ClassCheckoutExecutionRepository {
 	get(
 		organizationId: string,
@@ -179,6 +204,12 @@ export interface ClassCheckoutExecutionRepository {
 		organizationId: string,
 		customerId?: string,
 	): Promise<ClassCheckoutExecution[]>;
+	listAbandonedCarts?(
+		input: ListAbandonedClassCartsInput,
+	): Promise<AdminAbandonedClassCart[]>;
+	clearAbandonedCart?(
+		input: ClearAbandonedClassCartInput,
+	): Promise<{ intentId: string; customerId: string } | null>;
 	reapExpired(organizationId: string, intentId?: string): Promise<number>;
 	resolve(
 		input: ResolveClassCheckoutExecution,
