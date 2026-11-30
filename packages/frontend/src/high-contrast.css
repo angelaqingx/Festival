@@ -4,6 +4,7 @@ html.high-contrast {
 	--bullet-ink: #fff;
 	--bullet-soft-ink: #d4d4d4;
 	--bullet-panel-border: #6fc3df;
+	--bullet-field-border: var(--bullet-panel-border);
 	--bullet-accent: #6fc3df;
 	--bullet-accent-strong: #9cdcfe;
 	--bullet-gold: #ffb454;
@@ -198,12 +199,8 @@ html.high-contrast
 		textarea
 	) {
 	background: var(--bullet-paper);
-	border: 1px solid var(--bullet-panel-border);
+	border: 1px solid var(--bullet-field-border);
 	color: var(--bullet-ink);
-}
-
-html.high-contrast select.entitlement-report-division-select {
-	border-color: var(--bullet-gold);
 }
 
 html.high-contrast
