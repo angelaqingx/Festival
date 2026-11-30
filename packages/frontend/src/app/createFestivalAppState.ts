@@ -159,13 +159,6 @@ function createShellDerived(
 		isSessionHydrating,
 		route,
 		sessionMembership,
-		get slug() {
-			const current = route();
-			if ("slug" in current && typeof current.slug === "string") {
-				return current.slug;
-			}
-			return sessionMembership()?.organizationSlug ?? "";
-		},
 	};
 }
 
@@ -219,6 +212,12 @@ export function createFestivalAppState() {
 	return {
 		...signals,
 		...derived,
+		get slug() {
+			const current = derived.route();
+			return "slug" in current
+				? current.slug
+				: (derived.sessionMembership()?.organizationSlug ?? "");
+		},
 		backToAdmin,
 		clearMessages,
 		clearTimers,
