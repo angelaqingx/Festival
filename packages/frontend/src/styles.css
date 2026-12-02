@@ -2486,6 +2486,70 @@ form.shopify-integration-card {
 	border-radius: 12px;
 }
 
+.room-assignments,
+.room-assignments-scroll {
+	min-width: 0;
+}
+
+.room-assignments-grid {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.room-assignments-grid th,
+.room-assignments-grid td {
+	min-width: 9rem;
+	padding: 0.5rem;
+	text-align: left;
+	vertical-align: top;
+}
+
+.room-assignments-grid td button {
+	width: 100%;
+	text-align: left;
+}
+
+.room-assignments-grid small {
+	display: block;
+}
+
+.room-assignment-dialog {
+	width: min(36rem, calc(100% - 2rem));
+	max-height: calc(100% - 2rem);
+	overflow: auto;
+}
+
+.room-assignment-dialog:not([open]) {
+	display: none;
+}
+
+.room-assignment-dialog::backdrop {
+	background: rgb(0 0 0 / 55%);
+}
+
+.room-assignment-dialog form > fieldset {
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.assignment-class-checks {
+	max-height: 35vh;
+	overflow-y: auto;
+	margin-block: 1rem;
+}
+
+.assignment-class-checks label {
+	display: flex;
+	gap: 0.5rem;
+	align-items: center;
+}
+
+.assignment-class-checks input[type="checkbox"] {
+	width: auto;
+}
+
 .classes-filter-bar {
 	display: flex;
 	flex-wrap: wrap;

@@ -6,6 +6,7 @@ import { getAdminFestival } from "../lib/api.js";
 import { readSafeResource } from "../lib/readSafeResource.js";
 import {
 	buildFestivalAdminClassesPath,
+	buildFestivalAdminRoomAssignmentsPath,
 	buildOrgBillingPath,
 	buildOrgCommunicationsPath,
 	buildOrgMusicReviewPath,
@@ -86,6 +87,27 @@ export function FestivalAdminDashboardPage(props: {
 						>
 							<strong>Classes</strong>
 							<span>Manage this Festival’s class catalog.</span>
+						</button>
+						<button
+							type="button"
+							class="admin-workflow-card"
+							data-preload-path={buildFestivalAdminRoomAssignmentsPath(
+								props.slug,
+								props.festivalSlug,
+							)}
+							onClick={() =>
+								props.app.navigate(
+									buildFestivalAdminRoomAssignmentsPath(
+										props.slug,
+										props.festivalSlug,
+									),
+								)
+							}
+						>
+							<strong>Room assignments</strong>
+							<span>
+								Assign adjudicators and eligible classes by festival day.
+							</span>
 						</button>
 						<button
 							type="button"

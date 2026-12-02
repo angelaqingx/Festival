@@ -9,6 +9,7 @@ export * from "./communication.js";
 export * from "./concerto-repertoire-csv.js";
 export * from "./customer.js";
 export * from "./customer-account.js";
+export * from "./daily-room-assignments.js";
 export * from "./directory.js";
 export * from "./domain.js";
 export * from "./entitlement-report.js";

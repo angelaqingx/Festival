@@ -509,6 +509,21 @@ CREATE TABLE orgs.customer_festival_availability (
 
 
 --
+-- Name: daily_room_assignments; Type: TABLE; Schema: orgs; Owner: -
+--
+
+CREATE TABLE orgs.daily_room_assignments (
+    organization_id text NOT NULL,
+    festival_id text NOT NULL,
+    room_id text NOT NULL,
+    assignment_date date NOT NULL,
+    adjudicator_id text NOT NULL,
+    class_ids jsonb NOT NULL,
+    CONSTRAINT daily_room_assignments_class_ids_check CHECK ((jsonb_array_length(class_ids) > 0))
+);
+
+
+--
 -- Name: festival_child_age_snapshots; Type: TABLE; Schema: orgs; Owner: -
 --
 
@@ -1354,6 +1369,21 @@ CREATE TABLE orgs.rooms (
 
 
 --
+-- Name: scheduling_adjudicators; Type: TABLE; Schema: orgs; Owner: -
+--
+
+CREATE TABLE orgs.scheduling_adjudicators (
+    organization_id text NOT NULL,
+    festival_id text NOT NULL,
+    id text NOT NULL,
+    name text NOT NULL,
+    qualified_class_ids jsonb NOT NULL,
+    CONSTRAINT scheduling_adjudicators_name_check CHECK ((length(btrim(name)) > 0)),
+    CONSTRAINT scheduling_adjudicators_qualified_class_ids_check CHECK ((jsonb_array_length(qualified_class_ids) > 0))
+);
+
+
+--
 -- Name: schema_migrations; Type: TABLE; Schema: orgs; Owner: -
 --
 
@@ -1858,6 +1888,22 @@ ALTER TABLE ONLY orgs.credit_balances
 
 ALTER TABLE ONLY orgs.customer_festival_availability
     ADD CONSTRAINT customer_festival_availability_pkey PRIMARY KEY (organization_id, festival_id, subject_type, subject_id, festival_date);
+
+
+--
+-- Name: daily_room_assignments daily_room_assignments_adjudicator_date_key; Type: CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.daily_room_assignments
+    ADD CONSTRAINT daily_room_assignments_adjudicator_date_key UNIQUE (organization_id, festival_id, adjudicator_id, assignment_date);
+
+
+--
+-- Name: daily_room_assignments daily_room_assignments_pkey; Type: CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.daily_room_assignments
+    ADD CONSTRAINT daily_room_assignments_pkey PRIMARY KEY (organization_id, festival_id, room_id, assignment_date);
 
 
 --
@@ -2538,6 +2584,14 @@ ALTER TABLE ONLY orgs.rooms
 
 ALTER TABLE ONLY orgs.rooms
     ADD CONSTRAINT rooms_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: scheduling_adjudicators scheduling_adjudicators_pkey; Type: CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.scheduling_adjudicators
+    ADD CONSTRAINT scheduling_adjudicators_pkey PRIMARY KEY (organization_id, festival_id, id);
 
 
 --
@@ -4019,6 +4073,22 @@ ALTER TABLE ONLY orgs.customer_festival_availability
 
 
 --
+-- Name: daily_room_assignments daily_room_assignments_organization_id_festival_id_adjudic_fkey; Type: FK CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.daily_room_assignments
+    ADD CONSTRAINT daily_room_assignments_organization_id_festival_id_adjudic_fkey FOREIGN KEY (organization_id, festival_id, adjudicator_id) REFERENCES orgs.scheduling_adjudicators(organization_id, festival_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: daily_room_assignments daily_room_assignments_room_id_festival_id_organization_id_fkey; Type: FK CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.daily_room_assignments
+    ADD CONSTRAINT daily_room_assignments_room_id_festival_id_organization_id_fkey FOREIGN KEY (room_id, festival_id, organization_id) REFERENCES orgs.rooms(id, festival_id, organization_id) ON DELETE CASCADE;
+
+
+--
 -- Name: festival_child_age_snapshots festival_child_age_snapshots_child_id_organization_id_fkey; Type: FK CONSTRAINT; Schema: orgs; Owner: -
 --
 
@@ -5008,6 +5078,14 @@ ALTER TABLE ONLY orgs.rooms
 
 ALTER TABLE ONLY orgs.rooms
     ADD CONSTRAINT rooms_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES orgs.organizations(id) ON DELETE CASCADE;
+
+
+--
+-- Name: scheduling_adjudicators scheduling_adjudicators_festival_id_organization_id_fkey; Type: FK CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.scheduling_adjudicators
+    ADD CONSTRAINT scheduling_adjudicators_festival_id_organization_id_fkey FOREIGN KEY (festival_id, organization_id) REFERENCES orgs.festivals(id, organization_id) ON DELETE CASCADE;
 
 
 --

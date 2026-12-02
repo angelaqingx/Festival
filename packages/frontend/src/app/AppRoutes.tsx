@@ -205,6 +205,16 @@ function festivalRoutes() {
 					/>
 				))}
 			/>
+			<Route
+				path="/festival/:festivalSlug/admin/room-assignments"
+				component={withCat((slug, festivalSlug, app) => (
+					<Pages.FestivalRoomAssignmentsPage
+						app={app}
+						slug={slug}
+						festivalSlug={festivalSlug}
+					/>
+				))}
+			/>
 		</>
 	);
 }

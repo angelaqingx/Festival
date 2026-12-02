@@ -83,6 +83,10 @@ const ROUTE_PATTERNS: readonly RoutePattern[] = [
 	slugRoute(["org", ":slug", "directory"], "org-public-directory", true),
 	festivalRoute(["admin"], "festival-admin"),
 	festivalRoute(["admin", "classes"], "festival-admin-classes"),
+	festivalRoute(
+		["admin", "room-assignments"],
+		"festival-admin-room-assignments",
+	),
 	festivalRoute(["volunteers"], "festival-volunteers"),
 	{
 		segments: [

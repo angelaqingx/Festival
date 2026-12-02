@@ -11,6 +11,7 @@ import {
 	InMemoryRoomRepository,
 	type RoomRepository,
 } from "../rooms/room-repository.js";
+import { PostgresDailyRoomAssignmentRepository } from "../scheduling/postgres-daily-room-assignment-repository.js";
 import type { AdminClassCatalogService } from "../services/admin-class-catalog.service.js";
 import { OrganizationService } from "../services/organization-service.js";
 
@@ -71,6 +72,9 @@ export function createTenantOrgComposition(params: {
 		{ enableDropTransfer: Boolean(env.enableDropTransfer) },
 		repositories.roomRepository,
 		commerceRepository,
+		env.databaseSchema
+			? new PostgresDailyRoomAssignmentRepository(env.databaseSchema)
+			: undefined,
 	);
 	return { ...repositories, organizationService };
 }
