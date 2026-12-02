@@ -64,17 +64,17 @@ async function seedRegistrationsAndMetadata(schema: string) {
 		INSERT INTO ${schema}.shopify_order_projections (
 			organization_id, shopify_order_gid, correlation_id, fully_paid_at, created_at, updated_at
 		) VALUES ('org-1', 'gid://shopify/Order/1', 'c-1', '2027-01-15T12:00:00.000Z', NOW(), NOW());
-		INSERT INTO ${schema}.class_entitlements (
+		INSERT INTO ${schema}.class_registrations (
 			id, organization_id, festival_id, festival_class_id, parent_customer_id,
 			child_id, checkout_intent_id, shopify_order_gid, shopify_order_line_gid,
-			paid_amount_cents, paid_currency_code, status
+			paid_amount_cents, paid_currency_code, state, registered_at
 		) VALUES
-			('ent-1', 'org-1', 'fest-1', 'cls-a', 'cust-1', 'child-1', 'int-1', 'gid://shopify/Order/1', 'l1', 5000, 'USD', 'confirmed'),
-			('ent-2', 'org-1', 'fest-1', 'cls-a', 'cust-other', 'child-other', 'int-2', 'gid://shopify/Order/2', 'l2', 5000, 'USD', 'confirmed'),
-			('ent-3', 'org-1', 'fest-1', 'cls-b', 'cust-1', 'child-1', 'int-1', 'gid://shopify/Order/1', 'l3', 6000, 'USD', 'confirmed'),
-			('ent-4', 'org-2', 'fest-2', 'cls-2', 'cust-2', 'child-2', 'int-3', 'gid://shopify/Order/3', 'l4', 5000, 'USD', 'confirmed');
+			('ent-1', 'org-1', 'fest-1', 'cls-a', 'cust-1', 'child-1', 'int-1', 'gid://shopify/Order/1', 'l1', 5000, 'USD', 'registered', NOW()),
+			('ent-2', 'org-1', 'fest-1', 'cls-a', 'cust-other', 'child-other', 'int-2', 'gid://shopify/Order/2', 'l2', 5000, 'USD', 'registered', NOW()),
+			('ent-3', 'org-1', 'fest-1', 'cls-b', 'cust-1', 'child-1', 'int-1', 'gid://shopify/Order/1', 'l3', 6000, 'USD', 'registered', NOW()),
+			('ent-4', 'org-2', 'fest-2', 'cls-2', 'cust-2', 'child-2', 'int-3', 'gid://shopify/Order/3', 'l4', 5000, 'USD', 'registered', NOW());
 		INSERT INTO ${schema}.registration_metadata (
-			id, organization_id, festival_id, checkout_intent_id, class_entitlement_id,
+			id, organization_id, festival_id, checkout_intent_id, class_registration_id,
 			teacher_membership_id, repertoire_json, registration_snapshot
 		) VALUES (
 			'meta-1', 'org-1', 'fest-1', 'int-1', 'ent-1', 'tm-1',
@@ -328,6 +328,65 @@ describe("CustomerRegistrationQueryService integration", () => {
 					(c) => c.displayNameSnapshot,
 				),
 			).toEqual(["Composer Anna", "Arranger Bob"]);
+		},
+	);
+
+	postgresTest(
+		"excludes discarded drafts from SQL customer class registrations while preserving row, checkout_intent_id, and transition history",
+		async () => {
+			const schema = await seedQueryFixture();
+			await sql.unsafe(`
+				INSERT INTO ${schema}.class_registrations (
+					id, organization_id, festival_id, festival_class_id, parent_customer_id,
+					child_id, checkout_intent_id, state, discarded_at
+				) VALUES (
+					'ent-discarded', 'org-1', 'fest-1', 'cls-b', 'cust-1',
+					'child-1', 'int-1', 'discarded', NOW()
+				);
+				INSERT INTO ${schema}.class_registration_transitions (
+					organization_id, registration_id, festival_id, festival_class_id,
+					from_state, to_state, actor_type, actor_id, reason
+				) VALUES
+					('org-1', 'ent-discarded', 'fest-1', 'cls-b', NULL, 'draft', 'parent', 'cust-1', NULL),
+					('org-1', 'ent-discarded', 'fest-1', 'cls-b', 'draft', 'discarded', 'parent', 'cust-1', 'Started over');
+			`);
+			const invalidator = new DomainCacheInvalidator();
+			const { service } = buildService(schema, invalidator);
+
+			const response = await service.listClassRegistrations(
+				"fest-org",
+				"sess-1",
+				"spring",
+			);
+			expect(response.registrations.map((r) => r.entitlement.id)).toEqual([
+				"ent-1",
+				"ent-3",
+			]);
+
+			const preservedRows = (await sql.unsafe(
+				`SELECT id, state, checkout_intent_id, discarded_at
+				 FROM ${schema}.class_registrations
+				 WHERE organization_id = 'org-1' AND id = 'ent-discarded'`,
+			)) as Array<{
+				id: string;
+				state: string;
+				checkout_intent_id: string | null;
+				discarded_at: string | Date | null;
+			}>;
+			expect(preservedRows).toHaveLength(1);
+			expect(preservedRows[0]?.state).toBe("discarded");
+			expect(preservedRows[0]?.checkout_intent_id).toBe("int-1");
+			expect(preservedRows[0]?.discarded_at).not.toBeNull();
+
+			const transitions = (await sql.unsafe(
+				`SELECT from_state, to_state
+				 FROM ${schema}.class_registration_transitions
+				 WHERE organization_id = 'org-1' AND registration_id = 'ent-discarded'
+				 ORDER BY occurred_at ASC, id ASC`,
+			)) as Array<{ from_state: string | null; to_state: string }>;
+			expect(
+				transitions.map((t) => `${t.from_state ?? "*"}->${t.to_state}`),
+			).toEqual(["*->draft", "draft->discarded"]);
 		},
 	);
 });
