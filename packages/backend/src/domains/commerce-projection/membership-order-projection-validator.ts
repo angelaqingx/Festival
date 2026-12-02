@@ -264,17 +264,21 @@ export async function projectConsentedCustomerProfile(
 	intent: CheckoutIntentRecord,
 	order: ShopifyPaidOrder,
 ): Promise<void> {
-	if (!intent.staffAccessConsent || !deps.customers) return;
+	const isClassOrder =
+		intent.intentType === "class_entry" || Boolean(intent.festivalClassId);
+	if ((!intent.staffAccessConsent && !isClassOrder) || !deps.customers) return;
 	const reader = deps.orders.readOrderCustomerProfileByGid;
 	if (!reader) return;
 	const context = await readAdminOrderContext(deps, organizationId);
 	const { value: profile } = await reader.call(deps.orders, context, order.id);
-	await deps.customers.recordStaffAccessConsent?.({
-		organizationId,
-		customerId: intent.customerId,
-		privacyNoticeVersion: CUSTOMER_STAFF_ACCESS_PRIVACY_NOTICE_VERSION,
-		consentedAtIso: nowIso(deps.now),
-	});
+	if (intent.staffAccessConsent) {
+		await deps.customers.recordStaffAccessConsent?.({
+			organizationId,
+			customerId: intent.customerId,
+			privacyNoticeVersion: CUSTOMER_STAFF_ACCESS_PRIVACY_NOTICE_VERSION,
+			consentedAtIso: nowIso(deps.now),
+		});
+	}
 	if (!profile) return;
 	await deps.customers.applyCustomerProfile?.({
 		organizationId,

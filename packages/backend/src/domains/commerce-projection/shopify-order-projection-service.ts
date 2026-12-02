@@ -213,14 +213,12 @@ export class ShopifyOrderProjectionService {
 		);
 		if (!intent) return "processed";
 		if (pendingStatus === "approved") {
-			if (delivery.attemptCount > 1) {
-				await projectConsentedCustomerProfile(
-					this.deps,
-					delivery.organizationId,
-					intent,
-					order,
-				);
-			}
+			await projectConsentedCustomerProfile(
+				this.deps,
+				delivery.organizationId,
+				intent,
+				order,
+			);
 			await this.deps.commerce.markDeliveryProcessed(delivery.id);
 			return delivery.attemptCount > 1 ? "processed" : "skipped";
 		}
@@ -283,7 +281,7 @@ export class ShopifyOrderProjectionService {
 			);
 			return "processed";
 		}
-		await finalizeValidatedClassLines(
+		const finalized = await finalizeValidatedClassLines(
 			this.deps,
 			this.eventBus,
 			delivery,
@@ -292,12 +290,15 @@ export class ShopifyOrderProjectionService {
 			projection,
 			validated,
 		);
-		await projectConsentedCustomerProfile(
-			this.deps,
-			delivery.organizationId,
-			intent,
-			order,
-		);
+		if (finalized.decision.status === "approved") {
+			await projectConsentedCustomerProfile(
+				this.deps,
+				delivery.organizationId,
+				intent,
+				order,
+			);
+			await this.deps.commerce.markDeliveryProcessed(delivery.id);
+		}
 		return "processed";
 	}
 }
