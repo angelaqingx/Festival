@@ -1806,6 +1806,7 @@ describe("organization routes", () => {
 				"http://test/api/organizations/pafe/admin/membership-products",
 				{
 					method: "POST",
+					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify(membershipProductPayload()),
 				},
 			),
