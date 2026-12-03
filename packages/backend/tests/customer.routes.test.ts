@@ -187,6 +187,30 @@ describe("buildCustomerRoutes", () => {
 		expect(calls.logout[0]).toEqual(EXPECTED_CALL);
 	});
 
+	it("rejects multipart/form-data, application/json, and text/plain on POST /logout with 415", async () => {
+		const { service, calls } = createFakeCustomerAccountService();
+		const app = createTestApp({ customerAccountService: service });
+		const cases = [
+			[
+				"multipart/form-data; boundary=----Boundary123",
+				'------Boundary123\r\nContent-Disposition: form-data; name="csrfToken"\r\n\r\nvalid-csrf\r\n------Boundary123--\r\n',
+			],
+			["application/json", JSON.stringify({ csrfToken: "valid-csrf" })],
+			["text/plain", "csrfToken=valid-csrf"],
+		] as const;
+
+		for (const [contentType, body] of cases) {
+			const hdr = {
+				...AUTH,
+				Origin: "https://example.com",
+				"Content-Type": contentType,
+			};
+			const res = await req(app, "POST", "/logout", hdr, body);
+			expect(res.status).toBe(415);
+		}
+		expect(calls.logout).toHaveLength(0);
+	});
+
 	it("returns 503 across all endpoints when service is unavailable", async () => {
 		const app = createTestApp({});
 		for (const [m, p, b, h] of EP) {

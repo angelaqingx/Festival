@@ -5,6 +5,7 @@ import {
 	isFestivalRegistrationOpen,
 	type RegistrationCatalogValue,
 } from "@festival/common";
+import type { ClassRegistrationRepository } from "../class-registration/index.js";
 import type { ClassCheckoutClaim } from "./checkout-execution-types.js";
 import type {
 	CheckoutIntentRecord,
@@ -39,6 +40,7 @@ export interface ClassCheckoutExecutionServiceDeps {
 	storefront: ClassCheckoutStorefrontPort;
 	commerce?: CheckoutCommerceReadPort;
 	repertoire?: CheckoutRepertoireReadPort;
+	classRegistrations?: ClassRegistrationRepository;
 	eventBus?: ClassCheckoutEventBus;
 	now?: () => Date;
 	failureLogger?: ClassCheckoutFailureLogger;
@@ -107,6 +109,10 @@ export async function assertCartEligibility(
 			items: params.validatedLines.map((line) => ({
 				childId: line.child.id,
 				festivalClassId: line.festivalClass.id,
+				...(line.classRegistrationId
+					? { classRegistrationId: line.classRegistrationId }
+					: {}),
+				bypassWindowAndCapacity: line.bypassWindowAndCapacity,
 			})),
 			mode: "cart",
 		},
@@ -242,6 +248,7 @@ async function assertFinalRegistrationWindow(
 	try {
 		if (params.windowCtx?.festival && params.windowCtx.timezone) {
 			if (
+				!params.validatedLines.every((l) => l.bypassWindowAndCapacity) &&
 				!isFestivalRegistrationOpen(
 					params.windowCtx.festival,
 					ctx.now(),
@@ -249,13 +256,15 @@ async function assertFinalRegistrationWindow(
 				)
 			) {
 				throw buildEligibilityRejectionError(
-					params.validatedLines.map((line) => ({
-						childId: line.child.id,
-						festivalClassId: line.festivalClass.id,
-						isEligible: false,
-						reasonCode: "REGISTRATION_CLOSED",
-						message: "Registration is closed for this festival.",
-					})),
+					params.validatedLines
+						.filter((line) => !line.bypassWindowAndCapacity)
+						.map((line) => ({
+							childId: line.child.id,
+							festivalClassId: line.festivalClass.id,
+							isEligible: false,
+							reasonCode: "REGISTRATION_CLOSED",
+							message: "Registration is closed for this festival.",
+						})),
 				);
 			}
 		} else {

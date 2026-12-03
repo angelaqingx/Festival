@@ -16,6 +16,7 @@ import {
 } from "../domains/class-checkout/index.js";
 import { PENDING_CLASS_CHECKOUT_LIMIT } from "../domains/class-checkout/pending-checkout-queries.js";
 import type { PendingClassCheckoutCandidates } from "../domains/class-checkout/pending-checkout-types.js";
+import type { ClassRegistrationRepository } from "../domains/class-registration/index.js";
 import { withInMemoryCapacityLock } from "../repo/in-memory-capacity-lock.js";
 import type { InMemoryClassCheckoutExecutionRepository } from "./class-checkout-execution.js";
 import { withInMemoryCheckoutAdmissionLock } from "./in-memory-checkout-admission-lock.js";
@@ -79,8 +80,13 @@ export class InMemoryCheckoutRepository implements CheckoutRepository {
 	>();
 	private hasClassCheckoutPaymentEvidence = (_intent: CheckoutIntentRecord) =>
 		false;
+	private classRegistrations?: ClassRegistrationRepository;
 
-	constructor(private readonly now: () => Date = () => new Date()) {
+	constructor(
+		private readonly now: () => Date = () => new Date(),
+		classRegistrations?: ClassRegistrationRepository,
+	) {
+		this.classRegistrations = classRegistrations;
 		this.classExecutions = createInMemoryClassExecutionsRepo(
 			() => this.store(),
 			now,
@@ -93,10 +99,68 @@ export class InMemoryCheckoutRepository implements CheckoutRepository {
 			intents: this.intents,
 			registrationMetadata: this.registrationMetadata,
 			classExecutions: this.classExecutions,
+			classRegistrations: this.classRegistrations,
 			now: this.now,
 			hasPaymentEvidence: (intent) =>
 				this.hasClassCheckoutPaymentEvidence(intent),
 		};
+	}
+
+	setClassRegistrationRepository(
+		repo: ClassRegistrationRepository | undefined,
+	): void {
+		this.classRegistrations = repo;
+	}
+
+	hasBlockingCheckoutForRegistration(
+		organizationId: string,
+		registrationId: string,
+		checkoutIntentId: string | null,
+	): boolean {
+		const nowMs = this.now().getTime();
+		for (const intent of this.intents.values()) {
+			if (
+				intent.organizationId !== organizationId ||
+				intent.status === "approved"
+			)
+				continue;
+			const matchesRegistration =
+				(checkoutIntentId !== null && intent.id === checkoutIntentId) ||
+				Boolean(
+					intent.lines?.some(
+						(line) => line.classRegistrationId === registrationId,
+					),
+				);
+			if (!matchesRegistration) continue;
+			const execution = this.classExecutions.getSnapshot(
+				organizationId,
+				intent.id,
+			);
+			if (isAbandonedCartCleared(intent.status, execution)) continue;
+			if (
+				intent.status === "superseded" &&
+				!intent.cartReference &&
+				execution &&
+				execution.checkpoint !== "attached" &&
+				[
+					"checkout_restarted_unissued",
+					"abandoned_unknown",
+					"checkout_abandoned",
+				].includes(execution.resultCode ?? "")
+			)
+				continue;
+			if (
+				intent.status === "needs_review" ||
+				Boolean(intent.cartReference) ||
+				Boolean(execution && execution.checkpoint !== "prepared") ||
+				(["creating", "ready", "checkout_started"].includes(intent.status) &&
+					Date.parse(intent.expiresAtIso) > nowMs &&
+					execution?.state !== "rejected")
+			) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	setClassCheckoutPaymentEvidenceLookup(
@@ -180,11 +244,19 @@ export class InMemoryCheckoutRepository implements CheckoutRepository {
 	}
 
 	async createIntent(record: CreateCheckoutIntentInput) {
-		return withInMemoryCheckoutAdmissionLock(
-			record.organizationId,
-			record.customerId,
-			async () => createInMemoryCheckoutIntent(this.store(), record),
+		const hasRegistrationLines = Boolean(
+			record.lines?.some((line) => Boolean(line.classRegistrationId?.trim())),
 		);
+		const runCreate = () =>
+			withInMemoryCheckoutAdmissionLock(
+				record.organizationId,
+				record.customerId,
+				async () => createInMemoryCheckoutIntent(this.store(), record),
+			);
+		if (hasRegistrationLines && this.classRegistrations) {
+			return withInMemoryCapacityLock(runCreate);
+		}
+		return runCreate();
 	}
 
 	async attachCart(input: AttachInMemoryCartInput) {

@@ -37,6 +37,8 @@ export interface SubtypeDependencyDescriptor {
 	maximumAge?: number;
 	classSubtypeId?: string;
 	festivalClassId?: string;
+	matchingClassIds?: string[];
+	matchingClassNames?: string[];
 	satisfiedBy?: "entitlement" | "proposed_item";
 	sourceFestivalClassId?: string;
 	sourceLineItemId?: string;
@@ -44,12 +46,14 @@ export interface SubtypeDependencyDescriptor {
 
 export interface ProposedPurchaseLineItem {
 	id?: string;
+	classRegistrationId?: string;
 	childId: string;
 	festivalClassId: string;
 	teacherId?: string;
 	accompanistId?: string | null;
 	pieces?: RepertoirePiece[];
 	isCandidate?: boolean;
+	bypassWindowAndCapacity?: boolean;
 }
 
 export interface ClassEligibilityResult {
@@ -95,6 +99,7 @@ export interface EvaluatePurchaseEligibilityResponse {
 export interface ClassCheckoutLineItemInput
 	extends Omit<ProposedPurchaseLineItem, "isCandidate"> {
 	id?: string;
+	classRegistrationId?: string;
 	festivalClassId: string;
 	classId?: string;
 	childId: string;
@@ -241,6 +246,18 @@ function buildDependencyDescriptor(
 	ctx: EvaluationContext,
 ): SubtypeDependencyDescriptor {
 	const requiredSubtype = ctx.subtypesMap.get(requiredSubtypeId);
+	const matchingClasses: FestivalClassConfiguration[] = [];
+	for (const candidate of ctx.classesMap.values()) {
+		if (
+			candidate.isActive &&
+			candidate.organizationId === ctx.organizationId &&
+			candidate.festivalId === ctx.festivalId &&
+			candidate.classSubtypeId === requiredSubtypeId &&
+			matchesDivisionAndAge(candidate, targetClass)
+		) {
+			matchingClasses.push(candidate);
+		}
+	}
 	return {
 		requiredSubtypeId,
 		requiredSubtypeName: requiredSubtype?.displayName,
@@ -249,6 +266,12 @@ function buildDependencyDescriptor(
 		maximumAge: targetClass.maximumAge,
 		classSubtypeId: targetClass.classSubtypeId,
 		festivalClassId: targetClass.id,
+		...(matchingClasses.length > 0
+			? {
+					matchingClassIds: matchingClasses.map((c) => c.id),
+					matchingClassNames: matchingClasses.map((c) => c.displayName),
+				}
+			: {}),
 	};
 }
 
@@ -257,11 +280,16 @@ function checkDuplicateRegistration(
 	itemIndex: number,
 	ctx: EvaluationContext,
 ): ClassEligibilityResult | null {
+	const isLinkedRegistration = Boolean(
+		item.classRegistrationId || item.bypassWindowAndCapacity,
+	);
 	const hasEntitlement = ctx.activeEntitlements.some(
 		(e) =>
 			e.childId === item.childId &&
 			e.festivalClassId === item.festivalClassId &&
-			isActiveEntitlement(e.status),
+			(isLinkedRegistration
+				? isPlacedEntitlement(e.status)
+				: isActiveEntitlement(e.status)),
 	);
 	if (hasEntitlement) {
 		return {
@@ -372,7 +400,7 @@ function evaluateItemEligibility(
 			? getClassCapacityMetadata(targetClass, ctx)
 			: null;
 
-	if (!ctx.isRegistrationOpen) {
+	if (!item.bypassWindowAndCapacity && !ctx.isRegistrationOpen) {
 		return {
 			childId: item.childId,
 			festivalClassId: item.festivalClassId,
@@ -480,8 +508,15 @@ function evaluateItemEligibility(
 		satisfiedPrerequisites = satisfiedList;
 	}
 
-	const soldOutResult = checkCapacitySoldOut(targetClass, item, itemIndex, ctx);
-	if (soldOutResult) return soldOutResult;
+	if (!item.bypassWindowAndCapacity) {
+		const soldOutResult = checkCapacitySoldOut(
+			targetClass,
+			item,
+			itemIndex,
+			ctx,
+		);
+		if (soldOutResult) return soldOutResult;
+	}
 
 	return {
 		childId: item.childId,
@@ -548,7 +583,7 @@ function evaluateCartPurchaseEligibility(
 		evaluateItemEligibility(item, index, baseCtx),
 	);
 	const isEligible =
-		baseCtx.isRegistrationOpen &&
+		(cartItems.length > 0 || baseCtx.isRegistrationOpen) &&
 		results.every((r) => r.reasonCode === "AVAILABLE" && r.isEligible);
 	return { isEligible, eligible: isEligible, results, items: results };
 }
@@ -571,7 +606,7 @@ function evaluateAdvisoryCandidateEligibility(
 			evaluateItemEligibility(item, index, baseCtx),
 		);
 		const isEligible =
-			baseCtx.isRegistrationOpen &&
+			(input.items.length > 0 || baseCtx.isRegistrationOpen) &&
 			results.every((r) => r.reasonCode === "AVAILABLE");
 		return { isEligible, eligible: isEligible, results, items: results };
 	}
@@ -594,7 +629,7 @@ function evaluateAdvisoryCandidateEligibility(
 		(_, i) => !isCandidateLineItem(input.items[i]),
 	);
 	const isEligible =
-		baseCtx.isRegistrationOpen &&
+		(input.items.length > 0 || baseCtx.isRegistrationOpen) &&
 		(nonCandidates.length > 0
 			? nonCandidates.every((r) => r.reasonCode === "AVAILABLE")
 			: results.every((r) => r.reasonCode === "AVAILABLE"));

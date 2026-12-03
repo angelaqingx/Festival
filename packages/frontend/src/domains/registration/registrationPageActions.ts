@@ -64,6 +64,7 @@ export interface AddToCartActionContext {
 	setAllowLeave: (val: boolean) => void;
 	clearForm: () => void;
 	isRegistrationBlocked?: () => boolean;
+	completingOfferRegistrationId?: () => string | undefined;
 }
 
 export function createAddToCartHandler(ctx: AddToCartActionContext) {
@@ -72,6 +73,7 @@ export function createAddToCartHandler(ctx: AddToCartActionContext) {
 		ctx.setCapacityChanged(false);
 		const cls = ctx.selectedClass();
 		const child = ctx.selectedChild();
+		const offerRegistrationId = ctx.completingOfferRegistrationId?.();
 		if (
 			!cls ||
 			!child ||
@@ -80,7 +82,7 @@ export function createAddToCartHandler(ctx: AddToCartActionContext) {
 			ctx.isAdding() ||
 			ctx.isRegistrationBlocked?.() ||
 			Boolean(ctx.cart.checkoutSubmission()) ||
-			ctx.isPurchased(cls.id) ||
+			(!offerRegistrationId && ctx.isPurchased(cls.id)) ||
 			ctx.cart.hasItem(child.id, cls.id)
 		) {
 			return;
@@ -98,6 +100,7 @@ export function createAddToCartHandler(ctx: AddToCartActionContext) {
 				ctx.selectedAccompanist(),
 				ctx.pieces(),
 				ctx.selectedInstrument(),
+				offerRegistrationId,
 			);
 			const candidate = {
 				...cartItemsToLineItemInputs([{ ...input, lineId: "candidate" }])[0],
@@ -231,7 +234,7 @@ export function createCheckoutRecoveryHandlers(
 			error instanceof ApiError &&
 			[400, 404, 422].includes(error.status)
 		) {
-			ctx.cart.releaseCheckout();
+			ctx.cart.releaseCheckout({ retireKey: true });
 		}
 		ctx.setCheckoutError(
 			error instanceof Error
@@ -267,6 +270,24 @@ export function createCheckoutRecoveryHandlers(
 				submission.idempotencyKey,
 			);
 			if (ctx.isDisposed() || ctx.cart.checkoutSubmission() !== submission) {
+				return;
+			}
+			const recoveryFestival = (
+				result.festivalShortName ?? recovery.festivalShortName
+			)
+				?.trim()
+				.toLowerCase();
+			const currentFestival = ctx.festivalSlug.trim().toLowerCase();
+			const isSeparateBlocker =
+				(Boolean(recoveryFestival) && recoveryFestival !== currentFestival) ||
+				result.submissionMatched === false;
+			if (
+				result.status === "resolved" &&
+				result.reasonCode !== "checkout_needs_review" &&
+				isSeparateBlocker
+			) {
+				ctx.cart.releaseCheckout({ retireKey: true });
+				await ctx.refreshPendingCheckout?.();
 				return;
 			}
 			ctx.cart.setCheckoutRecovery(result);

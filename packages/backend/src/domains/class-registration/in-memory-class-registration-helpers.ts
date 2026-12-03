@@ -11,6 +11,19 @@ import type {
 	ClassRegistrationDetailsRecord,
 } from "./types.js";
 
+export type InMemoryBlockingCheckoutChecker = (
+	organizationId: string,
+	registrationId: string,
+	checkoutIntentId: string | null,
+) => boolean | Promise<boolean>;
+
+export type InMemoryLockRunner = <T>(work: () => Promise<T>) => Promise<T>;
+
+export interface InMemoryClassRegistrationRepositoryOptions {
+	hasBlockingCheckout?: InMemoryBlockingCheckoutChecker;
+	withLock?: InMemoryLockRunner;
+}
+
 export interface InMemoryClassConfig {
 	festivalId: string;
 	capacity: number;
@@ -23,6 +36,7 @@ export interface InMemoryRegistrationStore {
 	details: Map<string, ClassRegistrationDetailsRecord>;
 	classes: Map<string, InMemoryClassConfig>;
 	blockingCheckouts: Set<string>;
+	hasBlockingCheckout?: InMemoryBlockingCheckoutChecker;
 	nextTransitionId(): string;
 }
 
@@ -65,11 +79,23 @@ export function assertInMemoryOwner(
 	}
 }
 
-export function assertInMemoryNotCheckoutBlocked(
+export async function assertInMemoryNotCheckoutBlocked(
 	store: InMemoryRegistrationStore,
-	registrationId: string,
-): void {
-	if (store.blockingCheckouts.has(registrationId)) {
+	record: Pick<
+		ClassRegistrationRecord,
+		"id" | "organizationId" | "checkoutIntentId"
+	>,
+): Promise<void> {
+	const blocked =
+		store.blockingCheckouts.has(record.id) ||
+		Boolean(
+			await store.hasBlockingCheckout?.(
+				record.organizationId,
+				record.id,
+				record.checkoutIntentId,
+			),
+		);
+	if (blocked) {
 		throw new AppError(
 			"Registration cannot be modified while an active checkout or unresolved payment exists.",
 			409,
@@ -160,4 +186,59 @@ export function appendInMemoryTransition(
 	list.push(entry);
 	store.transitions.set(record.id, list);
 	return { ...entry };
+}
+
+export interface InMemoryRegistrationStoreSnapshot {
+	records: Map<string, ClassRegistrationRecord>;
+	transitions: Map<string, ClassRegistrationTransitionRecord[]>;
+	details: Map<string, ClassRegistrationDetailsRecord>;
+}
+
+export function snapshotInMemoryRegistrationStore(
+	store: InMemoryRegistrationStore,
+): InMemoryRegistrationStoreSnapshot {
+	return {
+		records: new Map(
+			[...store.records.entries()].map(([id, record]) => [id, { ...record }]),
+		),
+		transitions: new Map(
+			[...store.transitions.entries()].map(([id, list]) => [
+				id,
+				list.map((entry) => ({ ...entry, metadata: { ...entry.metadata } })),
+			]),
+		),
+		details: new Map(
+			[...store.details.entries()].map(([id, detail]) => [
+				id,
+				{
+					...detail,
+					repertoireJson: detail.repertoireJson.map((piece) => ({ ...piece })),
+				},
+			]),
+		),
+	};
+}
+
+export function restoreInMemoryRegistrationStore(
+	store: InMemoryRegistrationStore,
+	snapshot: InMemoryRegistrationStoreSnapshot,
+): void {
+	store.records.clear();
+	for (const [id, record] of snapshot.records) {
+		store.records.set(id, { ...record });
+	}
+	store.transitions.clear();
+	for (const [id, list] of snapshot.transitions) {
+		store.transitions.set(
+			id,
+			list.map((entry) => ({ ...entry, metadata: { ...entry.metadata } })),
+		);
+	}
+	store.details.clear();
+	for (const [id, detail] of snapshot.details) {
+		store.details.set(id, {
+			...detail,
+			repertoireJson: detail.repertoireJson.map((piece) => ({ ...piece })),
+		});
+	}
 }

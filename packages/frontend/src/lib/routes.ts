@@ -87,6 +87,7 @@ const ROUTE_PATTERNS: readonly RoutePattern[] = [
 		["admin", "room-assignments"],
 		"festival-admin-room-assignments",
 	),
+	festivalRoute(["registrar", "lookup"], "festival-registrar-lookup", true),
 	festivalRoute(["volunteers"], "festival-volunteers"),
 	{
 		segments: [
