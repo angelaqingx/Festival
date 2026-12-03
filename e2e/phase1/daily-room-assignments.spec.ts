@@ -59,7 +59,61 @@ test("staff save and clear room-day assignments without double-booking an adjudi
 	await assignmentEditor.getByRole("button", { name: "Save assignment" }).click();
 	await expect(edit(recitalHall, nextDay)).toBeVisible();
 
+	const capacityTable = page.getByRole("table", { name: "Daily room capacity" });
+	const roomCapacityRow = capacityTable
+		.getByRole("row")
+		.filter({ hasText: mainHall })
+		.filter({ hasText: firstDay });
+	await expect(roomCapacityRow.getByText("Enter room hours", { exact: false })).toBeVisible();
+	const classPicker = page.getByRole("combobox", { name: "Class", exact: true });
+	const soloId = await classPicker.getByRole("option").filter({ hasText: solo }).getAttribute("value");
+	if (!soloId) throw new Error("The solo class is missing from scheduling capacity.");
+	await classPicker.selectOption(soloId);
+	await page.getByRole("button", { name: "Edit class requirements" }).click();
+	const classEditor = page.getByRole("dialog", { name: solo, exact: true });
+	await classEditor.getByLabel("Scheduling class code").fill("PS.8-9");
+	await expect(classEditor.getByLabel("Playing minutes per entry")).toHaveValue("6");
+	await classEditor.getByLabel("Required piano type").selectOption("grand");
+	await classEditor.getByLabel("Other instrument and room requirements").fill("Music stand");
+	await classEditor.getByRole("button", { name: "Save class requirements" }).click();
+	await expect(classEditor).toBeHidden();
+
+	const editCapacity = roomCapacityRow.getByRole("button", { name: /Edit hours and equipment/ });
+	const capacityEditor = page.getByRole("dialog", { name: `${mainHall} · ${firstDay}` });
+	await editCapacity.click();
+	await capacityEditor.getByLabel("Day type").selectOption("half");
+	const fillInterval = async (groupName: string, start: string, end: string) => {
+		const group = capacityEditor.getByRole("group", { name: groupName, exact: true });
+		await group.getByLabel("Start time").fill(start);
+		await group.getByLabel("End time").fill(end);
+	};
+	await fillInterval("Open hours", "09:00", "13:00");
+	await fillInterval("Break (10 minutes)", "10:00", "10:10");
+	await capacityEditor.getByRole("button", { name: "Add unavailable interval" }).click();
+	await fillInterval("Unavailable interval 1", "11:00", "11:15");
+	const verification = capacityEditor.getByRole("checkbox", { name: `Verify equipment for ${solo}` });
+	await expect(capacityEditor.getByText("Recorded pianos: 1 grand.")).toBeVisible();
+	await expect(capacityEditor.getByText("Music stand", { exact: false })).toBeVisible();
+	await expect(verification).not.toBeChecked();
+	const saveCapacity = capacityEditor.getByRole("button", { name: "Save hours and equipment" });
+	await saveCapacity.click();
+	await expect(capacityEditor).toBeHidden();
+	await expect(editCapacity).toBeFocused();
+	await expect(roomCapacityRow.getByRole("cell", { name: "215", exact: true })).toBeVisible();
+	await expect(roomCapacityRow.getByText("09:00–13:00", { exact: false })).toBeVisible();
+
+	await editCapacity.click();
+	await expect(verification).not.toBeChecked();
+	await verification.check();
+	await saveCapacity.click();
+	await expect(capacityEditor).toBeHidden();
+
 	await page.reload();
+	await expect(roomCapacityRow.getByRole("cell", { name: "215", exact: true })).toBeVisible();
+	await editCapacity.click();
+	await expect(verification).toBeChecked();
+	await capacityEditor.getByRole("button", { name: "Cancel" }).click();
+	await expect(editCapacity).toBeFocused();
 	await edit(mainHall, firstDay).click();
 	await expect(assignmentEditor.getByRole("checkbox", { name: solo })).toBeChecked();
 	await assignmentEditor.getByRole("button", { name: "Clear assignment" }).click();

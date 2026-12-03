@@ -2550,6 +2550,63 @@ form.shopify-integration-card {
 	width: auto;
 }
 
+.scheduling-capacity {
+	min-width: 0;
+}
+
+.scheduling-capacity-table {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.scheduling-capacity-table th,
+.scheduling-capacity-table td {
+	min-width: 6rem;
+	padding: 0.5rem;
+	text-align: left;
+	vertical-align: top;
+}
+
+.scheduling-capacity-table small {
+	display: block;
+	margin-top: 0.25rem;
+	font-weight: normal;
+}
+
+.scheduling-capacity-list {
+	min-width: 9rem;
+	margin-block: 0 0.5rem;
+	padding-inline-start: 1.25rem;
+}
+
+.scheduling-capacity-editor form > fieldset,
+.scheduling-capacity-editor-group {
+	display: grid;
+	gap: 0.75rem;
+}
+
+.scheduling-capacity-editor-group > :is(h4, p),
+.scheduling-capacity-equipment > p {
+	margin: 0;
+}
+
+.scheduling-capacity-fields {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+	gap: 0.75rem;
+}
+
+.scheduling-capacity-interval {
+	min-width: 0;
+	margin: 0;
+	padding: 0.75rem;
+}
+
+.scheduling-capacity-equipment {
+	display: grid;
+	gap: 0.5rem;
+}
+
 .classes-filter-bar {
 	display: flex;
 	flex-wrap: wrap;

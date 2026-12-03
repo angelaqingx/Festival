@@ -82,6 +82,7 @@ export function FestivalRoomAssignmentGrid(
 										return (
 											<td>
 												<Button
+													id={`daily-room-assignment-${date}-${room.id}`}
 													type="button"
 													variant="secondary"
 													aria-label={

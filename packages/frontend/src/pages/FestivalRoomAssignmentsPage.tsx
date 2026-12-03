@@ -12,6 +12,7 @@ import { dailyRoomAssignmentsApi } from "../lib/api/daily-room-assignments.js";
 import { readSafeResource } from "../lib/readSafeResource.js";
 import { buildFestivalAdminPath } from "../lib/routes.js";
 import { FestivalRoomAssignmentGrid } from "./FestivalRoomAssignmentGrid.js";
+import { FestivalSchedulingCapacityPanel } from "./FestivalSchedulingCapacityPanel.js";
 
 type Room = DailyRoomAssignmentsResponse["rooms"][number];
 type Editor =
@@ -56,6 +57,7 @@ export function FestivalRoomAssignmentsPage(props: {
 	const [saving, setSaving] = createSignal(false);
 	const [error, setError] = createSignal("");
 	const [notice, setNotice] = createSignal("");
+	const [capacityRefresh, setCapacityRefresh] = createSignal(0);
 	let dialog!: HTMLDialogElement;
 	let opener: HTMLButtonElement | undefined;
 
@@ -89,9 +91,24 @@ export function FestivalRoomAssignmentsPage(props: {
 	}
 
 	function closeEditor() {
-		setEditor(undefined);
-		opener?.focus();
+		if (dialog.open) return;
+		const target = opener;
 		opener = undefined;
+		setEditor(undefined);
+		if (target) {
+			requestAnimationFrame(() => {
+				if (dialog.open) return;
+				const button = target.isConnected
+					? target
+					: document.getElementById(target.id);
+				button?.focus();
+			});
+		}
+	}
+
+	function dismissEditor() {
+		dialog.close();
+		closeEditor();
 	}
 
 	function assignedElsewhere(draft: Editor | undefined, id: string) {
@@ -186,10 +203,14 @@ export function FestivalRoomAssignmentsPage(props: {
 				);
 				setNotice("Adjudicator saved.");
 			}
-			dialog.close();
+			dismissEditor();
+			setCapacityRefresh((version) => version + 1);
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Could not save changes.");
-			if (err instanceof ApiError && err.status === 409) void refetch();
+			if (err instanceof ApiError && err.status === 409) {
+				void refetch();
+				setCapacityRefresh((version) => version + 1);
+			}
 		} finally {
 			setSaving(false);
 		}
@@ -296,6 +317,14 @@ export function FestivalRoomAssignmentsPage(props: {
 					Back to Festival dashboard
 				</Button>
 			</section>
+			<Show when={user()}>
+				{(admin) => (
+					<FestivalSchedulingCapacityPanel
+						api={() => api(admin())}
+						refresh={capacityRefresh()}
+					/>
+				)}
+			</Show>
 			<dialog
 				ref={dialog}
 				class="room-assignment-dialog panel"
@@ -394,11 +423,7 @@ export function FestivalRoomAssignmentsPage(props: {
 							<p role="alert">{error()}</p>
 						</Show>
 						<div class="actions">
-							<Button
-								type="button"
-								variant="secondary"
-								onClick={() => dialog.close()}
-							>
+							<Button type="button" variant="secondary" onClick={dismissEditor}>
 								Cancel
 							</Button>
 							<Show when={isExistingAssignment(editor())}>
