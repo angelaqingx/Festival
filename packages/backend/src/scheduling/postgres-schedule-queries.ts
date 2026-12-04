@@ -148,7 +148,7 @@ export async function insertAssignmentsTx(
 				versionId,
 				item.classRegistrationId,
 				item.roomId,
-				item.sectionStartAt,
+				item.sectionStartAt.toISOString(),
 				item.sectionStartLocal,
 				item.rowNumber,
 			],
