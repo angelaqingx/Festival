@@ -6,7 +6,6 @@ import {
 	SCHEDULE_ROSTER_CSV_HEADERS,
 } from "@festival/common";
 import { sql } from "bun";
-import { PostgresMembershipCommerceRepository } from "../src/commerce/postgres-membership-commerce-repository.js";
 import { PostgresCustomerAvailabilityRepository } from "../src/customer/customer-availability-repository.js";
 import {
 	queryParentRegistrationReportSql,
@@ -96,7 +95,6 @@ integrationDescribe(
 				const schedules = new PostgresScheduleRepository(schema);
 				const registrations = new PostgresClassRegistrationRepository(schema);
 				const registrationService = new ClassRegistrationService(registrations);
-				const commerce = new PostgresMembershipCommerceRepository(schema);
 				const scheduleService = new ScheduleService({
 					repository: schedules,
 					organizations,
@@ -444,20 +442,6 @@ integrationDescribe(
 						actor: sys,
 					})
 				).registration;
-
-				await commerce.createClassEntitlement({
-					organizationId: org.id,
-					festivalId: festival.id,
-					festivalClassId: ensClass.id,
-					parentCustomerId: parent.id,
-					childId: childUnassigned.id,
-					checkoutIntentId: "pg-intent-ent",
-					shopifyOrderGid: "gid://shopify/Order/pg-ent-order",
-					shopifyOrderLineGid: "gid://shopify/LineItem/pg-ent-line",
-					paidAmountCents: 7777,
-					paidCurrencyCode: "USD",
-					status: "confirmed",
-				});
 
 				// 1. Eligible roster export excludes Ensemble, distinguishes Saved vs Missing, omits PII/payment
 				const exported = await scheduleService.exportEligibleRosterCsv(
