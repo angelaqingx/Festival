@@ -443,10 +443,42 @@ integrationDescribe(
 					})
 				).registration;
 
+				async function step<T>(
+					label: string,
+					fn: () => Promise<T>,
+				): Promise<T> {
+					let timer: ReturnType<typeof setTimeout> | undefined;
+					try {
+						return await Promise.race([
+							fn(),
+							new Promise<never>((_, reject) => {
+								timer = setTimeout(async () => {
+									try {
+										const act = await sql.unsafe(
+											"SELECT pid, state, wait_event_type, wait_event, left(query, 160) AS q FROM pg_stat_activity WHERE datname = current_database()",
+										);
+										await sql.unsafe(
+											"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND state = 'idle in transaction'",
+										);
+										reject(
+											new Error(
+												`STEP TIMEOUT [${label}]: ${JSON.stringify(act)}`,
+											),
+										);
+									} catch (e) {
+										reject(new Error(`STEP TIMEOUT [${label}]: ${String(e)}`));
+									}
+								}, 3000);
+							}),
+						]);
+					} finally {
+						if (timer) clearTimeout(timer);
+					}
+				}
+
 				// 1. Eligible roster export excludes Ensemble, distinguishes Saved vs Missing, omits PII/payment
-				const exported = await scheduleService.exportEligibleRosterCsv(
-					org.id,
-					festival.shortName,
+				const exported = await step("1.exportEligibleRosterCsv", () =>
+					scheduleService.exportEligibleRosterCsv(org.id, festival.shortName),
 				);
 				const parsedRoster = parseCsvRfc4180(exported.csv);
 				expect(parsedRoster.error).toBeNull();
@@ -467,11 +499,8 @@ integrationDescribe(
 				expect(exported.csv).not.toContain("7777");
 
 				// 2. Dry-run rejects Ensemble, invalid room, out-of-window date, duplicate ID
-				const badDraft = await scheduleService.createDraft(
-					org.id,
-					festival.shortName,
-					"uid-admin",
-					{
+				const badDraft = await step("2a.createDraft(bad)", () =>
+					scheduleService.createDraft(org.id, festival.shortName, "uid-admin", {
 						sourceFilename: "bad.csv",
 						rows: [
 							{
@@ -493,12 +522,14 @@ integrationDescribe(
 								room: roomA.name,
 							},
 						],
-					},
+					}),
 				);
-				const badDryRun = await scheduleService.validateDraft(
-					org.id,
-					festival.shortName,
-					badDraft.id,
+				const badDryRun = await step("2b.validateDraft(bad)", () =>
+					scheduleService.validateDraft(
+						org.id,
+						festival.shortName,
+						badDraft.id,
+					),
 				);
 				expect(badDryRun.valid).toBe(false);
 				const badCodes = badDryRun.issues.map((i) => i.code);
@@ -522,11 +553,8 @@ integrationDescribe(
 				}
 
 				// 3. Post-export withdrawal rejected inside publish transaction & rolled back cleanly
-				const preWithdrawDraft = await scheduleService.createDraft(
-					org.id,
-					festival.shortName,
-					"uid-admin",
-					{
+				const preWithdrawDraft = await step("3a.createDraft(preWithdraw)", () =>
+					scheduleService.createDraft(org.id, festival.shortName, "uid-admin", {
 						sourceFilename: "pre-wd.csv",
 						rows: [
 							{
@@ -542,22 +570,26 @@ integrationDescribe(
 								room: roomB.name,
 							},
 						],
-					},
+					}),
 				);
-				await registrationService.withdraw({
-					organizationId: org.id,
-					registrationId: concertoReg.id,
-					actor: par,
-				});
+				await step("3b.withdraw(concerto)", () =>
+					registrationService.withdraw({
+						organizationId: org.id,
+						registrationId: concertoReg.id,
+						actor: par,
+					}),
+				);
 
 				let caughtError: unknown;
 				try {
-					await scheduleService.publishDraft(
-						org.id,
-						festival.shortName,
-						preWithdrawDraft.id,
-						"uid-admin",
-						"pg-pub-wd",
+					await step("3c.publishDraft(preWithdraw)", () =>
+						scheduleService.publishDraft(
+							org.id,
+							festival.shortName,
+							preWithdrawDraft.id,
+							"uid-admin",
+							"pg-pub-wd",
+						),
 					);
 				} catch (err) {
 					caughtError = err;
@@ -587,11 +619,8 @@ integrationDescribe(
 				expect(draftStatusAfterRollback?.status).toBe("draft");
 
 				// 4. Atomic publish v1 + idempotent retry (0 duplicate rows)
-				const v1Draft = await scheduleService.createDraft(
-					org.id,
-					festival.shortName,
-					"uid-admin",
-					{
+				const v1Draft = await step("4a.createDraft(v1)", () =>
+					scheduleService.createDraft(org.id, festival.shortName, "uid-admin", {
 						sourceFilename: "v1.csv",
 						rows: [
 							{
@@ -601,24 +630,28 @@ integrationDescribe(
 								room: roomA.name,
 							},
 						],
-					},
+					}),
 				);
-				const v1Pub = await scheduleService.publishDraft(
-					org.id,
-					festival.shortName,
-					v1Draft.id,
-					"uid-admin",
-					"pg-pub-v1",
+				const v1Pub = await step("4b.publishDraft(v1)", () =>
+					scheduleService.publishDraft(
+						org.id,
+						festival.shortName,
+						v1Draft.id,
+						"uid-admin",
+						"pg-pub-v1",
+					),
 				);
 				expect(v1Pub.status).toBe("published");
 				expect(v1Pub.assignmentCount).toBe(1);
 
-				const v1Retry = await scheduleService.publishDraft(
-					org.id,
-					festival.shortName,
-					v1Draft.id,
-					"uid-admin",
-					"pg-pub-v1",
+				const v1Retry = await step("4c.publishDraft(v1-retry)", () =>
+					scheduleService.publishDraft(
+						org.id,
+						festival.shortName,
+						v1Draft.id,
+						"uid-admin",
+						"pg-pub-v1",
+					),
 				);
 				expect(v1Retry.id).toBe(v1Pub.id);
 				expect(v1Retry.assignmentCount).toBe(1);
@@ -693,11 +726,8 @@ integrationDescribe(
 				);
 
 				// 5. Same-class section move publishes v2 atomically -> v1 superseded, v2 published
-				const v2Draft = await scheduleService.createDraft(
-					org.id,
-					festival.shortName,
-					"uid-admin",
-					{
+				const v2Draft = await step("5a.createDraft(v2)", () =>
+					scheduleService.createDraft(org.id, festival.shortName, "uid-admin", {
 						sourceFilename: "v2.csv",
 						rows: [
 							{
@@ -707,14 +737,16 @@ integrationDescribe(
 								room: roomB.name,
 							},
 						],
-					},
+					}),
 				);
-				const v2Pub = await scheduleService.publishDraft(
-					org.id,
-					festival.shortName,
-					v2Draft.id,
-					"uid-admin",
-					"pg-pub-v2",
+				const v2Pub = await step("5b.publishDraft(v2)", () =>
+					scheduleService.publishDraft(
+						org.id,
+						festival.shortName,
+						v2Draft.id,
+						"uid-admin",
+						"pg-pub-v2",
+					),
 				);
 				expect(v2Pub.status).toBe("published");
 
