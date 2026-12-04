@@ -68,18 +68,33 @@ Festival's Backend-for-Frontend (BFF) architecture avoids this constraint entire
 
 ### Phase 0: Immediate Transport Hardening (Now)
 
-- [ ] Configure the external ingress TLS terminator (in front of `nginx/festival.conf` and `docker/nginx.festival.conf`) to prefer TLS 1.3 with hybrid `X25519MLKEM768:X25519` key exchange.
-- [x] Enforce `minVersion: "TLSv1.3"` and `ecdhCurve: "X25519MLKEM768:X25519"` on outbound HTTPS transport in `packages/backend/src/customer/customer-account-transport.ts`, and verify BoringSSL PQ group negotiation locally (re-verify on `oven/bun:1.4.2-alpine` during container build/deploy).
+- [x] Verify external edge ingress TLS (`int.artsfestival.online` via Cloudflare) negotiates TLS 1.3 with hybrid `X25519MLKEM768`.
+- [x] Enforce `minVersion: "TLSv1.3"` and `ecdhCurve: "X25519MLKEM768:X25519"` on outbound HTTPS transport in `packages/backend/src/customer/customer-account-transport.ts`, and verify BoringSSL PQ group negotiation on pinned Bun `1.4.2` (`www.googleapis.com`, `shopify.com`, `cloudflare.com`).
+- [ ] Verify origin-hop PQ TLS between Cloudflare edge and the Ubuntu 24.04 host (Cloudflare Tunnel, Caddy, or Nginx with OpenSSL 3.5+/BoringSSL) and automate the PQ TLS probe in the ops runbook.
 - [ ] Document TLS 1.3 + PQ requirements as a mandatory gate before enabling cross-host or managed PostgreSQL (`DB_SSL`).
 
 #### Phase 0 Verification Evidence
 
 - **Local runtime probe (`bun 1.4.5`, Windows x64, 2026-12-03):** Verified TLS 1.3 handshakes against `www.googleapis.com` (`TLSv1.3`, `TLS_AES_256_GCM_SHA384`), `shopify.com` (`TLSv1.3`, `TLS_AES_128_GCM_SHA256`), and `cloudflare.com` (`TLSv1.3`, `TLS_AES_128_GCM_SHA256`).
+- **Pinned runtime re-verification (`bun 1.4.2`, 2026-12-03):** Re-verified PQ-only `ecdhCurve: "X25519MLKEM768"` egress handshakes against `www.googleapis.com`, `shopify.com`, and `cloudflare.com` on the pinned runtime (`package.json` `bun@1.4.2`); full `format:check`, `lint`, `build`, and `test` suites passed on Bun `1.4.2`.
 - **PQ-only handshake proof:** Connections configured with `minVersion: "TLSv1.3"` and `ecdhCurve: "X25519MLKEM768"` (no classical fallback) succeeded against all three hosts.
 - **Control check:** Passing `ecdhCurve: "INVALID_CURVE_XYZ"` threw `ERR_CRYPTO_OPERATION_FAILED: Failed to set ECDH curve`, confirming BoringSSL actively validates and applies `ecdhCurve`.
-- **Runtime caveats:** Bun's `getEphemeralKeyInfo()` returns `{}` on TLS 1.3, so PQ group negotiation was confirmed via PQ-only enforcement rather than socket metadata. Because the production Docker image currently pins `oven/bun:1.4.2-alpine` (`package.json` `bun@1.4.2`), this probe should be re-verified on container build/deploy.
+- **Runtime caveats:** Bun's `getEphemeralKeyInfo()` returns `{}` on TLS 1.3, so PQ group negotiation was confirmed via PQ-only enforcement rather than socket metadata.
 - **Egress hardening status:** `packages/backend/src/customer/customer-account-transport.ts` is updated to enforce `minVersion: "TLSv1.3"` and `ecdhCurve: "X25519MLKEM768:X25519"` (preferring hybrid PQ with `X25519` fallback).
-- **Ingress confirmation:** `nginx/festival.conf` and `docker/nginx.festival.conf` serve plain HTTP on port `8080` with no `ssl_*` directives; ingress `X25519MLKEM768:X25519` remains an external TLS terminator task.
+- **Ingress confirmation:** `nginx/festival.conf` and `docker/nginx.festival.conf` serve plain HTTP on port `8080` with no `ssl_*` directives; edge TLS is terminated externally.
+
+##### Ingress & Ubuntu 24.04 Guidance
+
+- **Live edge ingress probe (`int.artsfestival.online:443`, Bun `1.4.2`, 2026-12-03):** Confirmed the endpoint is fronted by Cloudflare (`Server: cloudflare`, `HTTP 200` on `/healthz`). A TLS connection with `minVersion: "TLSv1.3"` and PQ-only `ecdhCurve: "X25519MLKEM768"` succeeded (`TLSv1.3`, `TLS_AES_128_GCM_SHA256`).
+- **Ubuntu 24.04 (`noble`) OpenSSL caveat:** System OpenSSL on Ubuntu 24.04 is `3.0.x`, which lacks native `X25519MLKEM768` support (requires OpenSSL `3.5+`). For origin or direct TLS termination in front of `127.0.0.1:8080`, use one of:
+  - Cloudflare edge + Cloudflare Tunnel (recommended; avoids managing origin TLS certificates and cipher suites directly).
+  - Caddy built with Go `1.24+` (`X25519MLKEM768` enabled by default for TLS 1.3).
+  - Nginx compiled against OpenSSL `3.5+` or BoringSSL with `ssl_protocols TLSv1.3;` and `ssl_ecdh_curve X25519MLKEM768:X25519;`.
+- **Operator PQ-only TLS verification probe:**
+
+```bash
+bun -e 'const tls=require("node:tls");const s=tls.connect({host:"int.artsfestival.online",port:443,servername:"int.artsfestival.online",minVersion:"TLSv1.3",ecdhCurve:"X25519MLKEM768"},()=>{console.log(s.getProtocol(),s.getCipher().name);s.end();});'
+```
 
 ### Phase 1: Crypto-Agility Foundations (Next)
 
