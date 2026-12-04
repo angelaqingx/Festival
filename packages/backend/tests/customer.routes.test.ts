@@ -122,6 +122,17 @@ describe("buildCustomerRoutes", () => {
 		]);
 	});
 
+	it("returns Cache-Control: no-store on GET /session", async () => {
+		const { service } = createFakeCustomerAccountService();
+		const app = createTestApp({ customerAccountService: service });
+		const authRes = await req(app, "GET", "/session", AUTH);
+		expect(authRes.status).toBe(200);
+		expect(authRes.headers.get("Cache-Control")).toBe("no-store");
+		const anonRes = await req(app, "GET", "/session");
+		expect(anonRes.status).toBe(200);
+		expect(anonRes.headers.get("Cache-Control")).toBe("no-store");
+	});
+
 	it("handles GET /profile with and without session cookie", async () => {
 		const { service, calls } = createFakeCustomerAccountService();
 		const app = createTestApp({ customerAccountService: service });
@@ -174,6 +185,30 @@ describe("buildCustomerRoutes", () => {
 		expect(cookie).toContain(`${CUSTOMER_SESSION_COOKIE}=;`);
 		expect(cookie).toContain("Path=/api/");
 		expect(calls.logout[0]).toEqual(EXPECTED_CALL);
+	});
+
+	it("rejects multipart/form-data, application/json, and text/plain on POST /logout with 415", async () => {
+		const { service, calls } = createFakeCustomerAccountService();
+		const app = createTestApp({ customerAccountService: service });
+		const cases = [
+			[
+				"multipart/form-data; boundary=----Boundary123",
+				'------Boundary123\r\nContent-Disposition: form-data; name="csrfToken"\r\n\r\nvalid-csrf\r\n------Boundary123--\r\n',
+			],
+			["application/json", JSON.stringify({ csrfToken: "valid-csrf" })],
+			["text/plain", "csrfToken=valid-csrf"],
+		] as const;
+
+		for (const [contentType, body] of cases) {
+			const hdr = {
+				...AUTH,
+				Origin: "https://example.com",
+				"Content-Type": contentType,
+			};
+			const res = await req(app, "POST", "/logout", hdr, body);
+			expect(res.status).toBe(415);
+		}
+		expect(calls.logout).toHaveLength(0);
 	});
 
 	it("returns 503 across all endpoints when service is unavailable", async () => {

@@ -14,9 +14,11 @@ import {
 import { InMemoryCustomerAccountRepository } from "../src/customer/in-memory-customer-account-repository.js";
 import { AppError } from "../src/errors/app-error.js";
 import { InMemoryOrganizationRepository } from "../src/repo/in-memory-organization-repository.js";
+import type { CustomerEnv } from "../src/routes/customer/customer-class-checkout.routes.js";
 import {
 	buildCustomerRegistrationRoutes,
 	type CustomerRegistrationRoutesOptions,
+	handleEvaluateEligibility,
 } from "../src/routes/customer/customer-registration.routes.js";
 
 type Headers = Record<string, string>;
@@ -305,7 +307,7 @@ function req(
 
 describe("deterministic class checkout recovery routes", () => {
 	const path = "/festivals/spring-2026/registration/checkout/status";
-	const reference = "12345678-1234-4234-8234-123456789abc";
+	const reference = "CCR-8564900F445F";
 	const headers = {
 		...AUTH,
 		...JSON_HDR,
@@ -359,6 +361,38 @@ describe("deterministic class checkout recovery routes", () => {
 			recoveryReference: reference,
 			idempotencyKey: VALID_UUID,
 		});
+	});
+	it("projects submissionMatched on resolved recovery status responses", async () => {
+		for (const submissionMatched of [false, true]) {
+			const { customerAccountService, classCheckoutService } =
+				createFakeServices();
+			Object.assign(classCheckoutService, {
+				recoveryStatus: async () => ({
+					status: "resolved",
+					recoveryReference: reference,
+					festivalShortName: "spring-2026",
+					reasonCode: "checkout_already_completed",
+					retryAllowed: false,
+					submissionMatched,
+				}),
+			});
+			const result = await req(
+				createTestApp({ customerAccountService, classCheckoutService }),
+				"POST",
+				path,
+				headers,
+				JSON.stringify({ recoveryReference: reference }),
+			);
+			expect(result.status).toBe(200);
+			expect(await result.json()).toEqual({
+				status: "resolved",
+				recoveryReference: reference,
+				festivalShortName: "spring-2026",
+				reasonCode: "checkout_already_completed",
+				retryAllowed: false,
+				submissionMatched,
+			});
+		}
 	});
 	it("rejects missing authentication, bearer principals, keys, and extra payload fields", async () => {
 		const { customerAccountService, classCheckoutService } =
@@ -475,7 +509,7 @@ describe("deterministic class checkout recovery routes", () => {
 
 describe("unissued class checkout restart routes", () => {
 	const path = "/festivals/spring-2026/registration/checkout/restart";
-	const reference = "12345678-1234-4234-8234-123456789abc";
+	const reference = "CCR-8564900F445F";
 	const headers = {
 		...AUTH,
 		...JSON_HDR,
@@ -487,6 +521,64 @@ describe("unissued class checkout restart routes", () => {
 		customerId: "cust_1",
 		festivalShortName: "spring-2026",
 	};
+
+	it("accepts deployed CCR and legacy UUID references and the returned replacement UUID at checkout", async () => {
+		for (const recoveryReference of [reference, VALID_UUID]) {
+			const { customerAccountService, classCheckoutService } =
+				createFakeServices();
+			Object.assign(classCheckoutService, {
+				recoveryStatus: async () => ({
+					status: "recovery_required",
+					recoveryReference,
+					reasonCode: "checkout_expired",
+					retryAllowed: false,
+					restartAllowed: true,
+				}),
+				restartUnissuedCart: async () => ({
+					replacementKey: VALID_UUID,
+					registrations: [],
+				}),
+			});
+			const app = createTestApp({
+				customerAccountService,
+				classCheckoutService,
+			});
+			const status = await req(
+				app,
+				"POST",
+				path.replace("/restart", "/status"),
+				{ ...headers, "Idempotency-Key": VALID_UUID },
+				JSON.stringify({ recoveryReference }),
+			);
+			expect(status.status).toBe(200);
+			const restart = await req(
+				app,
+				"POST",
+				path,
+				headers,
+				JSON.stringify({ recoveryReference }),
+			);
+			expect(restart.status).toBe(200);
+			const { replacementKey } = await restart.json();
+			const checkout = await req(
+				app,
+				"POST",
+				path.replace("/restart", ""),
+				{ ...headers, "Idempotency-Key": replacementKey },
+				JSON.stringify({
+					lineItems: [
+						{
+							childId: "child",
+							festivalClassId: "class",
+							teacherId: "teacher",
+							pieces: [],
+						},
+					],
+				}),
+			);
+			expect(checkout.status).toBe(200);
+		}
+	});
 
 	it("discovers a restart reference using only the tenant customer session", async () => {
 		const { customerAccountService, classCheckoutService, calls } =
@@ -1574,7 +1666,11 @@ describe("Customer Registration Routes", () => {
 	});
 
 	describe("POST /festivals/:festivalShortName/registration/eligibility (route integration with real ClassCheckoutService)", () => {
-		async function setupRealIntegration() {
+		async function setupRealIntegration(options?: {
+			registrationOpensAt?: string;
+			registrationClosesAt?: string;
+			capacity?: number;
+		}) {
 			const orgRepo = new InMemoryOrganizationRepository();
 			const org = await orgRepo.createOrganization({
 				name: "Pacific Arts",
@@ -1588,8 +1684,10 @@ describe("Customer Registration Routes", () => {
 				name: "Spring 2026",
 				startDate: "2026-05-01",
 				endDate: "2026-05-10",
-				registrationOpensAt: "2020-01-01T00:00:00.000Z",
-				registrationClosesAt: "2099-12-31T23:59:59.999Z",
+				registrationOpensAt:
+					options?.registrationOpensAt ?? "2020-01-01T00:00:00.000Z",
+				registrationClosesAt:
+					options?.registrationClosesAt ?? "2099-12-31T23:59:59.999Z",
 			});
 			await orgRepo.setPrimaryFestival(org.id, festival.id);
 
@@ -1615,7 +1713,7 @@ describe("Customer Registration Routes", () => {
 				price: "40.00",
 				maximumPerformancePieces: 2,
 				performanceMinutes: 10,
-				capacity: 20,
+				capacity: options?.capacity ?? 20,
 				isActive: true,
 				shopifyProductGid: "gid://shopify/Product/1",
 				shopifyVariantGid: "gid://shopify/ProductVariant/1",
@@ -1702,6 +1800,16 @@ describe("Customer Registration Routes", () => {
 				customerAccountService,
 				classCheckoutService,
 			});
+			const directRouter = new Hono<CustomerEnv>().post(
+				"/organizations/:slug/customer/festivals/:festivalShortName/registration/eligibility",
+				(c) =>
+					handleEvaluateEligibility(
+						c,
+						customerAccountService,
+						classCheckoutService,
+					),
+			);
+			const directApp = new Hono().route("/", directRouter);
 
 			const headers = {
 				Cookie: `${CUSTOMER_SESSION_COOKIE}=sess_cust_1`,
@@ -1712,7 +1820,10 @@ describe("Customer Registration Routes", () => {
 
 			return {
 				app,
+				directApp,
 				headers,
+				org,
+				festival,
 				child1,
 				child2,
 				otherChild,
@@ -1823,6 +1934,92 @@ describe("Customer Registration Routes", () => {
 				error: "Child not found.",
 			});
 			expect(entitlementsQueried).toBe(false);
+		});
+
+		it("strips client-supplied bypassWindowAndCapacity so closed registration window cannot be bypassed", async () => {
+			const ctx = await setupRealIntegration({
+				registrationOpensAt: "2020-01-01T00:00:00.000Z",
+				registrationClosesAt: "2020-01-02T00:00:00.000Z",
+			});
+			const body = JSON.stringify({
+				items: [
+					{
+						childId: ctx.child1.id,
+						festivalClassId: ctx.classConfig.id,
+						bypassWindowAndCapacity: true,
+					},
+				],
+			});
+
+			for (const targetApp of [ctx.app, ctx.directApp]) {
+				const res = await req(
+					targetApp,
+					"POST",
+					"/festivals/spring-2026/registration/eligibility",
+					ctx.headers,
+					body,
+				);
+				expect(res.status).toBe(200);
+				const data = (await res.json()) as {
+					results: Array<{
+						eligible: boolean;
+						isEligible: boolean;
+						reasonCode: string;
+					}>;
+				};
+				expect(data.results).toHaveLength(1);
+				expect(data.results[0].eligible).toBe(false);
+				expect(data.results[0].isEligible).toBe(false);
+				expect(data.results[0].reasonCode).toBe("REGISTRATION_CLOSED");
+			}
+		});
+
+		it("strips client-supplied bypassWindowAndCapacity so sold-out class cannot be bypassed", async () => {
+			const ctx = await setupRealIntegration({ capacity: 1 });
+			await ctx.commerceRepo.createClassEntitlement({
+				organizationId: ctx.org.id,
+				festivalId: ctx.festival.id,
+				festivalClassId: ctx.classConfig.id,
+				parentCustomerId: "other-parent-1",
+				childId: "other-child-1",
+				checkoutIntentId: "other-intent-1",
+				shopifyOrderGid: "gid://shopify/Order/other-1",
+				shopifyOrderLineGid: "gid://shopify/OrderLineItem/other-1",
+				paidAmountCents: 4000,
+				paidCurrencyCode: "USD",
+				status: "confirmed",
+			});
+			const body = JSON.stringify({
+				items: [
+					{
+						childId: ctx.child1.id,
+						festivalClassId: ctx.classConfig.id,
+						bypassWindowAndCapacity: true,
+					},
+				],
+			});
+
+			for (const targetApp of [ctx.app, ctx.directApp]) {
+				const res = await req(
+					targetApp,
+					"POST",
+					"/festivals/spring-2026/registration/eligibility",
+					ctx.headers,
+					body,
+				);
+				expect(res.status).toBe(200);
+				const data = (await res.json()) as {
+					results: Array<{
+						eligible: boolean;
+						isEligible: boolean;
+						reasonCode: string;
+					}>;
+				};
+				expect(data.results).toHaveLength(1);
+				expect(data.results[0].eligible).toBe(false);
+				expect(data.results[0].isEligible).toBe(false);
+				expect(data.results[0].reasonCode).toBe("SOLD_OUT");
+			}
 		});
 	});
 
@@ -2050,6 +2247,7 @@ describe("Customer Registration Routes", () => {
 					entitlement: {
 						id: entitlement.id,
 						festivalId: festival.id,
+						festivalShortName: "spring-2026",
 						festivalClassId: classConfig.id,
 						childId: child.id,
 						status: "confirmed",
@@ -2061,6 +2259,7 @@ describe("Customer Registration Routes", () => {
 						festivalId: festival.id,
 						displayName: "Piano Solo Level 1",
 						classSubtypeId: "subtype-piano",
+						requiresConcerto: false,
 						divisionId: "div-1",
 						minimumAge: 5,
 						maximumAge: 18,

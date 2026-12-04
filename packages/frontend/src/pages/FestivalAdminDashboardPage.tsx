@@ -3,8 +3,10 @@ import type { FestivalAppController } from "../app/useFestivalAppController.js";
 import { AccessDeniedPanel } from "../components/AccessDeniedPanel.js";
 import { Button } from "../components/Button.js";
 import { getAdminFestival } from "../lib/api.js";
+import { readSafeResource } from "../lib/readSafeResource.js";
 import {
 	buildFestivalAdminClassesPath,
+	buildFestivalRegistrarLookupPath,
 	buildOrgBillingPath,
 	buildOrgCommunicationsPath,
 	buildOrgMusicReviewPath,
@@ -65,9 +67,9 @@ export function FestivalAdminDashboardPage(props: {
 					<p role="alert">Festival not found.</p>
 				</section>
 			</Show>
-			<Show when={festival()}>
+			<Show when={readSafeResource(festival)}>
 				<section class="panel">
-					<h2>{festival()?.festival.name}</h2>
+					<h2>{readSafeResource(festival)?.festival.name}</h2>
 					<p>Festival dashboard</p>
 					<div class="admin-card-grid">
 						<button
@@ -121,6 +123,30 @@ export function FestivalAdminDashboardPage(props: {
 							<strong>Communications</strong>
 							<span>Manage message templates and view delivery logs.</span>
 						</button>
+						<Show when={props.app.canAccessRegistrarLookup?.()}>
+							<button
+								type="button"
+								class="admin-workflow-card"
+								data-preload-path={buildFestivalRegistrarLookupPath(
+									props.slug,
+									props.festivalSlug,
+								)}
+								onClick={() =>
+									props.app.navigate(
+										buildFestivalRegistrarLookupPath(
+											props.slug,
+											props.festivalSlug,
+										),
+									)
+								}
+							>
+								<strong>Registrar Lookup</strong>
+								<span>
+									Read-only lookup of registration state and Shopify payment
+									evidence.
+								</span>
+							</button>
+						</Show>
 					</div>
 
 					<Show when={props.app.isDropTransferEnabled()}>

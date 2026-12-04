@@ -37,6 +37,11 @@ export const AdminCheckoutRecoveryPage = lazyPage(() =>
 		default: module.AdminCheckoutRecoveryPage,
 	})),
 );
+export const AdminConcertoRepertoirePage = lazyPage(() =>
+	import("../pages/AdminConcertoRepertoirePage.js").then((module) => ({
+		default: module.AdminConcertoRepertoirePage,
+	})),
+);
 export const AdminDivisionsPage = lazyPage(() =>
 	import("../pages/AdminDivisionsPage.js").then((module) => ({
 		default: module.AdminDivisionsPage,
@@ -192,6 +197,11 @@ export const PublicDirectoryPage = lazyPage(() =>
 		default: module.PublicDirectoryPage,
 	})),
 );
+export const RegistrarLookupPage = lazyPage(() =>
+	import("../pages/RegistrarLookupPage.js").then((module) => ({
+		default: module.RegistrarLookupPage,
+	})),
+);
 export const VolunteerRolesPage = lazyPage(() =>
 	import("../pages/VolunteerRolesPage.js").then((module) => ({
 		default: module.VolunteerRolesPage,
@@ -204,6 +214,7 @@ interface PreloadablePage {
 
 export const routePages = {
 	home: null,
+	"staff-organization-chooser": null,
 	"privacy-policy": PrivacyPolicyPage,
 	"create-org": CreateOrganizationPage,
 	invite: InviteLandingPage,
@@ -216,6 +227,7 @@ export const routePages = {
 	"festival-volunteers": FestivalVolunteersPage,
 	"festival-admin": FestivalAdminDashboardPage,
 	"festival-admin-classes": FestivalAdminClassesPage,
+	"festival-registrar-lookup": RegistrarLookupPage,
 	"org-membership": MembershipPage,
 	"org-accompanist-membership": AccompanistMembershipPage,
 	"org-customer-account-legacy": LegacyCustomerAccountRedirect,
@@ -236,6 +248,7 @@ export const routePages = {
 	"org-admin-roster": AdminRosterPage,
 	"org-admin-volunteers": VolunteerRolesPage,
 	"org-admin-rooms": AdminRoomsPage,
+	"org-admin-concerto-repertoire": AdminConcertoRepertoirePage,
 	"org-music-review": MusicReviewPage,
 	"org-billing": BillingReconciliationPage,
 	"org-communications": CommunicationTemplatesPage,

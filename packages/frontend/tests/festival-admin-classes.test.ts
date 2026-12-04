@@ -28,12 +28,29 @@ const modalComponent = await Bun.file(
 const waitlistModalComponent = await Bun.file(
 	new URL("../src/components/FestivalClassWaitlistModal.tsx", import.meta.url),
 ).text();
-const app = await Bun.file(new URL("../src/App.tsx", import.meta.url)).text();
+const appRoutes = await Bun.file(
+	new URL("../src/app/AppRoutes.tsx", import.meta.url),
+).text();
+const lazyPages = await Bun.file(
+	new URL("../src/app/lazyPages.ts", import.meta.url),
+).text();
+const routes = await Bun.file(
+	new URL("../src/lib/routes.ts", import.meta.url),
+).text();
 const appState = await Bun.file(
 	new URL("../src/app/createFestivalAppState.ts", import.meta.url),
 ).text();
-const api = await Bun.file(
-	new URL("../src/lib/api.ts", import.meta.url),
+const orgAdminApi = await Bun.file(
+	new URL("../src/lib/api/org-admin.ts", import.meta.url),
+).text();
+const catalogApi = await Bun.file(
+	new URL("../src/lib/api/catalog.ts", import.meta.url),
+).text();
+const registrationApi = await Bun.file(
+	new URL("../src/lib/api/registration.ts", import.meta.url),
+).text();
+const adminRegistrationApi = await Bun.file(
+	new URL("../src/lib/api/admin-registration.ts", import.meta.url),
 ).text();
 const styles = await Bun.file(
 	new URL("../src/styles.css", import.meta.url),
@@ -52,14 +69,20 @@ describe("Festival Admin Classes entry point", () => {
 		);
 		expect(classesPage).toContain("Festival not found.");
 		expect(classesPage).toContain("buildFestivalAdminPath");
-		expect(app).toContain('app.route().kind === "festival-admin-classes"');
+		expect(routes).toContain('"festival-admin-classes"');
+		expect(lazyPages).toContain(
+			'"festival-admin-classes": FestivalAdminClassesPage',
+		);
+		expect(appRoutes).toContain('path="/festival/:festivalSlug/admin/classes"');
+		expect(appRoutes).toContain("<Pages.FestivalAdminClassesPage");
 	});
 
 	it("uses the Admin masthead treatment for Festival Admin routes", () => {
-		expect(appState).toContain('"festival-admin",');
-		expect(appState).toContain('"festival-admin-classes",');
-		expect(appState).toContain('return "Admin > Festival";');
-		expect(appState).toContain('return "Admin > Festival > Classes";');
+		expect(appState).toContain('"festival-admin": "Admin > Festival",');
+		expect(appState).toContain(
+			'"festival-admin-classes": "Admin > Festival > Classes",',
+		);
+		expect(appState).toContain("kind in ADMIN_BREADCRUMBS");
 	});
 });
 
@@ -165,14 +188,21 @@ describe("Festival Admin Classes filter bar and status toggling", () => {
 	});
 
 	it("exposes listDivisions and updated getAdminRegistrationConfiguration from api.ts", () => {
-		expect(api).toContain("export const listDivisions = getAdminDivisions;");
-		expect(api).toContain("classSubtypes: RegistrationCatalogValue[];");
+		expect(orgAdminApi).toContain(
+			"export const listDivisions = getAdminDivisions;",
+		);
+		expect(catalogApi).toContain("classSubtypes: RegistrationCatalogValue[];");
 	});
 });
 
 describe("Festival Admin Classes waitlist roster integration", () => {
 	it("exposes getClassWaitlistRoster api function that requests admin waitlist endpoint", async () => {
-		expect(api).toContain("export function getClassWaitlistRoster(");
+		expect(registrationApi).toContain(
+			'export * from "./admin-registration.js";',
+		);
+		expect(adminRegistrationApi).toContain(
+			"export function getClassWaitlistRoster(",
+		);
 		const originalFetch = globalThis.fetch;
 		try {
 			let calledUrl = "";
@@ -233,13 +263,20 @@ describe("Festival Admin Classes waitlist roster integration", () => {
 		expect(lineCount).toBeLessThanOrEqual(200);
 	});
 
-	it("wires waitlistClass signal and mounts FestivalClassWaitlistModal within 300 lines", () => {
+	it("renders exactly one Close button in FestivalClassWaitlistModal", () => {
+		const closeButtonMatches = waitlistModalComponent.match(
+			/<Button[^>]*>\s*Close\s*<\/Button>/g,
+		);
+		expect(closeButtonMatches).toHaveLength(1);
+	});
+
+	it("wires waitlistClass signal and mounts FestivalClassRegistrationsModal within 300 lines", () => {
 		expect(classesPage).toContain("waitlistClass");
 		expect(classesPage).toContain("setWaitlistClass");
 		expect(classesPage).toContain(
 			"onViewWaitlist={(item) => setWaitlistClass(item)}",
 		);
-		expect(classesPage).toContain("<FestivalClassWaitlistModal");
+		expect(classesPage).toContain("<FestivalClassRegistrationsModal");
 
 		const lineCount = classesPage.trim().split("\n").length;
 		expect(lineCount).toBeLessThanOrEqual(300);

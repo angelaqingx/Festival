@@ -2,7 +2,9 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { FestivalAppController } from "../app/useFestivalAppController.js";
 import {
 	type AppRoute,
+	buildFestivalRegistrarLookupPath,
 	buildFestivalRegistrationPath,
+	buildFestivalVolunteersPath,
 	buildOrgCustomerAccountAvailabilityPath,
 	buildOrgCustomerAccountChildrenPath,
 	buildOrgCustomerAccountClassesPath,
@@ -47,38 +49,58 @@ export function OrganizationSideNavigation(props: {
 		festivalSlug()
 			? `/org/${props.slug}/festival/${festivalSlug()}`
 			: buildOrgRootPath(props.slug);
-	const festivalLinks = () => [
-		{
-			label: "Festival Home",
-			icon: "home",
-			href: festivalHome(),
-			active:
-				props.currentRoute?.kind === "festival-public" ||
-				props.currentRoute?.kind === "org-root",
-		},
-		{
-			label: "Performers",
-			icon: "family_restroom",
-			href: buildOrgCustomerAccountChildrenPath(props.slug),
-			active: props.currentRoute?.kind === "org-customer-account-children",
-		},
-		{
-			label: "Registration",
-			icon: "app_registration",
-			href: festivalSlug()
-				? buildFestivalRegistrationPath(props.slug, festivalSlug() ?? "")
-				: festivalHome(),
-			active:
-				props.currentRoute?.kind === "festival-register" ||
-				props.currentRoute?.kind === "festival-register-class",
-		},
-		{
-			label: "My Registrations",
-			icon: "school",
-			href: buildOrgCustomerAccountClassesPath(props.slug),
-			active: props.currentRoute?.kind === "org-customer-account-classes",
-		},
-	];
+	const festivalLinks = () => {
+		const selectedFestival = festivalSlug();
+		const links = [
+			{
+				label: "Festival Home",
+				icon: "home",
+				href: festivalHome(),
+				active:
+					props.currentRoute?.kind === "festival-public" ||
+					props.currentRoute?.kind === "org-root",
+			},
+			{
+				label: "Performers",
+				icon: "family_restroom",
+				href: buildOrgCustomerAccountChildrenPath(props.slug),
+				active: props.currentRoute?.kind === "org-customer-account-children",
+			},
+			{
+				label: "Registration",
+				icon: "app_registration",
+				href: selectedFestival
+					? buildFestivalRegistrationPath(props.slug, selectedFestival)
+					: festivalHome(),
+				active:
+					props.currentRoute?.kind === "festival-register" ||
+					props.currentRoute?.kind === "festival-register-class",
+			},
+			{
+				label: "My Registrations",
+				icon: "school",
+				href: buildOrgCustomerAccountClassesPath(props.slug),
+				active: props.currentRoute?.kind === "org-customer-account-classes",
+			},
+		];
+		if (selectedFestival) {
+			links.push({
+				label: "Volunteers",
+				icon: "volunteer_activism",
+				href: buildFestivalVolunteersPath(props.slug, selectedFestival),
+				active: props.currentRoute?.kind === "festival-volunteers",
+			});
+			if (props.app.canAccessRegistrarLookup?.()) {
+				links.push({
+					label: "Registrar Lookup",
+					icon: "search",
+					href: buildFestivalRegistrarLookupPath(props.slug, selectedFestival),
+					active: props.currentRoute?.kind === "festival-registrar-lookup",
+				});
+			}
+		}
+		return links;
+	};
 	const accountLinks = () => [
 		{
 			label: "Memberships",
@@ -115,6 +137,7 @@ export function OrganizationSideNavigation(props: {
 		)
 			return;
 		event.preventDefault();
+		props.app.setParentNavigationOpen(false);
 		props.app.navigate(path);
 	}
 	return (

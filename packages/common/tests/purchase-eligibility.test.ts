@@ -24,6 +24,7 @@ function createSubtype(
 	id: string,
 	displayName: string,
 	requiredSubtypeId?: string | null,
+	collaborative = false,
 ): RegistrationCatalogValue {
 	return {
 		id,
@@ -32,6 +33,7 @@ function createSubtype(
 		isActive: true,
 		displayOrder: 1,
 		requiredSubtypeId: requiredSubtypeId ?? null,
+		collaborative,
 		createdAtIso: "2026-01-01T00:00:00.000Z",
 		updatedAtIso: "2026-01-01T00:00:00.000Z",
 	};
@@ -625,5 +627,73 @@ describe("evaluatePurchaseEligibility", () => {
 			isOverCapacity: true,
 			availability: "waitlist",
 		});
+	});
+
+	it("allows linked draft or promoted registrations when only a waitlisted entitlement exists, but still blocks confirmed entitlements", () => {
+		const waitlistedEntitlement = createEntitlement(
+			"class-solo",
+			"child-1",
+			"waitlisted",
+		);
+		const confirmedEntitlement = createEntitlement(
+			"class-solo",
+			"child-1",
+			"confirmed",
+		);
+
+		const draftLinked = evaluatePurchaseEligibility({
+			organizationId: ORG_ID,
+			festivalId: FESTIVAL_ID,
+			items: [
+				{
+					childId: "child-1",
+					festivalClassId: "class-solo",
+					classRegistrationId: "reg-draft-1",
+					bypassWindowAndCapacity: false,
+				},
+			],
+			classes: defaultClasses,
+			subtypes: defaultSubtypes,
+			activeEntitlements: [waitlistedEntitlement],
+		});
+		expect(draftLinked.isEligible).toBe(true);
+		expect(draftLinked.results[0].reasonCode).toBe("AVAILABLE");
+
+		const promotedLinked = evaluatePurchaseEligibility({
+			organizationId: ORG_ID,
+			festivalId: FESTIVAL_ID,
+			items: [
+				{
+					childId: "child-1",
+					festivalClassId: "class-solo",
+					classRegistrationId: "reg-promoted-1",
+					bypassWindowAndCapacity: true,
+				},
+			],
+			classes: defaultClasses,
+			subtypes: defaultSubtypes,
+			activeEntitlements: [waitlistedEntitlement],
+			isRegistrationOpen: false,
+		});
+		expect(promotedLinked.isEligible).toBe(true);
+		expect(promotedLinked.results[0].reasonCode).toBe("AVAILABLE");
+
+		const alreadyConfirmed = evaluatePurchaseEligibility({
+			organizationId: ORG_ID,
+			festivalId: FESTIVAL_ID,
+			items: [
+				{
+					childId: "child-1",
+					festivalClassId: "class-solo",
+					classRegistrationId: "reg-draft-1",
+					bypassWindowAndCapacity: true,
+				},
+			],
+			classes: defaultClasses,
+			subtypes: defaultSubtypes,
+			activeEntitlements: [confirmedEntitlement],
+		});
+		expect(alreadyConfirmed.isEligible).toBe(false);
+		expect(alreadyConfirmed.results[0].reasonCode).toBe("ALREADY_REGISTERED");
 	});
 });

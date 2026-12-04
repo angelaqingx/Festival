@@ -132,3 +132,10 @@ of the host. Limit access to that account and protect its SSH key. This setup
 does not change the root login or configure the cloud firewall, DNS, TLS,
 backups, monitoring, or scheduled reconciliation. Configure those before
 treating the stack as a public production service.
+
+For optional isolated host, container, PostgreSQL, and HTTP telemetry under
+`/opt/monitoring/`, see [cloud-setup/monitoring/README.md](monitoring/README.md).
+
+For production edge firewalling (`UFW` + `DOCKER-USER`), port/route
+verification, secret rotation, and incident containment runbooks, see
+[cloud-setup/hardening/README.md](hardening/README.md).

@@ -1,13 +1,15 @@
-import type { RegistrationCatalogValue } from "@festival/common";
-import { createEffect, createSignal, For, Show } from "solid-js";
-import { formatDateOnly } from "../app/appFormatting.js";
+import { createSignal, For, Show } from "solid-js";
 import type { FestivalAppController } from "../app/useFestivalAppController.js";
 import { AccessDeniedPanel } from "../components/AccessDeniedPanel.js";
+import { AdminBlockingDraftsPanel } from "../components/AdminBlockingDraftsPanel.js";
 import { Button } from "../components/Button.js";
 import {
 	CreateFestivalForm,
+	FestivalDetailsSection,
 	FestivalRegistrationWindowEditor,
+	OrganizationTimezoneErrorBanner,
 } from "../components/FestivalRegistrationWindowEditor.js";
+import { useCatalogRepertoire } from "../domains/catalog/CatalogRepertoireContext.js";
 import {
 	createFestivalClassSubtype,
 	listFestivalClassSubtypes,
@@ -16,7 +18,11 @@ import {
 	updateFestivalRegistrationWindow,
 } from "../lib/api.js";
 import { buildFestivalAdminClassesPath } from "../lib/routes.js";
-import { formatFestivalRegistrationWindow } from "./adminFestivalsHelpers.js";
+import {
+	formatAdminFestivalWindow,
+	resolveAppOrganizationTimezone,
+} from "./adminFestivalsHelpers.js";
+import { useAdminFestivalSubtypes } from "./useAdminFestivalSubtypes.js";
 
 export { updateFestivalRegistrationWindow };
 
@@ -25,153 +31,55 @@ interface AdminFestivalsPageProps {
 }
 
 export function AdminFestivalsPage(props: AdminFestivalsPageProps) {
-	const [classSubtypesByFestival, setClassSubtypesByFestival] = createSignal<
-		Record<string, RegistrationCatalogValue[]>
-	>({});
-	const [selectedFestivalSlug, setSelectedFestivalSlug] = createSignal("");
-	const [subtypeDraft, setSubtypeDraft] = createSignal("");
-	const [requiredSubtypeDraft, setRequiredSubtypeDraft] = createSignal("");
-	const [editingSubtypeId, setEditingSubtypeId] = createSignal<string | null>(
-		null,
+	const catalog = useCatalogRepertoire();
+	const {
+		classSubtypesByFestival,
+		selectedFestivalSlug,
+		selectFestival,
+		subtypeDraft,
+		setSubtypeDraft,
+		requiredSubtypeDraft,
+		setRequiredSubtypeDraft,
+		collaborativeDraft,
+		setCollaborativeDraft,
+		editingSubtypeId,
+		editingRequiredSubtypeId,
+		setEditingRequiredSubtypeId,
+		editingCollaborative,
+		setEditingCollaborative,
+		blockingDraftsSubtype,
+		setBlockingDraftsSubtype,
+		subtypeError,
+		isLoadingSubtypes,
+		isCreatingSubtype,
+		isUpdatingSubtype,
+		currentSubtypes,
+		getRequiredSubtypeName,
+		startEditing,
+		cancelEditing,
+		saveSubtypePrerequisite,
+		createSubtype,
+	} = useAdminFestivalSubtypes(
+		() => props.app,
+		() => catalog.festivals(),
+		{
+			listFestivalClassSubtypes,
+			createFestivalClassSubtype,
+			updateAdminClassSubtype,
+		},
 	);
-	const [editingRequiredSubtypeId, setEditingRequiredSubtypeId] =
-		createSignal("");
-	const [subtypeError, setSubtypeError] = createSignal("");
-	const [isLoadingSubtypes, setIsLoadingSubtypes] = createSignal(false);
-	const [isCreatingSubtype, setIsCreatingSubtype] = createSignal(false);
-	const [isUpdatingSubtype, setIsUpdatingSubtype] = createSignal(false);
 	const [editingWindowSlug, setEditingWindowSlug] = createSignal<string | null>(
 		null,
 	);
-	const orgTimezone = () => props.app.organization()?.timezone ?? "UTC";
-
-	createEffect(() => {
-		const route = props.app.route();
-		const user = props.app.firebaseUser();
-		const festivals = props.app.festivals();
-		if (
-			route.kind !== "org-admin-festivals" ||
-			!user ||
-			!props.app.isAdminMember()
-		)
-			return;
-		void (async () => {
-			setIsLoadingSubtypes(true);
-			setSubtypeError("");
-			try {
-				const token = await user.getIdToken();
-				const entries = await Promise.all(
-					festivals.map(async (festival) => {
-						const res = await listFestivalClassSubtypes(
-							token,
-							route.slug,
-							festival.shortName,
-						);
-						return [festival.shortName, res.classSubtypes] as const;
-					}),
-				);
-				setClassSubtypesByFestival(Object.fromEntries(entries));
-			} catch (reason) {
-				setSubtypeError(
-					reason instanceof Error
-						? reason.message
-						: "Class subtypes could not be loaded.",
-				);
-			} finally {
-				setIsLoadingSubtypes(false);
-			}
-		})();
-	});
-
-	function getRequiredSubtypeName(id: string): string {
-		const subtypes = classSubtypesByFestival()[selectedFestivalSlug()] ?? [];
-		return subtypes.find((s) => s.id === id)?.displayName ?? id;
-	}
-
-	function startEditing(subtype: RegistrationCatalogValue) {
-		setEditingSubtypeId(subtype.id);
-		setEditingRequiredSubtypeId(subtype.requiredSubtypeId ?? "");
-		setSubtypeError("");
-	}
-
-	function cancelEditing() {
-		setEditingSubtypeId(null);
-		setEditingRequiredSubtypeId("");
-		setSubtypeError("");
-	}
-
-	async function saveSubtypePrerequisite(subtypeId: string) {
-		const route = props.app.route();
-		const user = props.app.firebaseUser();
-		const festivalSlug = selectedFestivalSlug();
-		if (route.kind !== "org-admin-festivals" || !user || !festivalSlug) return;
-		setIsUpdatingSubtype(true);
-		setSubtypeError("");
-		try {
-			const token = await user.getIdToken();
-			const response = await updateAdminClassSubtype(
-				token,
-				route.slug,
-				subtypeId,
-				{ requiredSubtypeId: editingRequiredSubtypeId() || null },
-			);
-			setClassSubtypesByFestival((current) => ({
-				...current,
-				[festivalSlug]: (current[festivalSlug] ?? []).map((item) =>
-					item.id === subtypeId ? response.value : item,
-				),
-			}));
-			setEditingSubtypeId(null);
-		} catch (reason) {
-			setSubtypeError(
-				reason instanceof Error
-					? reason.message
-					: "Class subtype could not be updated.",
-			);
-		} finally {
-			setIsUpdatingSubtype(false);
-		}
-	}
-
-	async function createSubtype() {
-		const route = props.app.route();
-		const user = props.app.firebaseUser();
-		const festivalSlug = selectedFestivalSlug();
-		const displayName = subtypeDraft().trim();
-		if (route.kind !== "org-admin-festivals" || !user || !festivalSlug) return;
-		if (!displayName) {
-			setSubtypeError("Class subtype name is required.");
-			return;
-		}
-		setIsCreatingSubtype(true);
-		setSubtypeError("");
-		try {
-			const response = await createFestivalClassSubtype(
-				await user.getIdToken(),
-				route.slug,
-				festivalSlug,
-				displayName,
-				requiredSubtypeDraft(),
-			);
-			setClassSubtypesByFestival((current) => ({
-				...current,
-				[festivalSlug]: [...(current[festivalSlug] ?? []), response.value],
-			}));
-			setSubtypeDraft("");
-			setRequiredSubtypeDraft("");
-		} catch (reason) {
-			setSubtypeError(
-				reason instanceof Error
-					? reason.message
-					: "Class subtype could not be created.",
-			);
-		} finally {
-			setIsCreatingSubtype(false);
-		}
-	}
+	const currentSlug = () => (props.app.route() as { slug: string }).slug;
+	const orgTimezone = () => resolveAppOrganizationTimezone(props.app);
+	const orgLoadError = () =>
+		orgTimezone() ? "" : (props.app.organizationError?.() ?? "");
+	const getToken = async () =>
+		(await props.app.firebaseUser()?.getIdToken()) ?? null;
 
 	async function handleSetPrimary(shortName: string, name: string) {
-		const current = props.app.festivals().find((item) => item.isPrimary);
+		const current = catalog.festivals().find((item) => item.isPrimary);
 		if (
 			!confirm(
 				`Make ${name} primary instead of ${current?.name ?? "the current Festival"}?`,
@@ -184,7 +92,7 @@ export function AdminFestivalsPage(props: AdminFestivalsPageProps) {
 		try {
 			await setPrimaryFestival(
 				await user.getIdToken(),
-				(props.app.route() as { slug: string }).slug,
+				currentSlug(),
 				shortName,
 			);
 			location.reload();
@@ -192,10 +100,6 @@ export function AdminFestivalsPage(props: AdminFestivalsPageProps) {
 			props.app.setIsBusy(false);
 		}
 	}
-
-	const currentSubtypes = () =>
-		classSubtypesByFestival()[selectedFestivalSlug()] ?? [];
-	const currentSlug = () => (props.app.route() as { slug: string }).slug;
 
 	return (
 		<Show
@@ -211,93 +115,97 @@ export function AdminFestivalsPage(props: AdminFestivalsPageProps) {
 						<p>Festival dates for this organization.</p>
 					</div>
 				</header>
+				<OrganizationTimezoneErrorBanner
+					error={orgLoadError()}
+					isRetrying={Boolean(props.app.isOrganizationLoading?.())}
+					onRetry={() =>
+						void props.app.loadOrganization(currentSlug()).catch(() => {})
+					}
+				/>
 				<div class="festival-list">
-					<For each={props.app.festivals()}>
+					<For each={catalog.festivals()}>
 						{(festival) => {
 							const hasClassSubtypes = () =>
 								(classSubtypesByFestival()[festival.shortName] ?? []).length >
 								0;
+							const classesPath = () =>
+								buildFestivalAdminClassesPath(
+									currentSlug(),
+									festival.shortName,
+								);
 							const windowSummary = () =>
 								festival.registrationOpensAt && festival.registrationClosesAt
-									? formatFestivalRegistrationWindow(festival, orgTimezone())
+									? formatAdminFestivalWindow(
+											festival,
+											orgTimezone(),
+											orgLoadError(),
+										)
 									: "Registration window not set (Closed)";
 							return (
-								<div class="festival-row">
-									<strong>{festival.name}</strong>
-									<span>
-										{festival.shortName}
-										{festival.isPrimary ? " (Primary)" : ""}
-									</span>
-									<span>{formatDateOnly(festival.startDate)}</span>
-									<span>{formatDateOnly(festival.endDate)}</span>
-									<span class="festival-registration-window">
-										{windowSummary()}
-									</span>
-									<Button
-										type="button"
-										variant="secondary"
-										onClick={() => setEditingWindowSlug(festival.shortName)}
-									>
-										Registration window
-									</Button>
-									<Button
-										type="button"
-										class="festival-classes-button"
-										disabled={!hasClassSubtypes()}
-										title={
-											hasClassSubtypes()
-												? undefined
-												: "Create class subtypes first"
-										}
-										aria-describedby={
-											hasClassSubtypes()
-												? undefined
-												: `class-subtypes-required-${festival.shortName}`
-										}
-										data-preload-path={buildFestivalAdminClassesPath(
-											currentSlug(),
-											festival.shortName,
-										)}
-										onClick={() =>
-											props.app.navigate(
-												buildFestivalAdminClassesPath(
-													currentSlug(),
-													festival.shortName,
-												),
-											)
-										}
-									>
-										<span aria-hidden="true">🎓</span> Classes
-									</Button>
-									<Show when={!hasClassSubtypes()}>
-										<span
-											id={`class-subtypes-required-${festival.shortName}`}
-											class="sr-only"
-										>
-											Create class subtypes first
-										</span>
-									</Show>
-									<Show when={!festival.isPrimary}>
+								<article class="festival-row">
+									<FestivalDetailsSection
+										festival={festival}
+										windowSummary={windowSummary()}
+									/>
+									<div class="festival-row-actions">
 										<Button
 											type="button"
-											disabled={props.app.isBusy()}
-											onClick={() =>
-												void handleSetPrimary(festival.shortName, festival.name)
-											}
+											variant="secondary"
+											disabled={!orgTimezone()}
+											onClick={() => setEditingWindowSlug(festival.shortName)}
 										>
-											Make primary
+											Registration window
 										</Button>
-									</Show>
+										<Button
+											type="button"
+											class="festival-classes-button"
+											disabled={!hasClassSubtypes()}
+											title={
+												hasClassSubtypes()
+													? undefined
+													: "Create class subtypes first"
+											}
+											aria-describedby={
+												hasClassSubtypes()
+													? undefined
+													: `class-subtypes-required-${festival.shortName}`
+											}
+											data-preload-path={classesPath()}
+											onClick={() => props.app.navigate(classesPath())}
+										>
+											<span aria-hidden="true">🎓</span> Classes
+										</Button>
+										<Show when={!hasClassSubtypes()}>
+											<span
+												id={`class-subtypes-required-${festival.shortName}`}
+												class="sr-only"
+											>
+												Create class subtypes first
+											</span>
+										</Show>
+										<Show when={!festival.isPrimary}>
+											<Button
+												type="button"
+												disabled={props.app.isBusy()}
+												onClick={() =>
+													void handleSetPrimary(
+														festival.shortName,
+														festival.name,
+													)
+												}
+											>
+												Make primary
+											</Button>
+										</Show>
+									</div>
 									<Show when={editingWindowSlug() === festival.shortName}>
 										<FestivalRegistrationWindowEditor
 											festival={festival}
 											slug={currentSlug()}
 											timezone={orgTimezone()}
-											getIdToken={async () =>
-												(await props.app.firebaseUser()?.getIdToken()) ?? null
-											}
+											getIdToken={getToken}
 											onSaved={(updated) => {
-												props.app.setFestivals((current) =>
+												catalog.setFestivals((current) =>
 													current.map((item) =>
 														item.shortName === festival.shortName
 															? updated
@@ -309,20 +217,21 @@ export function AdminFestivalsPage(props: AdminFestivalsPageProps) {
 											onCancel={() => setEditingWindowSlug(null)}
 										/>
 									</Show>
-								</div>
+								</article>
 							);
 						}}
 					</For>
 				</div>
 				<CreateFestivalForm
-					draft={props.app.festivalDraft()}
-					hasNameError={props.app.hasFestivalNameError()}
-					showNameValidation={props.app.shouldShowFestivalNameValidation()}
-					nameValidationMessage={props.app.festivalNameValidationMessage()}
+					draft={catalog.festivalDraft()}
+					hasNameError={catalog.hasFestivalNameError()}
+					showNameValidation={catalog.shouldShowFestivalNameValidation()}
+					nameValidationMessage={catalog.festivalNameValidationMessage()}
 					isBusy={props.app.isBusy()}
-					onUpdateDraft={props.app.setFestivalDraft}
-					onTouchName={() => props.app.setFestivalNameTouched(true)}
-					onSubmit={props.app.handleCreateFestival}
+					timezone={orgTimezone()}
+					onUpdateDraft={catalog.setFestivalDraft}
+					onTouchName={() => catalog.setFestivalNameTouched(true)}
+					onSubmit={catalog.handleCreateFestival}
 				/>
 				<section
 					class="festival-subtypes-card"
@@ -336,19 +245,11 @@ export function AdminFestivalsPage(props: AdminFestivalsPageProps) {
 						<span>Festival</span>
 						<select
 							value={selectedFestivalSlug()}
-							onChange={(e) => {
-								setSelectedFestivalSlug(e.currentTarget.value);
-								setSubtypeError("");
-								setSubtypeDraft("");
-								setRequiredSubtypeDraft("");
-								setEditingSubtypeId(null);
-							}}
+							onChange={(e) => selectFestival(e.currentTarget.value)}
 						>
 							<option value="">Select a festival</option>
-							<For each={props.app.festivals()}>
-								{(festival) => (
-									<option value={festival.shortName}>{festival.name}</option>
-								)}
+							<For each={catalog.festivals()}>
+								{(f) => <option value={f.shortName}>{f.name}</option>}
 							</For>
 						</select>
 					</label>
@@ -372,11 +273,19 @@ export function AdminFestivalsPage(props: AdminFestivalsPageProps) {
 							>
 								<option value="">None (no prerequisite)</option>
 								<For each={currentSubtypes()}>
-									{(subtype) => (
-										<option value={subtype.id}>{subtype.displayName}</option>
-									)}
+									{(s) => <option value={s.id}>{s.displayName}</option>}
 								</For>
 							</select>
+						</label>
+						<label class="field checkbox-field">
+							<input
+								type="checkbox"
+								data-testid="subtype-collaborative-checkbox"
+								checked={collaborativeDraft()}
+								onChange={(e) => setCollaborativeDraft(e.currentTarget.checked)}
+								disabled={isCreatingSubtype()}
+							/>
+							<span>Collaborative</span>
 						</label>
 						<Button
 							type="button"
@@ -404,6 +313,7 @@ export function AdminFestivalsPage(props: AdminFestivalsPageProps) {
 															{subtype.requiredSubtypeId
 																? ` (requires: ${getRequiredSubtypeName(subtype.requiredSubtypeId)})`
 																: ""}
+															{subtype.collaborative ? " [Collaborative]" : ""}
 														</span>
 														<Button
 															type="button"
@@ -445,6 +355,18 @@ export function AdminFestivalsPage(props: AdminFestivalsPageProps) {
 															</For>
 														</select>
 													</label>
+													<label class="field checkbox-field">
+														<input
+															type="checkbox"
+															data-testid="edit-subtype-collaborative-checkbox"
+															checked={editingCollaborative()}
+															onChange={(e) =>
+																setEditingCollaborative(e.currentTarget.checked)
+															}
+															disabled={isUpdatingSubtype()}
+														/>
+														<span>Collaborative</span>
+													</label>
 													<div class="festival-subtype-edit-actions">
 														<Button
 															type="button"
@@ -479,6 +401,18 @@ export function AdminFestivalsPage(props: AdminFestivalsPageProps) {
 						<p class="field-error" role="alert">
 							{subtypeError()}
 						</p>
+					</Show>
+					<Show when={blockingDraftsSubtype()}>
+						{(target) => (
+							<AdminBlockingDraftsPanel
+								slug={currentSlug()}
+								subtypeId={target().id}
+								subtypeName={target().name}
+								festivals={catalog.festivals()}
+								getIdToken={getToken}
+								onClose={() => setBlockingDraftsSubtype(null)}
+							/>
+						)}
 					</Show>
 				</section>
 			</section>
