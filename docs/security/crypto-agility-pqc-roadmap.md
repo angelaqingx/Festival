@@ -46,7 +46,7 @@ flowchart LR
 | **Recovery tokens & idempotency digests** | `randomBytes(32)` + `SHA-256` | `packages/backend/src/checkout/checkout-recovery-helpers.ts`, `packages/backend/src/checkout/class-checkout-execution.ts`, `packages/backend/src/commerce/shopify-order-projection-service.ts` | Quantum-resistant | No change. |
 | **Private / internal route tokens** | Opaque secrets + `timingSafeEqual` | `packages/backend/src/routes/private-runtime.routes.ts` | Quantum-resistant | Retain; optionally adopt `ML-DSA-65` signed assertions if distributed verification is needed later. |
 | **Ingress TLS** | External TLS terminator in front of Nginx | `nginx/festival.conf`, `docker/nginx.festival.conf` | **Actionable now** | Enable TLS 1.3 with hybrid `X25519MLKEM768` at the TLS termination layer. |
-| **Egress TLS** | `node:https` on Bun `1.4.2` / BoringSSL | `packages/backend/src/customer/customer-account-transport.ts` | **Actionable now** | Enforce `minVersion: "TLSv1.3"` and verify PQ key-share group negotiation against upstream endpoints. |
+| **Egress TLS** | `node:https` and `fetch()` on Bun `1.4.2` / BoringSSL | `packages/backend/src/customer/customer-account-transport.ts` (`node:https`); `packages/backend/src/domains/commerce-projection/shopify-admin-client.ts`, `packages/backend/src/domains/commerce-projection/shopify-graphql-transport.ts`, `packages/backend/src/domains/commerce-projection/shopify-storefront-client.ts`, `packages/backend/src/clients/stripe-client.ts` (`fetch()`) | **Enforced (`node:https`); runtime-default (`fetch()`)** | `customer-account-transport.ts` enforces `minVersion: "TLSv1.3"` and `ecdhCurve: "X25519MLKEM768:X25519:P-256:P-384"`; `fetch()`-based egress clients inherit Bun/BoringSSL TLS defaults and should be audited if stricter per-client policy is required. |
 | **Database transport** | `DB_SSL` (`postgres:17-alpine`) | `packages/backend/src/config/env.ts`, `cloud-setup/compose.yml` | Private network today (`DB_SSL: "false"`) | Require TLS 1.3 + PQ key exchange if PostgreSQL moves across untrusted or cross-host networks. |
 | **Shopify Customer OIDC** | Hardcoded `RS256` verification | `packages/backend/src/customer/customer-account-service.ts` | Blocked upstream | Refactor verifier for policy-driven algorithm dispatch; await Shopify PQ JWKS publication. |
 | **Firebase Admin Auth** | `firebase-admin` `verifyIdToken` (`RS256`) | `packages/backend/src/auth/firebase-auth-verifier.ts` | Blocked upstream | Track Google/Firebase Admin SDK PQ roadmap; upgrade when supported. |
@@ -69,7 +69,7 @@ Festival's Backend-for-Frontend (BFF) architecture avoids this constraint entire
 ### Phase 0: Immediate Transport Hardening (Now)
 
 - [x] Verify external edge ingress TLS (`int.artsfestival.online` via Cloudflare) negotiates TLS 1.3 with hybrid `X25519MLKEM768`.
-- [x] Enforce `minVersion: "TLSv1.3"` and `ecdhCurve: "X25519MLKEM768:X25519"` on outbound HTTPS transport in `packages/backend/src/customer/customer-account-transport.ts`, and verify BoringSSL PQ group negotiation on pinned Bun `1.4.2` (`www.googleapis.com`, `shopify.com`, `cloudflare.com`).
+- [x] Enforce `minVersion: "TLSv1.3"` and `ecdhCurve: "X25519MLKEM768:X25519:P-256:P-384"` on outbound HTTPS transport in `packages/backend/src/customer/customer-account-transport.ts`, and verify BoringSSL PQ group negotiation on pinned Bun `1.4.2` (`www.googleapis.com`, `shopify.com`, `cloudflare.com`).
 - [ ] Verify origin-hop PQ TLS between Cloudflare edge and the Ubuntu 24.04 host (Cloudflare Tunnel, Caddy, or Nginx with OpenSSL 3.5+/BoringSSL) and automate the PQ TLS probe in the ops runbook.
 - [ ] Document TLS 1.3 + PQ requirements as a mandatory gate before enabling cross-host or managed PostgreSQL (`DB_SSL`).
 
@@ -80,7 +80,7 @@ Festival's Backend-for-Frontend (BFF) architecture avoids this constraint entire
 - **PQ-only handshake proof:** Connections configured with `minVersion: "TLSv1.3"` and `ecdhCurve: "X25519MLKEM768"` (no classical fallback) succeeded against all three hosts.
 - **Control check:** Passing `ecdhCurve: "INVALID_CURVE_XYZ"` threw `ERR_CRYPTO_OPERATION_FAILED: Failed to set ECDH curve`, confirming BoringSSL actively validates and applies `ecdhCurve`.
 - **Runtime caveats:** Bun's `getEphemeralKeyInfo()` returns `{}` on TLS 1.3, so PQ group negotiation was confirmed via PQ-only enforcement rather than socket metadata.
-- **Egress hardening status:** `packages/backend/src/customer/customer-account-transport.ts` is updated to enforce `minVersion: "TLSv1.3"` and `ecdhCurve: "X25519MLKEM768:X25519"` (preferring hybrid PQ with `X25519` fallback).
+- **Egress hardening status:** `packages/backend/src/customer/customer-account-transport.ts` is updated to enforce `minVersion: "TLSv1.3"` and `ecdhCurve: "X25519MLKEM768:X25519:P-256:P-384"` (preferring hybrid PQ with `X25519`, `P-256`, and `P-384` fallback).
 - **Ingress confirmation:** `nginx/festival.conf` and `docker/nginx.festival.conf` serve plain HTTP on port `8080` with no `ssl_*` directives; edge TLS is terminated externally.
 
 ##### Ingress & Ubuntu 24.04 Guidance
@@ -93,7 +93,7 @@ Festival's Backend-for-Frontend (BFF) architecture avoids this constraint entire
 - **Operator PQ-only TLS verification probe:**
 
 ```bash
-bun -e 'const tls=require("node:tls");const s=tls.connect({host:"int.artsfestival.online",port:443,servername:"int.artsfestival.online",minVersion:"TLSv1.3",ecdhCurve:"X25519MLKEM768"},()=>{console.log(s.getProtocol(),s.getCipher().name);s.end();});'
+bun -e 'const tls=require("node:tls");const s=tls.connect({host:"int.artsfestival.online",port:443,servername:"int.artsfestival.online",minVersion:"TLSv1.3",ecdhCurve:"X25519MLKEM768"},()=>{console.log(s.getProtocol(),s.getCipher().name);s.end();});s.on("error",e=>{console.error(e.message);process.exit(1);});'
 ```
 
 ### Phase 1: Crypto-Agility Foundations (Next)

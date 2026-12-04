@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { Agent } from "node:https";
+import { createSecureContext } from "node:tls";
 import { BoundedAsyncCache } from "../src/customer/bounded-async-cache.js";
 import {
 	buildCustomerAccountRequestOptions,
@@ -320,7 +321,7 @@ describe("CustomerAccountTransport", () => {
 		expect(capturedAgent?.options).toMatchObject({
 			keepAlive: true,
 			minVersion: "TLSv1.3",
-			ecdhCurve: "X25519MLKEM768:X25519",
+			ecdhCurve: "X25519MLKEM768:X25519:P-256:P-384",
 		});
 	});
 
@@ -349,11 +350,23 @@ describe("CustomerAccountTransport", () => {
 				agent,
 				signal: controller.signal,
 				minVersion: "TLSv1.3",
-				ecdhCurve: "X25519MLKEM768:X25519",
+				ecdhCurve: "X25519MLKEM768:X25519:P-256:P-384",
 			});
 		} finally {
 			agent.destroy();
 		}
+	});
+
+	it("accepts configured TLS options in the runtime TLS stack and rejects invalid curves", () => {
+		expect(() =>
+			createSecureContext(CUSTOMER_ACCOUNT_TLS_OPTIONS),
+		).not.toThrow();
+		expect(() =>
+			createSecureContext({
+				...CUSTOMER_ACCOUNT_TLS_OPTIONS,
+				ecdhCurve: "INVALID_CURVE_XYZ",
+			}),
+		).toThrow();
 	});
 });
 

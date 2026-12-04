@@ -15,7 +15,7 @@ const DEFAULT_TOTAL_BYTES = 4 * 1024 * 1024;
 
 export const CUSTOMER_ACCOUNT_TLS_OPTIONS = {
 	minVersion: "TLSv1.3",
-	ecdhCurve: "X25519MLKEM768:X25519",
+	ecdhCurve: "X25519MLKEM768:X25519:P-256:P-384",
 } as const satisfies Pick<RequestOptions, "minVersion" | "ecdhCurve">;
 
 export interface CustomerAccountHttpsRequestParams {
@@ -40,6 +40,8 @@ export function buildCustomerAccountRequestOptions(
 		headers: params.headers,
 		agent: params.agent,
 		signal: params.signal,
+		// Defense-in-depth: repeat TLS constraints alongside the lease Agent options
+		// so direct request construction cannot weaken TLS settings.
 		...CUSTOMER_ACCOUNT_TLS_OPTIONS,
 	};
 }
@@ -365,6 +367,7 @@ export class CustomerAccountTransport {
 					answers,
 					agent: new Agent({
 						keepAlive: true,
+						// Defense-in-depth: also enforced on per-request options.
 						...CUSTOMER_ACCOUNT_TLS_OPTIONS,
 					}),
 					next: 0,
