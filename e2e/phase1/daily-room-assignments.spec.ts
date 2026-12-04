@@ -102,6 +102,43 @@ test("staff save and clear room-day assignments without double-booking an adjudi
 	await expect(roomCapacityRow.getByRole("cell", { name: "215", exact: true })).toBeVisible();
 	await expect(roomCapacityRow.getByText("09:00–13:00", { exact: false })).toBeVisible();
 
+	const inheritedRow = capacityTable.getByRole("row")
+		.filter({ hasText: recitalHall }).filter({ hasText: nextDay });
+	const defaultEditor = page.getByRole("dialog", { name: "Festival default daily hours" });
+	await page.getByRole("button", { name: "Edit festival default hours" }).click();
+	await defaultEditor.getByLabel("Day type").selectOption("half");
+	const defaultHours = defaultEditor.getByRole("group", { name: "Open hours" });
+	await defaultHours.getByLabel("Start time").fill("08:00");
+	await defaultHours.getByLabel("End time").fill("12:00");
+	const defaultBreak = defaultEditor.getByRole("group", { name: "Break (10 minutes)" });
+	await defaultBreak.getByLabel("Start time").fill("10:00");
+	await defaultBreak.getByLabel("End time").fill("10:10");
+	await defaultEditor.getByRole("button", { name: "Save default hours" }).click();
+	await expect(inheritedRow.getByText("Festival default", { exact: false })).toBeVisible();
+	await expect(inheritedRow.getByText("08:00–12:00", { exact: false })).toBeVisible();
+	await expect(roomCapacityRow.getByText("Room-day override", { exact: false })).toBeVisible();
+	await expect(roomCapacityRow.getByText("09:00–13:00", { exact: false })).toBeVisible();
+	await expect(edit(recitalHall, nextDay)).toContainText("08:00–12:00 · Festival default");
+	await expect(edit(mainHall, firstDay)).toContainText("09:00–13:00 · Room-day override");
+	const inheritedEditor = page.getByRole("dialog", { name: `${recitalHall} · ${nextDay}` });
+	await edit(recitalHall, nextDay).click();
+	const editDailyHours = assignmentEditor.getByRole("button", { name: "Edit daily hours" });
+	await editDailyHours.click();
+	await expect(inheritedEditor.getByRole("checkbox", { name: "Use festival default hours" })).toBeChecked();
+	await inheritedEditor.getByRole("checkbox", { name: "Use festival default hours" }).uncheck();
+	await inheritedEditor.getByRole("group", { name: "Open hours" }).getByLabel("Start time").fill("09:00");
+	await inheritedEditor.getByRole("button", { name: "Save hours and equipment" }).click();
+	await expect(inheritedEditor).toBeHidden();
+	await expect(assignmentEditor.getByText("09:00–12:00 · Room-day override")).toBeVisible();
+	await expect(editDailyHours).toBeFocused();
+	await editDailyHours.click();
+	await inheritedEditor.getByRole("group", { name: "Open hours" }).getByLabel("Start time").fill("");
+	await inheritedEditor.getByRole("checkbox", { name: "Use festival default hours" }).check();
+	await inheritedEditor.getByRole("button", { name: "Save hours and equipment" }).click();
+	await expect(inheritedEditor).toBeHidden();
+	await assignmentEditor.getByRole("button", { name: "Cancel" }).click();
+	await expect(inheritedRow.getByText("Festival default", { exact: false })).toBeVisible();
+
 	await editCapacity.click();
 	await expect(verification).not.toBeChecked();
 	await verification.check();

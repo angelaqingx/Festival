@@ -13,6 +13,8 @@ import { readSafeResource } from "../lib/readSafeResource.js";
 import { buildFestivalAdminPath } from "../lib/routes.js";
 import { FestivalRoomAssignmentGrid } from "./FestivalRoomAssignmentGrid.js";
 import { FestivalSchedulingCapacityPanel } from "./FestivalSchedulingCapacityPanel.js";
+import { RoomAssignmentSummaryCards } from "./RoomAssignmentSummaryCards.js";
+import { describeAssignmentHours } from "./room-assignment-summary.js";
 
 type Room = DailyRoomAssignmentsResponse["rooms"][number];
 type Editor =
@@ -37,8 +39,16 @@ export function FestivalRoomAssignmentsPage(props: {
 			props.slug,
 			props.festivalSlug,
 		);
+	const [capacityRefresh, setCapacityRefresh] = createSignal(0);
 	const [roomSetup, { mutate, refetch }] = createResource(user, async (admin) =>
 		(await api(admin)).list(),
+	);
+	const [capacitySummary, { refetch: refetchCapacitySummary }] = createResource(
+		() => {
+			const admin = user();
+			return admin ? { admin, version: capacityRefresh() } : undefined;
+		},
+		async ({ admin }) => (await api(admin)).getCapacity(),
 	);
 	const setup = () => readSafeResource(roomSetup);
 	const adjudicators = createMemo(
@@ -51,13 +61,17 @@ export function FestivalRoomAssignmentsPage(props: {
 		buildFestivalAdminPath(props.slug, props.festivalSlug);
 
 	const [editor, setEditor] = createSignal<Editor>();
+	const [roomDayRequest, setRoomDayRequest] = createSignal<{
+		date: string;
+		roomId: string;
+		button: HTMLButtonElement;
+	}>();
 	const [adjudicatorId, setAdjudicatorId] = createSignal("");
 	const [name, setName] = createSignal("");
 	const [classIds, setClassIds] = createSignal<string[]>([]);
 	const [saving, setSaving] = createSignal(false);
 	const [error, setError] = createSignal("");
 	const [notice, setNotice] = createSignal("");
-	const [capacityRefresh, setCapacityRefresh] = createSignal(0);
 	let dialog!: HTMLDialogElement;
 	let opener: HTMLButtonElement | undefined;
 
@@ -68,6 +82,11 @@ export function FestivalRoomAssignmentsPage(props: {
 		}
 		return draft?.adjudicator ? "Edit adjudicator" : "Add adjudicator";
 	};
+	const assignmentDraft = () => {
+		const draft = editor();
+		return draft?.mode === "assignment" ? draft : undefined;
+	};
+	const capacityData = () => readSafeResource(capacitySummary);
 
 	function openEditor(draft: Editor, button: HTMLButtonElement) {
 		opener = button;
@@ -97,11 +116,13 @@ export function FestivalRoomAssignmentsPage(props: {
 		setEditor(undefined);
 		if (target) {
 			requestAnimationFrame(() => {
-				if (dialog.open) return;
-				const button = target.isConnected
-					? target
-					: document.getElementById(target.id);
-				button?.focus();
+				requestAnimationFrame(() => {
+					if (dialog.open) return;
+					const button = target.id
+						? document.getElementById(target.id)
+						: target;
+					button?.focus();
+				});
 			});
 		}
 	}
@@ -242,6 +263,13 @@ export function FestivalRoomAssignmentsPage(props: {
 					{(data) => (
 						<>
 							<p role="status">{notice()}</p>
+							<RoomAssignmentSummaryCards
+								schedule={data()}
+								capacity={readSafeResource(capacitySummary)}
+								loading={capacitySummary.loading}
+								failed={Boolean(capacitySummary.error)}
+								onRetry={() => void refetchCapacitySummary()}
+							/>
 							<Show when={data().dates.length === 0}>
 								<p>Add festival performance dates before making assignments.</p>
 							</Show>
@@ -257,6 +285,7 @@ export function FestivalRoomAssignmentsPage(props: {
 							<Show when={data().rooms.length > 0 && data().dates.length > 0}>
 								<FestivalRoomAssignmentGrid
 									data={data()}
+									capacity={capacityData()}
 									onEdit={(room, date, assignment, button) =>
 										openEditor(
 											{ mode: "assignment", room, date, assignment },
@@ -322,6 +351,8 @@ export function FestivalRoomAssignmentsPage(props: {
 					<FestivalSchedulingCapacityPanel
 						api={() => api(admin())}
 						refresh={capacityRefresh()}
+						roomDayRequest={roomDayRequest()}
+						onSave={() => void refetchCapacitySummary()}
 					/>
 				)}
 			</Show>
@@ -419,6 +450,42 @@ export function FestivalRoomAssignmentsPage(props: {
 								</For>
 							</Show>
 						</fieldset>
+						<Show when={assignmentDraft()}>
+							{(draft) => {
+								const hours = () =>
+									describeAssignmentHours(
+										capacityData()?.config,
+										draft().date,
+										draft().room.id,
+									);
+								return (
+									<fieldset>
+										<legend>Daily hours</legend>
+										<Show when={hours()} fallback={<p>Hours pending setup.</p>}>
+											{(value) => (
+												<p>
+													{value().time} · {value().source}
+												</p>
+											)}
+										</Show>
+										<Button
+											type="button"
+											variant="secondary"
+											disabled={!capacityData() || capacitySummary.loading}
+											onClick={(event) =>
+												setRoomDayRequest({
+													date: draft().date,
+													roomId: draft().room.id,
+													button: event.currentTarget,
+												})
+											}
+										>
+											Edit daily hours
+										</Button>
+									</fieldset>
+								);
+							}}
+						</Show>
 						<Show when={error()}>
 							<p role="alert">{error()}</p>
 						</Show>

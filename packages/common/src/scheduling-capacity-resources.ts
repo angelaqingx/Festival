@@ -2,8 +2,11 @@ import type { DailyRoomAssignmentsResponse } from "./daily-room-assignments.js";
 import type {
 	SchedulingCapacityCatalogClass,
 	SchedulingCapacityClassRule,
+	SchedulingCapacityConfig,
+	SchedulingCapacityHours,
 	SchedulingCapacityInput,
 	SchedulingCapacityInterval,
+	SchedulingCapacityIssue,
 	SchedulingCapacityRoomDay,
 	SchedulingCapacityRoomReview,
 } from "./scheduling-capacity-types.js";
@@ -97,7 +100,7 @@ function fitsInside(
 }
 
 function validBreakPattern(
-	dayType: SchedulingCapacityRoomDay["dayType"],
+	dayType: SchedulingCapacityHours["dayType"],
 	breaks: MinuteInterval[],
 	lunch: MinuteInterval | null,
 ): boolean {
@@ -113,15 +116,59 @@ function validBreakPattern(
 	);
 }
 
+function roomHoursIntervals(settings: SchedulingCapacityHours) {
+	const hours = toMinutes(settings);
+	const lunch = settings.lunch && toMinutes(settings.lunch);
+	const breaks = settings.breaks.map(toMinutes).sort((a, b) => a[0] - b[0]);
+	return {
+		hours,
+		lunch,
+		breaks,
+		reserved: lunch ? [...breaks, lunch] : breaks,
+	};
+}
+
+function checkRoomHours(
+	dayType: SchedulingCapacityHours["dayType"],
+	{ hours, lunch, breaks, reserved }: ReturnType<typeof roomHoursIntervals>,
+): SchedulingCapacityIssue | null {
+	const [open, close] = hours;
+	if (!(open < close) || !reserved.every((item) => fitsInside(item, hours))) {
+		return {
+			code: "invalid-room-intervals",
+			message:
+				"Use increasing hours and keep lunch and breaks within the room hours.",
+		};
+	}
+	if (!validBreakPattern(dayType, breaks, lunch)) {
+		return {
+			code: "invalid-room-intervals",
+			message:
+				"A full day needs a 30-minute lunch between two 10-minute breaks. A half day needs one 10-minute break.",
+		};
+	}
+	if (close - open <= minutesIn(reserved)) {
+		return {
+			code: "zero-usable-room-minutes",
+			message: "Hours must allow time for adjudication after lunch and breaks.",
+		};
+	}
+	return null;
+}
+
+export function schedulingCapacityHoursIssue(
+	settings: SchedulingCapacityHours,
+): SchedulingCapacityIssue | null {
+	return checkRoomHours(settings.dayType, roomHoursIntervals(settings));
+}
+
 function evaluateRoomHours(
 	settings: SchedulingCapacityRoomDay,
 	review: SchedulingCapacityRoomReview,
 ): number[] {
-	const hours = toMinutes(settings);
+	const hourIntervals = roomHoursIntervals(settings);
+	const { hours, reserved } = hourIntervals;
 	const [open, close] = hours;
-	const lunch = settings.lunch && toMinutes(settings.lunch);
-	const breaks = settings.breaks.map(toMinutes).sort((a, b) => a[0] - b[0]);
-	const reserved = lunch ? [...breaks, lunch] : breaks;
 	const blocked = settings.blockedIntervals.map(toMinutes);
 	const intervals = [...reserved, ...blocked];
 	review.rawMinutes = open < close ? close - open : 0;
@@ -140,15 +187,18 @@ function evaluateRoomHours(
 	const allUnavailable = mergeIntervals(intervals);
 	review.blockedMinutes = minutesIn(mergedBlocked);
 	review.breakAndLunchMinutes = minutesIn(reserved);
+	const hoursIssue = checkRoomHours(settings.dayType, hourIntervals);
+	if (hoursIssue) {
+		review.issues.push(hoursIssue);
+		return [];
+	}
 	if (
-		!validBreakPattern(settings.dayType, breaks, lunch) ||
 		minutesIn(allUnavailable) !==
-			review.blockedMinutes + review.breakAndLunchMinutes
+		review.blockedMinutes + review.breakAndLunchMinutes
 	) {
 		review.issues.push({
 			code: "invalid-room-intervals",
-			message:
-				"A full day needs a 30-minute lunch between two 10-minute breaks. A half day needs one 10-minute break. Keep these times separate from unavailable times.",
+			message: "Keep lunch and breaks separate from unavailable times.",
 		});
 		return [];
 	}
@@ -172,6 +222,34 @@ function roomDayKey(date: string, roomId: string): string {
 	return JSON.stringify([date, roomId]);
 }
 
+export function effectiveRoomDay(
+	config: SchedulingCapacityConfig,
+	date: string,
+	roomId: string,
+): SchedulingCapacityRoomDay | undefined {
+	const roomDay = config.roomDays.find(
+		(row) => row.date === date && row.roomId === roomId,
+	);
+	return resolveRoomDay(config, date, roomId, roomDay);
+}
+
+function resolveRoomDay(
+	config: SchedulingCapacityConfig,
+	date: string,
+	roomId: string,
+	roomDay: SchedulingCapacityRoomDay | undefined,
+): SchedulingCapacityRoomDay | undefined {
+	if (roomDay && !roomDay.useDefaultHours) return roomDay;
+	if (!config.defaultHours) return undefined;
+	return {
+		date,
+		roomId,
+		...config.defaultHours,
+		blockedIntervals: roomDay?.blockedIntervals ?? [],
+		verifications: roomDay?.verifications ?? [],
+	};
+}
+
 export function buildCapacityResources({
 	schedule,
 	config,
@@ -193,7 +271,12 @@ export function buildCapacityResources({
 			const key = roomDayKey(date, room.id);
 			const assignment = assignments.get(key);
 			const judge = assignment && judges.get(assignment.adjudicatorId);
-			const settings = settingsByDay.get(key);
+			const settings = resolveRoomDay(
+				config,
+				date,
+				room.id,
+				settingsByDay.get(key),
+			);
 			const review: SchedulingCapacityRoomReview = {
 				date,
 				roomId: room.id,

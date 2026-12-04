@@ -8,6 +8,7 @@ import {
 	type SchedulingCapacityRoomDay,
 	schedulingEquipmentFingerprint,
 } from "../src/scheduling-capacity.js";
+import { checkContiguousCapacity } from "../src/scheduling-capacity-shared.js";
 
 const tuesday = "2027-04-13";
 const wednesday = "2027-04-14";
@@ -175,7 +176,100 @@ function addStudioClass(
 const issueCodes = (issues: readonly { code: string }[] | undefined) =>
 	issues?.map(({ code }) => code) ?? [];
 
+describe("shared contiguous capacity bound", () => {
+	it("respects eligibility and checks longer-section thresholds independently", () => {
+		const rooms = new Map([
+			["fragmented", [60, 60]],
+			["other", [120]],
+		]);
+		const longClaims = [0, 1, 2].map(() => ({
+			minimumSections: 1,
+			minimumSectionSeconds: 33 * 60,
+			roomKeys: new Set(["fragmented"]),
+		}));
+		const shortClaim = {
+			minimumSections: 1,
+			minimumSectionSeconds: 10 * 60,
+			roomKeys: new Set(["other"]),
+		};
+		expect(checkContiguousCapacity([...longClaims, shortClaim], rooms)).toBe(
+			"shortage",
+		);
+		longClaims[0].roomKeys.add("other");
+		expect(checkContiguousCapacity([...longClaims, shortClaim], rooms)).toBe(
+			"no-shortage-detected",
+		);
+	});
+
+	it("treats a skipped expensive check as inconclusive", () => {
+		const claims = Array.from({ length: 1_000 }, () => ({
+			minimumSections: 1,
+			minimumSectionSeconds: 33 * 60,
+			roomKeys: new Set(["room"]),
+		}));
+		expect(checkContiguousCapacity(claims, new Map([["room", [60, 60]]]))).toBe(
+			"inconclusive",
+		);
+	});
+
+	it("reports omitted thresholds as inconclusive unless a shortage is proven", () => {
+		const claims = Array.from({ length: 65 }, (_, index) => ({
+			minimumSections: 1,
+			minimumSectionSeconds: 61 + index,
+			roomKeys: new Set(["room"]),
+		}));
+		expect(checkContiguousCapacity(claims, new Map([["room", [200]]]))).toBe(
+			"inconclusive",
+		);
+		expect(checkContiguousCapacity(claims, new Map([["room", [1]]]))).toBe(
+			"shortage",
+		);
+	});
+});
+
 describe("scheduling resource and capacity validation", () => {
+	it("reports an incomplete shared interval check without claiming a shortage", () => {
+		const input = inputFor([tuesday, wednesday, thursday]);
+		const classes = Array.from({ length: 65 }, (_, index) => ({
+			...solo,
+			id: `solo-${index}`,
+		}));
+		const rules = classes.map(({ id }, index) => ({
+			...soloRule,
+			classId: id,
+			code: `CUSTOM.${index}`,
+			playingMinutes: 1,
+			oralMinutes: index / 60,
+		}));
+		input.classes = classes;
+		input.schedule.classes = classes.map((row) => ({
+			...row,
+			classSubtypeId: "solo",
+		}));
+		const classIds = classes.map(({ id }) => id);
+		input.schedule.adjudicators[0].qualifiedClassIds = classIds;
+		input.schedule.assignments.forEach((assignment) => {
+			assignment.classIds = classIds;
+		});
+		input.confirmedCounts = Object.fromEntries(classIds.map((id) => [id, 3]));
+		input.config.classRules = rules;
+		input.config.roomDays = input.schedule.dates.map((date) =>
+			classes.reduce(
+				(day, catalogClass, index) =>
+					withVerification(day, hall, catalogClass, rules[index]),
+				roomDay(date),
+			),
+		);
+
+		const report = evaluateSchedulingCapacity(input);
+		for (const issues of [report.issues, report.divisions[0].issues]) {
+			expect(issueCodes(issues)).toEqual([
+				"shared-contiguous-capacity-check-incomplete",
+			]);
+			expect(issues[0].message).toContain("no shortage was established");
+		}
+	});
+
 	it("subtracts lunch and breaks, merges overlapping blocks and applies the 440-minute cap", () => {
 		const input = inputFor([tuesday, wednesday]);
 		input.config.roomDays[1].blockedIntervals = [
@@ -438,6 +532,38 @@ describe("scheduling resource and capacity validation", () => {
 		);
 	});
 
+	it("accepts a concerto group split into whole sections across Tuesday and Wednesday", () => {
+		const input = inputFor([tuesday, wednesday]);
+		const splitRule = {
+			...concertoRule,
+			oralMinutes: 3.5,
+			allowTueWedSplit: true,
+		};
+		input.confirmedCounts[concerto.id] = 4;
+		input.config.classRules = [splitRule];
+		input.config.roomDays = input.schedule.dates.map((date) =>
+			withVerification(
+				{
+					...roomDay(date),
+					endTime: "09:40",
+					dayType: "half",
+					lunch: null,
+					breaks: [{ startTime: "09:30", endTime: "09:40" }],
+				},
+				hall,
+				concerto,
+				splitRule,
+			),
+		);
+
+		// Two 40-minute sections fit on separate days, with one final form.
+		const report = evaluateSchedulingCapacity(input);
+		expect(report.classes[0].estimatedSeconds).toBe(87 * 60);
+		expect(report.classes[0].issues).toEqual([]);
+		expect(report.divisions[0].issues).toEqual([]);
+		expect(report.issues).toEqual([]);
+	});
+
 	it("reports a split concerto shortage when neither day's intervals fit a third entry", () => {
 		const input = inputFor([tuesday, wednesday]);
 		const splitRule = { ...concertoRule, allowTueWedSplit: true };
@@ -482,6 +608,84 @@ describe("scheduling resource and capacity validation", () => {
 		expect(concertoDemand?.eligibleCapacityMinutes).toBe(440);
 		expect(issueCodes(concertoDemand?.issues)).toContain(
 			"insufficient-class-capacity",
+		);
+	});
+
+	it.each([
+		false,
+		true,
+	])("detects shared interval fragmentation (multiple divisions: %s)", (multipleDivisions) => {
+		const input = inputFor();
+		const classes = [
+			{ ...solo, id: "solo-one" },
+			{ ...solo, id: "solo-two" },
+			{
+				...solo,
+				id: "solo-three",
+				divisionId: multipleDivisions ? "strings" : "piano",
+			},
+		];
+		const rules = classes.map((catalogClass, index) => ({
+			...soloRule,
+			classId: catalogClass.id,
+			code: ["PS.6-7", "PS.8-9", "PS.10-11"][index],
+			playingMinutes: 10,
+			oralMinutes: 5,
+		}));
+		input.classes = classes;
+		input.schedule.classes = classes.map((row) => ({
+			...row,
+			classSubtypeId: "solo",
+		}));
+		input.schedule.adjudicators[0].qualifiedClassIds = classes.map(
+			({ id }) => id,
+		);
+		input.schedule.assignments[0].classIds = classes.map(({ id }) => id);
+		input.confirmedCounts = Object.fromEntries(
+			classes.map(({ id }) => [id, 2]),
+		);
+		input.config.classRules = rules;
+		input.config.roomDays = [
+			classes.reduce<SchedulingCapacityRoomDay>(
+				(day, catalogClass, index) =>
+					withVerification(day, hall, catalogClass, rules[index]),
+				{
+					...roomDay(wednesday),
+					endTime: "10:40",
+					dayType: "half" as const,
+					lunch: null,
+					breaks: [{ startTime: "09:30", endTime: "09:40" }],
+				},
+			),
+		];
+
+		// Each section needs 33 minutes of entries plus 7 minutes of form time.
+		const fragmented = evaluateSchedulingCapacity(input);
+		expect(
+			fragmented.classes.map(({ estimatedSeconds }) => estimatedSeconds),
+		).toEqual([40 * 60, 40 * 60, 40 * 60]);
+		expect(fragmented.roomDays[0].usableMinutes).toBe(120);
+		expect(fragmented.classes.every(({ issues }) => issues.length === 0)).toBe(
+			true,
+		);
+		expect(issueCodes(fragmented.issues)).toContain(
+			"shared-contiguous-capacity-exceeded",
+		);
+		expect(
+			issueCodes(fragmented.divisions[0].issues).includes(
+				"shared-contiguous-capacity-exceeded",
+			),
+		).toBe(!multipleDivisions);
+
+		// One interval can hold two full 40-minute sections.
+		input.config.roomDays[0].endTime = "11:00";
+		const feasible = evaluateSchedulingCapacity(input);
+		expect(feasible.issues).toEqual([]);
+		expect(feasible.divisions.every(({ issues }) => issues.length === 0)).toBe(
+			true,
+		);
+		expect(feasible.classes.every(({ issues }) => issues.length === 0)).toBe(
+			true,
 		);
 	});
 

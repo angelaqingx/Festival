@@ -4,6 +4,7 @@ import type {
 } from "@festival/common";
 import { createMemo, For, Index, Show } from "solid-js";
 import { Button } from "../components/Button.js";
+import { describeAssignmentHours } from "./room-assignment-summary.js";
 
 export function SchedulingCapacityReport(props: {
 	data: SchedulingCapacityResponse;
@@ -29,19 +30,8 @@ export function SchedulingCapacityReport(props: {
 		);
 		return review().issues.filter((issue) => !rowIssues.has(issue.message));
 	});
-	const hasAssignment = (date: string, roomId: string) =>
-		props.data.schedule.assignments.some(
-			(assignment) => assignment.date === date && assignment.roomId === roomId,
-		);
-	const roomHours = createMemo(
-		() =>
-			new Map(
-				props.data.config.roomDays.map((item) => [
-					JSON.stringify([item.date, item.roomId]),
-					`${item.startTime}–${item.endTime}`,
-				]),
-			),
-	);
+	const roomHours = (date: string, roomId: string) =>
+		describeAssignmentHours(props.data.config, date, roomId);
 
 	return (
 		<>
@@ -88,15 +78,15 @@ export function SchedulingCapacityReport(props: {
 										<td>{item().adjudicatorName ?? "Unassigned"}</td>
 										<td>
 											<Show
-												when={roomHours().get(
-													JSON.stringify([item().date, item().roomId]),
-												)}
+												when={roomHours(item().date, item().roomId)}
 												fallback="—"
 											>
 												{(hours) => (
 													<>
-														{hours()}
-														<small>{item().rawMinutes} min</small>
+														{hours().time}
+														<small>
+															{hours().source} · {item().rawMinutes} min
+														</small>
 													</>
 												)}
 											</Show>
@@ -106,23 +96,22 @@ export function SchedulingCapacityReport(props: {
 										<td>{item().usableMinutes}</td>
 										<td>
 											<CapacityIssues issues={item().issues} />
-											<Show when={hasAssignment(item().date, item().roomId)}>
-												<Button
-													type="button"
-													variant="secondary"
-													disabled={props.editDisabled}
-													aria-label={`Edit hours and equipment for ${item().roomName} on ${item().date}`}
-													onClick={(event) =>
-														props.onEditRoomDay(
-															item().date,
-															item().roomId,
-															event.currentTarget,
-														)
-													}
-												>
-													Edit hours and equipment
-												</Button>
-											</Show>
+											<Button
+												id={`capacity-room-day-${item().date}-${encodeURIComponent(item().roomId)}`}
+												type="button"
+												variant="secondary"
+												disabled={props.editDisabled}
+												aria-label={`Edit hours and equipment for ${item().roomName} on ${item().date}`}
+												onClick={(event) =>
+													props.onEditRoomDay(
+														item().date,
+														item().roomId,
+														event.currentTarget,
+													)
+												}
+											>
+												Edit hours and equipment
+											</Button>
 										</td>
 									</tr>
 								)}

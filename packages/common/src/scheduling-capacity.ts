@@ -4,7 +4,11 @@ import {
 	roomSatisfiesPianoRequirement,
 	schedulingEquipmentFingerprint,
 } from "./scheduling-capacity-resources.js";
-import { hasEnoughSharedCapacity } from "./scheduling-capacity-shared.js";
+import {
+	type ContiguousCapacityClaim,
+	checkContiguousCapacity,
+	hasEnoughSharedCapacity,
+} from "./scheduling-capacity-shared.js";
 import type {
 	SchedulingCapacityCatalogClass,
 	SchedulingCapacityClassReview,
@@ -26,7 +30,9 @@ import {
 } from "./scheduling-defaults.js";
 
 export {
+	effectiveRoomDay,
 	roomSatisfiesPianoRequirement,
+	schedulingCapacityHoursIssue,
 	schedulingEquipmentFingerprint,
 } from "./scheduling-capacity-resources.js";
 export * from "./scheduling-capacity-types.js";
@@ -47,6 +53,7 @@ interface ClassDemand {
 	isWednesdayConcerto: boolean;
 	sharedResources: EligibleResource[];
 	minimumSharedDemandSeconds: number;
+	contiguousClaim: ContiguousCapacityClaim | null;
 }
 
 function capacityMinutes(eligible: EligibleResource[]): number {
@@ -140,6 +147,7 @@ function evaluateClass(
 			isWednesdayConcerto: false,
 			sharedResources: [],
 			minimumSharedDemandSeconds: 0,
+			contiguousClaim: null,
 		};
 	}
 	const isWednesdayConcerto = isWednesdayDeadlineCode(rule.code);
@@ -170,6 +178,7 @@ function evaluateClass(
 			isWednesdayConcerto,
 			sharedResources: [],
 			minimumSharedDemandSeconds: 0,
+			contiguousClaim: null,
 		};
 	}
 	const additionalParticipant =
@@ -326,6 +335,18 @@ function evaluateClass(
 		isWednesdayConcerto,
 		sharedResources: concertoCapacity?.sharedResources ?? eligibleResources,
 		minimumSharedDemandSeconds,
+		// A Tue/Wed split divides the group, not a section. Using all eligible
+		// room-days here deliberately relaxes the group's placement constraints.
+		contiguousClaim:
+			feasible && minSections > 0 && smallestSectionSeconds > 0
+				? {
+						minimumSections: minSections,
+						minimumSectionSeconds: smallestSectionSeconds,
+						roomKeys: new Set(
+							eligibleResources.map(({ resource }) => resource.key),
+						),
+					}
+				: null,
 	};
 }
 
@@ -381,6 +402,19 @@ export function evaluateSchedulingCapacity(
 	const divisionReviews: SchedulingCapacityDivisionReview[] = [];
 	const allDemands = [...demandByDivision.values()].flat();
 	const issues: SchedulingCapacityReview["issues"] = [];
+	const intervals = new Map(
+		resources.map(({ key, availableIntervalMinutes }) => [
+			key,
+			availableIntervalMinutes,
+		]),
+	);
+	const contiguousCapacity = (demands: ClassDemand[]) =>
+		checkContiguousCapacity(
+			demands.flatMap(({ contiguousClaim }) =>
+				contiguousClaim ? [contiguousClaim] : [],
+			),
+			intervals,
+		);
 	for (const [divisionId, demands] of demandByDivision) {
 		const { resources: windows, claims } = sharedCapacity(demands);
 		const divisionName = divisionNames.get(divisionId) ?? divisionId;
@@ -396,6 +430,19 @@ export function evaluateSchedulingCapacity(
 				code: "shared-capacity-exceeded",
 				message: `Confirmed demand in ${divisionName} exceeds the time in its shared eligible rooms.`,
 			});
+		} else {
+			const result = contiguousCapacity(demands);
+			if (result === "shortage") {
+				divisionIssues.push({
+					code: "shared-contiguous-capacity-exceeded",
+					message: `Continuous eligible room intervals cannot hold the minimum sections for ${divisionName}. Review room availability, class assignments, or section timings.`,
+				});
+			} else if (result === "inconclusive") {
+				divisionIssues.push({
+					code: "shared-contiguous-capacity-check-incomplete",
+					message: `The continuous interval capacity check for ${divisionName} was limited by its size and is incomplete; no shortage was established by this check. Review section placement and room availability manually.`,
+				});
+			}
 		}
 		divisionReviews.push({
 			divisionId,
@@ -415,6 +462,21 @@ export function evaluateSchedulingCapacity(
 			message:
 				"Confirmed demand exceeds shared eligible room time across the festival.",
 		});
+	} else {
+		const result = contiguousCapacity(allDemands);
+		if (result === "shortage") {
+			issues.push({
+				code: "shared-contiguous-capacity-exceeded",
+				message:
+					"Continuous eligible room intervals cannot hold the minimum sections across the festival. Review room availability, class assignments, or section timings.",
+			});
+		} else if (result === "inconclusive") {
+			issues.push({
+				code: "shared-contiguous-capacity-check-incomplete",
+				message:
+					"The festival-wide continuous interval capacity check was limited by its size and is incomplete; no shortage was established by this check. Review section placement and room availability manually.",
+			});
+		}
 	}
 	const wednesdayDemand = allDemands.filter(
 		(demand) => demand.isWednesdayConcerto,

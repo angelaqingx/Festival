@@ -3,11 +3,20 @@ interface CapacityClaim {
 	roomSeconds: ReadonlyMap<string, number>;
 }
 
+export interface ContiguousCapacityClaim {
+	minimumSections: number;
+	minimumSectionSeconds: number;
+	roomKeys: ReadonlySet<string>;
+}
+
 interface Edge {
 	to: number;
 	remaining: number;
 	reverse: Edge;
 }
+
+const MAX_CONTIGUOUS_THRESHOLDS = 64;
+const MAX_CONTIGUOUS_FLOW_WORK = 1_000_000;
 
 // Time is divisible for this upper-bound check. No entries or time slots are assigned.
 export function hasEnoughSharedCapacity(
@@ -76,4 +85,85 @@ export function hasEnoughSharedCapacity(
 		remaining -= seconds;
 	}
 	return true;
+}
+
+// Necessary condition only: sections may share an interval, but cannot cross its
+// boundaries. Ignore form time and room-day budgets to keep this an upper bound.
+export function checkContiguousCapacity(
+	claims: ContiguousCapacityClaim[],
+	roomIntervals: ReadonlyMap<string, readonly number[]>,
+): "shortage" | "inconclusive" | "no-shortage-detected" {
+	const thresholds = [
+		...new Set(
+			claims
+				.map(({ minimumSectionSeconds }) => minimumSectionSeconds)
+				.filter((seconds) => seconds > 0),
+		),
+	].sort((a, b) => b - a);
+	let inconclusive = thresholds.length > MAX_CONTIGUOUS_THRESHOLDS;
+	let remainingWork = MAX_CONTIGUOUS_FLOW_WORK;
+	for (const threshold of thresholds.slice(0, MAX_CONTIGUOUS_THRESHOLDS)) {
+		const selected = claims.filter(
+			({ minimumSectionSeconds }) => minimumSectionSeconds >= threshold,
+		);
+		const sections = selected.reduce(
+			(total, claim) => total + claim.minimumSections,
+			0,
+		);
+		const maxSize = remainingWork / (2 * (sections + 1));
+		let size = selected.length + 2;
+		if (size > maxSize) {
+			inconclusive = true;
+			continue;
+		}
+		const eligibleKeys = new Set<string>();
+		for (const { roomKeys } of selected) {
+			for (const key of roomKeys) {
+				const count = roomIntervals.get(key)?.length ?? 0;
+				size += count + 1;
+				if (!eligibleKeys.has(key)) {
+					eligibleKeys.add(key);
+					size += count;
+				}
+				if (size > maxSize) break;
+			}
+			if (size > maxSize) break;
+		}
+		const work = 2 * size * (sections + 1);
+		if (work > remainingWork) {
+			inconclusive = true;
+			continue;
+		}
+		remainingWork -= work;
+		const intervals = new Map<string, number>();
+		const roomIntervalKeys = new Map<string, string[]>();
+		for (const [roomKey, lengths] of roomIntervals) {
+			if (!eligibleKeys.has(roomKey)) continue;
+			const keys: string[] = [];
+			lengths.forEach((minutes, index) => {
+				const key = JSON.stringify([roomKey, index]);
+				keys.push(key);
+				intervals.set(key, Math.floor((minutes * 60) / threshold));
+			});
+			roomIntervalKeys.set(roomKey, keys);
+		}
+		const sectionClaims = selected.map(
+			({ minimumSections, minimumSectionSeconds, roomKeys }) => {
+				const roomSeconds = new Map<string, number>();
+				for (const roomKey of roomKeys) {
+					const lengths = roomIntervals.get(roomKey) ?? [];
+					const keys = roomIntervalKeys.get(roomKey) ?? [];
+					keys.forEach((key, index) => {
+						roomSeconds.set(
+							key,
+							Math.floor((lengths[index] * 60) / minimumSectionSeconds),
+						);
+					});
+				}
+				return { seconds: minimumSections, roomSeconds };
+			},
+		);
+		if (!hasEnoughSharedCapacity(sectionClaims, intervals)) return "shortage";
+	}
+	return inconclusive ? "inconclusive" : "no-shortage-detected";
 }

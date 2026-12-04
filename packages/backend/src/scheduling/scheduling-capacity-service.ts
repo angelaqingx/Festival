@@ -2,15 +2,18 @@ import {
 	evaluateSchedulingCapacity,
 	type FestivalRecord,
 	type SchedulingCapacityConfig,
+	type SchedulingCapacityHours,
 	type SchedulingCapacityInput,
 	type SchedulingCapacityResponse,
+	schedulingCapacityHoursIssue,
 } from "@festival/common";
 import type { ClassRegistrationService } from "../domains/class-registration/index.js";
 import { AppError } from "../errors/app-error.js";
 import type { DailyRoomAssignmentService } from "./daily-room-assignment-service.js";
-import type {
-	SaveSchedulingCapacityConfig,
-	SchedulingCapacityConfigRepository,
+import {
+	type SaveSchedulingCapacityConfig,
+	type SchedulingCapacityConfigRepository,
+	staleSchedulingCapacityRevision,
 } from "./scheduling-capacity-config-repository.js";
 
 type CapacityResources = Omit<SchedulingCapacityInput, "config">;
@@ -33,6 +36,7 @@ function removeOutdatedConfig(
 ): SchedulingCapacityConfig {
 	const { classIds, dates, roomIds } = getConfigScope(resources);
 	return {
+		...(config.defaultHours ? { defaultHours: config.defaultHours } : {}),
 		classRules: config.classRules.filter(({ classId }) =>
 			classIds.has(classId),
 		),
@@ -62,6 +66,54 @@ function validateConfig(
 		if (verifications.some(({ classId }) => !classIds.has(classId))) {
 			throw new AppError(
 				"Verify equipment for classes from this festival.",
+				400,
+			);
+		}
+	}
+}
+
+function hoursKey(hours: SchedulingCapacityHours): string {
+	return JSON.stringify([
+		hours.startTime,
+		hours.endTime,
+		hours.dayType,
+		hours.lunch ? [hours.lunch.startTime, hours.lunch.endTime] : null,
+		hours.breaks.map(({ startTime, endTime }) => [startTime, endTime]).sort(),
+	]);
+}
+
+function validateChangedHours(
+	config: SchedulingCapacityConfig,
+	previous: SchedulingCapacityConfig,
+	resources: CapacityResources,
+) {
+	// The full configuration contains unchanged room-days from earlier revisions.
+	// Validate the hours being changed so legacy rows do not block unrelated edits.
+	if (
+		config.defaultHours &&
+		(!previous.defaultHours ||
+			hoursKey(config.defaultHours) !== hoursKey(previous.defaultHours))
+	) {
+		const issue = schedulingCapacityHoursIssue(config.defaultHours);
+		if (issue)
+			throw new AppError(`Festival default hours. ${issue.message}`, 400);
+	}
+	const oldOverrides = new Map(
+		previous.roomDays
+			.filter((row) => !row.useDefaultHours)
+			.map((row) => [JSON.stringify([row.date, row.roomId]), hoursKey(row)]),
+	);
+	for (const row of config.roomDays) {
+		if (
+			row.useDefaultHours ||
+			oldOverrides.get(JSON.stringify([row.date, row.roomId])) === hoursKey(row)
+		)
+			continue;
+		const issue = schedulingCapacityHoursIssue(row);
+		if (issue) {
+			const room = resources.schedule.rooms.find(({ id }) => id === row.roomId);
+			throw new AppError(
+				`${room?.name ?? row.roomId} on ${row.date}. ${issue.message}`,
 				400,
 			);
 		}
@@ -106,16 +158,20 @@ export class SchedulingCapacityService {
 			organizationId,
 			shortName,
 		);
-		const resources = await this.loadResources(festival);
+		const scope = { organizationId, festivalId: festival.id };
+		const [resources, current] = await Promise.all([
+			this.loadResources(festival),
+			this.configRepository.currentConfig(scope),
+		]);
+		if (current.revision !== input.expectedRevision)
+			throw staleSchedulingCapacityRevision();
 		validateConfig(input.config, resources);
+		validateChangedHours(input.config, current.config, resources);
 		const review = evaluateSchedulingCapacity({
 			...resources,
 			config: input.config,
 		});
-		const saved = await this.configRepository.saveConfig(
-			{ organizationId, festivalId: festival.id },
-			input,
-		);
+		const saved = await this.configRepository.saveConfig(scope, input);
 		return { ...resources, ...saved, review };
 	}
 

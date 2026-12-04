@@ -3,6 +3,7 @@ import {
 	roomSatisfiesPianoRequirement,
 	type SchedulingCapacityCatalogClass,
 	type SchedulingCapacityConfig,
+	type SchedulingCapacityHours,
 	type SchedulingCapacityInterval,
 	schedulingEquipmentFingerprint,
 } from "@festival/common";
@@ -19,6 +20,7 @@ export function SchedulingCapacityRoomDayEditor(props: {
 	classes: readonly SchedulingCapacityCatalogClass[];
 	assignedClassIds: readonly string[];
 	classRules: readonly ClassRule[];
+	defaultHours?: SchedulingCapacityHours;
 	onChange: (roomDay: RoomDay) => void;
 }) {
 	const classes = createMemo(
@@ -44,22 +46,6 @@ export function SchedulingCapacityRoomDayEditor(props: {
 		startTime: "",
 		endTime: "",
 	});
-
-	function changeDayType(dayType: RoomDay["dayType"]) {
-		props.onChange({
-			...props.roomDay,
-			dayType,
-			lunch:
-				dayType === "full" ? (props.roomDay.lunch ?? emptyInterval()) : null,
-			breaks:
-				dayType === "full"
-					? [
-							props.roomDay.breaks[0] ?? emptyInterval(),
-							props.roomDay.breaks[1] ?? emptyInterval(),
-						]
-					: [props.roomDay.breaks[0] ?? emptyInterval()],
-		});
-	}
 
 	function changeInterval(
 		key: "breaks" | "blockedIntervals",
@@ -88,49 +74,37 @@ export function SchedulingCapacityRoomDayEditor(props: {
 
 	return (
 		<>
-			<label class="field">
-				<span>Day type</span>
-				<select
-					value={props.roomDay.dayType}
-					onChange={(event) =>
-						changeDayType(
-							event.currentTarget.value === "half" ? "half" : "full",
-						)
-					}
-				>
-					<option value="full">Full day</option>
-					<option value="half">Half day</option>
-				</select>
-			</label>
-			<TimeIntervalFields
-				label="Open hours"
-				interval={props.roomDay}
-				onChange={(interval) =>
-					props.onChange({ ...props.roomDay, ...interval })
-				}
-			/>
-			<Show when={props.roomDay.dayType === "full"}>
-				<TimeIntervalFields
-					label="Lunch (30 minutes)"
-					interval={props.roomDay.lunch ?? emptyInterval()}
-					onChange={(lunch) => props.onChange({ ...props.roomDay, lunch })}
-				/>
-			</Show>
-			<Index each={props.roomDay.breaks}>
-				{(interval, index) => (
-					<TimeIntervalFields
-						label={
-							props.roomDay.dayType === "half"
-								? "Break (10 minutes)"
-								: index === 0
-									? "Break before lunch (10 minutes)"
-									: "Break after lunch (10 minutes)"
+			<Show when={props.defaultHours}>
+				<label class="class-checkbox-field">
+					<input
+						type="checkbox"
+						checked={props.roomDay.useDefaultHours === true}
+						onChange={(event) =>
+							props.onChange({
+								...props.roomDay,
+								useDefaultHours: event.currentTarget.checked,
+							})
 						}
-						interval={interval()}
-						onChange={(next) => changeInterval("breaks", index, next)}
 					/>
+					<span>Use festival default hours</span>
+				</label>
+			</Show>
+			<Show
+				when={props.roomDay.useDefaultHours && props.defaultHours}
+				fallback={
+					<SchedulingCapacityHoursEditor
+						hours={props.roomDay}
+						onChange={(hours) => props.onChange({ ...props.roomDay, ...hours })}
+					/>
+				}
+			>
+				{(hours) => (
+					<p>
+						Using festival default: {hours().startTime}–{hours().endTime}.
+						Room-specific unavailable times and equipment checks still apply.
+					</p>
 				)}
-			</Index>
+			</Show>
 			<div class="scheduling-capacity-editor-group">
 				<h4>Unavailable intervals</h4>
 				<Index each={props.roomDay.blockedIntervals}>
@@ -253,6 +227,82 @@ export function SchedulingCapacityRoomDayEditor(props: {
 					}}
 				</For>
 			</div>
+		</>
+	);
+}
+
+export function SchedulingCapacityHoursEditor(props: {
+	hours: SchedulingCapacityHours;
+	onChange: (hours: SchedulingCapacityHours) => void;
+}) {
+	const emptyInterval = (): SchedulingCapacityInterval => ({
+		startTime: "",
+		endTime: "",
+	});
+	function changeDayType(dayType: SchedulingCapacityHours["dayType"]) {
+		props.onChange({
+			...props.hours,
+			dayType,
+			lunch: dayType === "full" ? (props.hours.lunch ?? emptyInterval()) : null,
+			breaks:
+				dayType === "full"
+					? [
+							props.hours.breaks[0] ?? emptyInterval(),
+							props.hours.breaks[1] ?? emptyInterval(),
+						]
+					: [props.hours.breaks[0] ?? emptyInterval()],
+		});
+	}
+	return (
+		<>
+			<label class="field">
+				<span>Day type</span>
+				<select
+					value={props.hours.dayType}
+					onChange={(event) =>
+						changeDayType(
+							event.currentTarget.value === "half" ? "half" : "full",
+						)
+					}
+				>
+					<option value="full">Full day</option>
+					<option value="half">Half day</option>
+				</select>
+			</label>
+			<TimeIntervalFields
+				label="Open hours"
+				interval={props.hours}
+				onChange={(interval) => props.onChange({ ...props.hours, ...interval })}
+			/>
+			<Show when={props.hours.dayType === "full"}>
+				<TimeIntervalFields
+					label="Lunch (30 minutes)"
+					interval={props.hours.lunch ?? emptyInterval()}
+					onChange={(lunch) => props.onChange({ ...props.hours, lunch })}
+				/>
+			</Show>
+			<Index each={props.hours.breaks}>
+				{(interval, index) => (
+					<TimeIntervalFields
+						label={
+							props.hours.dayType === "half"
+								? "Break (10 minutes)"
+								: index === 0
+									? "Break before lunch (10 minutes)"
+									: "Break after lunch (10 minutes)"
+						}
+						interval={interval()}
+						onChange={(next) =>
+							props.onChange({
+								...props.hours,
+								breaks: props.hours.breaks.map((item, current) =>
+									current === index ? next : item,
+								),
+							})
+						}
+					/>
+				)}
+			</Index>
 		</>
 	);
 }

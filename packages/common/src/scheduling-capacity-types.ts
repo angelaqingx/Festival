@@ -59,14 +59,19 @@ const classRule = v.pipe(
 	),
 );
 
-const roomDay = v.strictObject({
-	date: calendarDateSchema,
-	roomId: nonEmptyText("Room ID", 200),
+const hoursFields = {
 	startTime: timeOfDay,
 	endTime: timeOfDay,
 	dayType: v.picklist(SCHEDULING_DAY_TYPES),
 	lunch: v.nullable(interval),
 	breaks: v.pipe(v.array(interval), v.maxLength(2)),
+};
+const defaultHours = v.strictObject(hoursFields);
+const roomDay = v.strictObject({
+	date: calendarDateSchema,
+	roomId: nonEmptyText("Room ID", 200),
+	...hoursFields,
+	useDefaultHours: v.optional(v.boolean()),
 	blockedIntervals: v.array(interval),
 	verifications: v.pipe(
 		v.array(
@@ -83,29 +88,40 @@ const roomDay = v.strictObject({
 	),
 });
 
-export const SchedulingCapacityConfigSchema = v.strictObject({
-	classRules: v.pipe(
-		v.array(classRule),
-		v.check(
-			(rules) =>
-				new Set(rules.map((rule) => rule.classId)).size === rules.length,
-			"Configure each catalog class once.",
+export const SchedulingCapacityConfigSchema = v.pipe(
+	v.strictObject({
+		defaultHours: v.optional(defaultHours),
+		classRules: v.pipe(
+			v.array(classRule),
+			v.check(
+				(rules) =>
+					new Set(rules.map((rule) => rule.classId)).size === rules.length,
+				"Configure each catalog class once.",
+			),
+			v.check(
+				(rules) =>
+					new Set(rules.map((rule) => rule.code)).size === rules.length,
+				"Use each scheduling class code once.",
+			),
 		),
-		v.check(
-			(rules) => new Set(rules.map((rule) => rule.code)).size === rules.length,
-			"Use each scheduling class code once.",
+		roomDays: v.pipe(
+			v.array(roomDay),
+			v.check(
+				(rows) =>
+					new Set(
+						rows.map(({ roomId, date }) => JSON.stringify([roomId, date])),
+					).size === rows.length,
+				"Configure each room and date once.",
+			),
 		),
+	}),
+	v.check(
+		(config) =>
+			Boolean(config.defaultHours) ||
+			config.roomDays.every((row) => !row.useDefaultHours),
+		"Configure festival default hours before using them for a room-day.",
 	),
-	roomDays: v.pipe(
-		v.array(roomDay),
-		v.check(
-			(rows) =>
-				new Set(rows.map(({ roomId, date }) => JSON.stringify([roomId, date])))
-					.size === rows.length,
-			"Configure each room and date once.",
-		),
-	),
-});
+);
 
 export const UpdateSchedulingCapacityConfigSchema = v.strictObject({
 	expectedRevision: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
@@ -114,6 +130,7 @@ export const UpdateSchedulingCapacityConfigSchema = v.strictObject({
 
 export type SchedulingCapacityClassRule = v.InferOutput<typeof classRule>;
 export type SchedulingCapacityRoomDay = v.InferOutput<typeof roomDay>;
+export type SchedulingCapacityHours = v.InferOutput<typeof defaultHours>;
 export type SchedulingCapacityInterval = v.InferOutput<typeof interval>;
 export type SchedulingCapacityConfig = v.InferOutput<
 	typeof SchedulingCapacityConfigSchema

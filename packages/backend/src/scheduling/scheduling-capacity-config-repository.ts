@@ -29,7 +29,7 @@ function emptyRevision(): SchedulingCapacityConfigRevision {
 	return { revision: 0, config: { classRules: [], roomDays: [] } };
 }
 
-function staleRevision() {
+export function staleSchedulingCapacityRevision() {
 	return new AppError(
 		"Scheduling capacity configuration has changed. Reload the current revision before saving.",
 		409,
@@ -74,7 +74,7 @@ export class PostgresSchedulingCapacityConfigRepository
 				input.actorUid,
 			],
 		);
-		if (!rows[0]) throw staleRevision();
+		if (!rows[0]) throw staleSchedulingCapacityRevision();
 		return rows[0];
 	}
 }
@@ -100,7 +100,8 @@ export class InMemorySchedulingCapacityConfigRepository
 	) {
 		const key = JSON.stringify([organizationId, festivalId]);
 		const revision = this.latestByFestival.get(key)?.revision ?? 0;
-		if (revision !== input.expectedRevision) throw staleRevision();
+		if (revision !== input.expectedRevision)
+			throw staleSchedulingCapacityRevision();
 		const latest = {
 			revision: revision + 1,
 			config: structuredClone(input.config),
