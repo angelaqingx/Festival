@@ -443,32 +443,10 @@ integrationDescribe(
 					})
 				).registration;
 
-				async function step<T>(
-					label: string,
-					fn: () => Promise<T>,
-				): Promise<T> {
-					console.info(`[diag] start ${label}`);
-					let timer: ReturnType<typeof setTimeout> | undefined;
-					try {
-						const res = await Promise.race([
-							fn(),
-							new Promise<never>((_, reject) => {
-								timer = setTimeout(() => {
-									console.info(`[diag] TIMEOUT ${label}`);
-									reject(new Error(`STEP TIMEOUT [${label}]`));
-								}, 2000);
-							}),
-						]);
-						console.info(`[diag] done ${label}`);
-						return res;
-					} finally {
-						if (timer) clearTimeout(timer);
-					}
-				}
-
 				// 1. Eligible roster export excludes Ensemble, distinguishes Saved vs Missing, omits PII/payment
-				const exported = await step("1.exportEligibleRosterCsv", () =>
-					scheduleService.exportEligibleRosterCsv(org.id, festival.shortName),
+				const exported = await scheduleService.exportEligibleRosterCsv(
+					org.id,
+					festival.shortName,
 				);
 				const parsedRoster = parseCsvRfc4180(exported.csv);
 				expect(parsedRoster.error).toBeNull();
@@ -489,8 +467,11 @@ integrationDescribe(
 				expect(exported.csv).not.toContain("7777");
 
 				// 2. Dry-run rejects Ensemble, invalid room, out-of-window date, duplicate ID
-				const badDraft = await step("2a.createDraft(bad)", () =>
-					scheduleService.createDraft(org.id, festival.shortName, "uid-admin", {
+				const badDraft = await scheduleService.createDraft(
+					org.id,
+					festival.shortName,
+					"uid-admin",
+					{
 						sourceFilename: "bad.csv",
 						rows: [
 							{
@@ -512,14 +493,12 @@ integrationDescribe(
 								room: roomA.name,
 							},
 						],
-					}),
+					},
 				);
-				const badDryRun = await step("2b.validateDraft(bad)", () =>
-					scheduleService.validateDraft(
-						org.id,
-						festival.shortName,
-						badDraft.id,
-					),
+				const badDryRun = await scheduleService.validateDraft(
+					org.id,
+					festival.shortName,
+					badDraft.id,
 				);
 				expect(badDryRun.valid).toBe(false);
 				const badCodes = badDryRun.issues.map((i) => i.code);
@@ -543,8 +522,11 @@ integrationDescribe(
 				}
 
 				// 3. Post-export withdrawal rejected inside publish transaction & rolled back cleanly
-				const preWithdrawDraft = await step("3a.createDraft(preWithdraw)", () =>
-					scheduleService.createDraft(org.id, festival.shortName, "uid-admin", {
+				const preWithdrawDraft = await scheduleService.createDraft(
+					org.id,
+					festival.shortName,
+					"uid-admin",
+					{
 						sourceFilename: "pre-wd.csv",
 						rows: [
 							{
@@ -560,26 +542,22 @@ integrationDescribe(
 								room: roomB.name,
 							},
 						],
-					}),
+					},
 				);
-				await step("3b.withdraw(concerto)", () =>
-					registrationService.withdraw({
-						organizationId: org.id,
-						registrationId: concertoReg.id,
-						actor: par,
-					}),
-				);
+				await registrationService.withdraw({
+					organizationId: org.id,
+					registrationId: concertoReg.id,
+					actor: par,
+				});
 
 				let caughtError: unknown;
 				try {
-					await step("3c.publishDraft(preWithdraw)", () =>
-						scheduleService.publishDraft(
-							org.id,
-							festival.shortName,
-							preWithdrawDraft.id,
-							"uid-admin",
-							"pg-pub-wd",
-						),
+					await scheduleService.publishDraft(
+						org.id,
+						festival.shortName,
+						preWithdrawDraft.id,
+						"uid-admin",
+						"pg-pub-wd",
 					);
 				} catch (err) {
 					caughtError = err;
@@ -609,8 +587,11 @@ integrationDescribe(
 				expect(draftStatusAfterRollback?.status).toBe("draft");
 
 				// 4. Atomic publish v1 + idempotent retry (0 duplicate rows)
-				const v1Draft = await step("4a.createDraft(v1)", () =>
-					scheduleService.createDraft(org.id, festival.shortName, "uid-admin", {
+				const v1Draft = await scheduleService.createDraft(
+					org.id,
+					festival.shortName,
+					"uid-admin",
+					{
 						sourceFilename: "v1.csv",
 						rows: [
 							{
@@ -620,28 +601,24 @@ integrationDescribe(
 								room: roomA.name,
 							},
 						],
-					}),
+					},
 				);
-				const v1Pub = await step("4b.publishDraft(v1)", () =>
-					scheduleService.publishDraft(
-						org.id,
-						festival.shortName,
-						v1Draft.id,
-						"uid-admin",
-						"pg-pub-v1",
-					),
+				const v1Pub = await scheduleService.publishDraft(
+					org.id,
+					festival.shortName,
+					v1Draft.id,
+					"uid-admin",
+					"pg-pub-v1",
 				);
 				expect(v1Pub.status).toBe("published");
 				expect(v1Pub.assignmentCount).toBe(1);
 
-				const v1Retry = await step("4c.publishDraft(v1-retry)", () =>
-					scheduleService.publishDraft(
-						org.id,
-						festival.shortName,
-						v1Draft.id,
-						"uid-admin",
-						"pg-pub-v1",
-					),
+				const v1Retry = await scheduleService.publishDraft(
+					org.id,
+					festival.shortName,
+					v1Draft.id,
+					"uid-admin",
+					"pg-pub-v1",
 				);
 				expect(v1Retry.id).toBe(v1Pub.id);
 				expect(v1Retry.assignmentCount).toBe(1);
@@ -716,8 +693,11 @@ integrationDescribe(
 				);
 
 				// 5. Same-class section move publishes v2 atomically -> v1 superseded, v2 published
-				const v2Draft = await step("5a.createDraft(v2)", () =>
-					scheduleService.createDraft(org.id, festival.shortName, "uid-admin", {
+				const v2Draft = await scheduleService.createDraft(
+					org.id,
+					festival.shortName,
+					"uid-admin",
+					{
 						sourceFilename: "v2.csv",
 						rows: [
 							{
@@ -727,16 +707,14 @@ integrationDescribe(
 								room: roomB.name,
 							},
 						],
-					}),
+					},
 				);
-				const v2Pub = await step("5b.publishDraft(v2)", () =>
-					scheduleService.publishDraft(
-						org.id,
-						festival.shortName,
-						v2Draft.id,
-						"uid-admin",
-						"pg-pub-v2",
-					),
+				const v2Pub = await scheduleService.publishDraft(
+					org.id,
+					festival.shortName,
+					v2Draft.id,
+					"uid-admin",
+					"pg-pub-v2",
 				);
 				expect(v2Pub.status).toBe("published");
 
@@ -749,14 +727,18 @@ integrationDescribe(
 				expect(v1After?.supersededAt).not.toBeNull();
 
 				// Partial unique index enforces at most 1 published version per festival
-				await expect(
-					sql.unsafe(
+				let dupPubError: unknown;
+				try {
+					await sql.unsafe(
 						`INSERT INTO ${schema}.schedule_versions (
 						id, organization_id, festival_id, version_number, status, created_by_uid
 					) VALUES ('dup-pub-version', $1, $2, 999, 'published', 'uid-admin')`,
 						[org.id, festival.id],
-					),
-				).rejects.toMatchObject({ errno: "23505" });
+					);
+				} catch (err) {
+					dupPubError = err;
+				}
+				expect(dupPubError).toMatchObject({ errno: "23505" });
 
 				// Participant SQL reports reflect v2
 				const expectedV2Time = formatPublishedSectionStart(
