@@ -217,30 +217,29 @@ export async function loadValidationContextPostgres(
 ): Promise<ScheduleValidationContext> {
 	const schema = postgresSchemaName(schemaName);
 	const db: SqlRunner = runner ?? sql;
-	const [regRows, roomRows] = await Promise.all([
-		db.unsafe(
-			`SELECT
-				r.id, r.state,
-				rcv.collaborative AS subtype_collaborative,
-				rcv.normalized_name AS subtype_normalized_name,
-				rcv.display_name AS subtype_display_name
-			FROM ${schema}.class_registrations r
-			LEFT JOIN ${schema}.festival_class_configurations fc
-				ON fc.id = r.festival_class_id
-				AND fc.organization_id = r.organization_id
-				AND fc.festival_id = r.festival_id
-			LEFT JOIN ${schema}.registration_catalog_values rcv
-				ON rcv.id = fc.class_subtype_id AND rcv.organization_id = r.organization_id
-			WHERE r.organization_id = $1 AND r.festival_id = $2`,
-			[organizationId, festival.id],
-		) as Promise<RawValidationRegSqlRow[]>,
-		db.unsafe(
-			`SELECT id, name FROM ${schema}.rooms
-			WHERE organization_id = $1 AND festival_id = $2
-			ORDER BY created_at ASC, id ASC`,
-			[organizationId, festival.id],
-		) as Promise<Array<{ id: string; name: string }>>,
-	]);
+	// Execute sequentially because `runner` may be a single-connection `sql.begin` transaction handle.
+	const regRows = (await db.unsafe(
+		`SELECT
+			r.id, r.state,
+			rcv.collaborative AS subtype_collaborative,
+			rcv.normalized_name AS subtype_normalized_name,
+			rcv.display_name AS subtype_display_name
+		FROM ${schema}.class_registrations r
+		LEFT JOIN ${schema}.festival_class_configurations fc
+			ON fc.id = r.festival_class_id
+			AND fc.organization_id = r.organization_id
+			AND fc.festival_id = r.festival_id
+		LEFT JOIN ${schema}.registration_catalog_values rcv
+			ON rcv.id = fc.class_subtype_id AND rcv.organization_id = r.organization_id
+		WHERE r.organization_id = $1 AND r.festival_id = $2`,
+		[organizationId, festival.id],
+	)) as RawValidationRegSqlRow[];
+	const roomRows = (await db.unsafe(
+		`SELECT id, name FROM ${schema}.rooms
+		WHERE organization_id = $1 AND festival_id = $2
+		ORDER BY created_at ASC, id ASC`,
+		[organizationId, festival.id],
+	)) as Array<{ id: string; name: string }>;
 
 	const registrationsById = new Map<string, ScheduleRegistrationSnapshot>();
 	for (const row of regRows) {
