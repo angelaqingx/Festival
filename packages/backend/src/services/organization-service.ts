@@ -26,6 +26,11 @@ import { AppError } from "../errors/app-error.js";
 import type { DomainCacheInvalidator } from "../lib/domain-cache-invalidator.js";
 import type { OrganizationRepository } from "../repo/organization-repository.js";
 import type { RoomRepository } from "../rooms/room-repository.js";
+import {
+	type DailyRoomAssignmentRepository,
+	InMemoryDailyRoomAssignmentRepository,
+} from "../scheduling/daily-room-assignment-repository.js";
+import { DailyRoomAssignmentService } from "../scheduling/daily-room-assignment-service.js";
 import type { AdminClassCatalogService } from "./admin-class-catalog.service.js";
 
 /** Base compatibility facade holding division, festival, and catalog delegators. */
@@ -265,6 +270,7 @@ class OrganizationCatalogServiceFacade {
 
 /** Compatibility facade delegating OrganizationService calls to S09 domain services. */
 export class OrganizationService extends OrganizationCatalogServiceFacade {
+	readonly dailyRoomAssignments: DailyRoomAssignmentService;
 	private readonly tenantOrgService: TenantOrganizationService;
 	private readonly staffInviteService: OrganizationStaffInviteService;
 	private readonly ageConfigService: OrganizationAgeConfigService;
@@ -279,6 +285,7 @@ export class OrganizationService extends OrganizationCatalogServiceFacade {
 			MembershipCommerceRepository,
 			"countConfirmedClassEntitlements"
 		>,
+		dailyRoomAssignmentRepository: DailyRoomAssignmentRepository = new InMemoryDailyRoomAssignmentRepository(),
 	) {
 		super(repository, adminClassCatalogService, options, commerce);
 		this.tenantOrgService = new TenantOrganizationService(
@@ -289,6 +296,11 @@ export class OrganizationService extends OrganizationCatalogServiceFacade {
 		this.staffInviteService = new OrganizationStaffInviteService(repository);
 		this.ageConfigService = new OrganizationAgeConfigService(repository);
 		this.roomService = new RoomService(roomRepository, repository);
+		this.dailyRoomAssignments = new DailyRoomAssignmentService(
+			repository,
+			roomRepository,
+			dailyRoomAssignmentRepository,
+		);
 	}
 
 	bindCacheInvalidator(invalidator: DomainCacheInvalidator): void {
