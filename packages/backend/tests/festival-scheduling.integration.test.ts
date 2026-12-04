@@ -447,30 +447,20 @@ integrationDescribe(
 					label: string,
 					fn: () => Promise<T>,
 				): Promise<T> {
+					console.info(`[diag] start ${label}`);
 					let timer: ReturnType<typeof setTimeout> | undefined;
 					try {
-						return await Promise.race([
+						const res = await Promise.race([
 							fn(),
 							new Promise<never>((_, reject) => {
-								timer = setTimeout(async () => {
-									try {
-										const act = await sql.unsafe(
-											"SELECT pid, state, wait_event_type, wait_event, left(query, 160) AS q FROM pg_stat_activity WHERE datname = current_database()",
-										);
-										await sql.unsafe(
-											"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND state = 'idle in transaction'",
-										);
-										reject(
-											new Error(
-												`STEP TIMEOUT [${label}]: ${JSON.stringify(act)}`,
-											),
-										);
-									} catch (e) {
-										reject(new Error(`STEP TIMEOUT [${label}]: ${String(e)}`));
-									}
-								}, 3000);
+								timer = setTimeout(() => {
+									console.info(`[diag] TIMEOUT ${label}`);
+									reject(new Error(`STEP TIMEOUT [${label}]`));
+								}, 2000);
 							}),
 						]);
+						console.info(`[diag] done ${label}`);
+						return res;
 					} finally {
 						if (timer) clearTimeout(timer);
 					}
