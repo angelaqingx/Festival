@@ -111,8 +111,10 @@ export function FestivalAdminSchedulingPage(props: {
 	);
 
 	let loadRequestId = 0;
+	let routeGeneration = 0;
 	onCleanup(() => {
 		loadRequestId += 1;
+		routeGeneration += 1;
 	});
 
 	function clearDryRunState() {
@@ -153,12 +155,15 @@ export function FestivalAdminSchedulingPage(props: {
 			() => [props.slug, props.festivalSlug] as const,
 			() => {
 				loadRequestId += 1;
+				routeGeneration += 1;
 				setVersionsData(null);
 				setVersionsError(null);
 				setExportError(null);
 				setExportStatus(null);
 				setCsvText("");
 				setSourceFilename(null);
+				setIsValidating(false);
+				setIsPublishing(false);
 				clearDryRunState();
 			},
 			{ defer: true },
@@ -209,6 +214,8 @@ export function FestivalAdminSchedulingPage(props: {
 	async function handleDryRun() {
 		const user = props.app.firebaseUser();
 		if (!user) return;
+		const generation = routeGeneration;
+		const { slug, festivalSlug } = props;
 		setIsValidating(true);
 		setValidationError(null);
 		setPublishError(null);
@@ -216,20 +223,23 @@ export function FestivalAdminSchedulingPage(props: {
 		setPublishedDraftId(null);
 		try {
 			const token = await user.getIdToken();
+			if (generation !== routeGeneration) return;
 			const result = await stageAndValidateScheduleCsv({
 				idToken: token,
-				slug: props.slug,
-				festivalShortName: props.festivalSlug,
+				slug,
+				festivalShortName: festivalSlug,
 				csvText: csvText(),
 				sourceFilename: sourceFilename(),
 				idempotencyKey: generateClientKey("draft"),
 			});
+			if (generation !== routeGeneration) return;
 			setActiveDraft(result.draft);
 			setDryRun(result.dryRun);
 			setPublishIdempotencyKey(
 				result.draft ? generateClientKey(`publish-${result.draft.id}`) : null,
 			);
 		} catch (err) {
+			if (generation !== routeGeneration) return;
 			setActiveDraft(null);
 			setDryRun(null);
 			setPublishIdempotencyKey(null);
@@ -237,7 +247,7 @@ export function FestivalAdminSchedulingPage(props: {
 				resolveErrorMessage(err, "Could not run dry-run validation."),
 			);
 		} finally {
-			setIsValidating(false);
+			if (generation === routeGeneration) setIsValidating(false);
 		}
 	}
 
@@ -259,24 +269,29 @@ export function FestivalAdminSchedulingPage(props: {
 		const user = props.app.firebaseUser();
 		const draft = activeDraft();
 		if (!user || !draft || !canPublish()) return;
+		const generation = routeGeneration;
+		const { slug, festivalSlug } = props;
 		setIsPublishing(true);
 		setPublishError(null);
 		setPublishStatus(null);
 		try {
 			const token = await user.getIdToken();
+			if (generation !== routeGeneration) return;
 			const published = await publishScheduleDraft(
 				token,
-				props.slug,
-				props.festivalSlug,
+				slug,
+				festivalSlug,
 				draft.id,
 				publishIdempotencyKey() ?? undefined,
 			);
+			if (generation !== routeGeneration) return;
 			setPublishedDraftId(draft.id);
 			setPublishStatus(
 				`Published schedule version v${published.versionNumber} (${published.assignmentCount} assignments).`,
 			);
 			await loadVersions();
 		} catch (err) {
+			if (generation !== routeGeneration) return;
 			const issues = extractIssuesFromError(err);
 			if (issues && issues.length > 0) {
 				setDryRun((prev) =>
@@ -296,7 +311,7 @@ export function FestivalAdminSchedulingPage(props: {
 				resolveErrorMessage(err, "Could not publish schedule version."),
 			);
 		} finally {
-			setIsPublishing(false);
+			if (generation === routeGeneration) setIsPublishing(false);
 		}
 	}
 

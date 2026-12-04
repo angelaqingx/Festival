@@ -24,6 +24,7 @@ import {
 import { InMemoryOrganizationRepository } from "../src/repo/in-memory-organization-repository.js";
 import { InMemoryRoomRepository } from "../src/rooms/room-repository.js";
 import { InMemoryScheduleRepository } from "../src/scheduling/schedule-repository.js";
+import { validateScheduleAssignmentRows } from "../src/scheduling/schedule-validation.js";
 import { MAX_API_BODY_BYTES } from "../src/security/request-security.js";
 import {
 	SHOPIFY_CUSTOMER_CLIENT_SECRET_PURPOSE,
@@ -1052,5 +1053,145 @@ describe("Festival Scheduling API (Issue #495 Part 2)", () => {
 		expect(
 			await h.commerce.listClassEntitlements({ organizationId: h.org.id }),
 		).toEqual(entitlementsBefore);
+	});
+
+	it("enforces publish idempotency key conflicts across drafts and superseded versions", async () => {
+		const h = await createSchedulingHarness();
+		const makeDraft = async (filename: string, sectionStart: string) =>
+			(await (
+				await h.adminReq("/drafts", {
+					method: "POST",
+					body: JSON.stringify({
+						sourceFilename: filename,
+						rows: [
+							{
+								rowNumber: 2,
+								registrationId: h.soloReg.id,
+								sectionStart,
+								room: h.roomA.name,
+							},
+						],
+					}),
+				})
+			).json()) as ScheduleVersionSummary;
+
+		const draftV1 = await makeDraft("v1.csv", "2026-07-10 09:30");
+		const draftV2 = await makeDraft("v2.csv", "2026-07-11 10:00");
+		const draftV3 = await makeDraft("v3.csv", "2026-07-12 11:00");
+
+		const pub1 = await h.adminReq(`/drafts/${draftV1.id}/publish`, {
+			method: "POST",
+			body: JSON.stringify({ idempotencyKey: "pub-key-1" }),
+		});
+		expect(pub1.status).toBe(200);
+
+		// Retrying publish on the same already-published version with the same key returns idempotently
+		const retrySame = await h.adminReq(`/drafts/${draftV1.id}/publish`, {
+			method: "POST",
+			body: JSON.stringify({ idempotencyKey: "pub-key-1" }),
+		});
+		expect(retrySame.status).toBe(200);
+		expect(((await retrySame.json()) as ScheduleVersionSummary).id).toBe(
+			draftV1.id,
+		);
+
+		// Reusing publish key on a different draft while v1 is published returns 409
+		const conflictActive = await h.adminReq(`/drafts/${draftV2.id}/publish`, {
+			method: "POST",
+			body: JSON.stringify({ idempotencyKey: "pub-key-1" }),
+		});
+		expect(conflictActive.status).toBe(409);
+
+		// Publish v2 with its own key so v1 becomes superseded
+		const pub2 = await h.adminReq(`/drafts/${draftV2.id}/publish`, {
+			method: "POST",
+			body: JSON.stringify({ idempotencyKey: "pub-key-2" }),
+		});
+		expect(pub2.status).toBe(200);
+
+		// Reusing v1's publish key after v1 is superseded returns 409 (both on v1 and on a new draft)
+		const conflictSupersededSame = await h.adminReq(
+			`/drafts/${draftV1.id}/publish`,
+			{
+				method: "POST",
+				body: JSON.stringify({ idempotencyKey: "pub-key-1" }),
+			},
+		);
+		expect(conflictSupersededSame.status).toBe(409);
+
+		const conflictSupersededOther = await h.adminReq(
+			`/drafts/${draftV3.id}/publish`,
+			{
+				method: "POST",
+				body: JSON.stringify({ idempotencyKey: "pub-key-1" }),
+			},
+		);
+		expect(conflictSupersededOther.status).toBe(409);
+	});
+
+	it("reports ambiguous case-insensitive room names and allows disambiguation by Room ID", () => {
+		const registrationsById = new Map([
+			[
+				"reg-1",
+				{
+					id: "reg-1",
+					state: "registered" as const,
+					subtype: {
+						collaborative: false,
+						normalizedName: "solo",
+						displayName: "Solo",
+					},
+				},
+			],
+		]);
+		const rooms = [
+			{ id: "room-1", name: "Recital Hall" },
+			{ id: "room-2", name: "recital hall" },
+		];
+
+		const ambiguousResult = validateScheduleAssignmentRows({
+			rows: [
+				{
+					rowNumber: 2,
+					registrationId: "reg-1",
+					sectionStart: "2026-07-10 09:30",
+					room: "Recital Hall",
+				},
+			],
+			registrationsById,
+			rooms,
+			festivalStartDate: "2026-07-10",
+			festivalEndDate: "2026-07-12",
+			timezone: TZ,
+		});
+		expect(ambiguousResult.resolved).toHaveLength(0);
+		expect(ambiguousResult.issues).toEqual([
+			expect.objectContaining({
+				rowNumber: 2,
+				registrationId: "reg-1",
+				field: "room",
+				code: "invalid_room",
+			}),
+		]);
+		expect(ambiguousResult.issues[0]?.message).toContain("Room ID");
+
+		const byIdResult = validateScheduleAssignmentRows({
+			rows: [
+				{
+					rowNumber: 2,
+					registrationId: "reg-1",
+					sectionStart: "2026-07-10 09:30",
+					room: "room-2",
+				},
+			],
+			registrationsById,
+			rooms,
+			festivalStartDate: "2026-07-10",
+			festivalEndDate: "2026-07-12",
+			timezone: TZ,
+		});
+		expect(byIdResult.issues).toHaveLength(0);
+		expect(byIdResult.resolved).toHaveLength(1);
+		expect(byIdResult.resolved[0]?.roomId).toBe("room-2");
 	});
 });

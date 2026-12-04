@@ -367,10 +367,23 @@ export class InMemoryScheduleRepository implements ScheduleRepository {
 				(v) =>
 					v.organizationId === input.organizationId &&
 					v.festivalId === input.festivalId &&
-					v.publishIdempotencyKey === publishKey &&
-					v.status === "published",
+					v.publishIdempotencyKey === publishKey,
 			);
-			if (existing) return this.toSummary(existing);
+			if (existing) {
+				if (existing.id !== input.versionId) {
+					throw new AppError(
+						"Publish idempotency key was already used for another schedule version.",
+						409,
+					);
+				}
+				if (existing.status === "published") {
+					return this.toSummary(existing);
+				}
+				throw new AppError(
+					"Publish idempotency key was already used for a superseded schedule version.",
+					409,
+				);
+			}
 		}
 
 		const target = this.findStoredVersion(

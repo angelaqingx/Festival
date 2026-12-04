@@ -275,20 +275,32 @@ export class PostgresScheduleRepository implements ScheduleRepository {
 			);
 			if (publishKey) {
 				const existing = (await tx.unsafe(
-					`SELECT id FROM ${schema}.schedule_versions
+					`SELECT id, status FROM ${schema}.schedule_versions
 					WHERE organization_id = $1 AND festival_id = $2
-					  AND publish_idempotency_key = $3 AND status = 'published'`,
+					  AND publish_idempotency_key = $3`,
 					[input.organizationId, input.festivalId, publishKey],
-				)) as Array<{ id: string }>;
+				)) as Array<{ id: string; status: ScheduleVersionStatus }>;
 				if (existing[0]) {
-					const summary = await queryVersionById(
-						tx,
-						schema,
-						input.organizationId,
-						input.festivalId,
-						existing[0].id,
+					if (existing[0].id !== input.versionId) {
+						throw new AppError(
+							"Publish idempotency key was already used for another schedule version.",
+							409,
+						);
+					}
+					if (existing[0].status === "published") {
+						const summary = await queryVersionById(
+							tx,
+							schema,
+							input.organizationId,
+							input.festivalId,
+							existing[0].id,
+						);
+						if (summary) return summary;
+					}
+					throw new AppError(
+						"Publish idempotency key was already used for a superseded schedule version.",
+						409,
 					);
-					if (summary) return summary;
 				}
 			}
 

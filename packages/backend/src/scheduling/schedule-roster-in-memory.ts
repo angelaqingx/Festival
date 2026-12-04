@@ -292,6 +292,7 @@ export async function loadValidationContextInMemory(
 			subtype: subtype
 				? {
 						collaborative: subtype.collaborative,
+						normalizedName: subtype.displayName.trim().toLowerCase(),
 						displayName: subtype.displayName,
 					}
 				: null,

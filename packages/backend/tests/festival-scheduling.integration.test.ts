@@ -709,6 +709,17 @@ integrationDescribe(
 						],
 					},
 				);
+				// Reusing v1's publish idempotency key on a different draft while v1 is published throws 409
+				await expect(
+					scheduleService.publishDraft(
+						org.id,
+						festival.shortName,
+						v2Draft.id,
+						"uid-admin",
+						"pg-pub-v1",
+					),
+				).rejects.toMatchObject({ status: 409 });
+
 				const v2Pub = await scheduleService.publishDraft(
 					org.id,
 					festival.shortName,
@@ -725,6 +736,17 @@ integrationDescribe(
 				);
 				expect(v1After?.status).toBe("superseded");
 				expect(v1After?.supersededAt).not.toBeNull();
+
+				// Reusing v1's publish idempotency key after v1 is superseded throws 409
+				await expect(
+					scheduleService.publishDraft(
+						org.id,
+						festival.shortName,
+						v1Draft.id,
+						"uid-admin",
+						"pg-pub-v1",
+					),
+				).rejects.toMatchObject({ status: 409 });
 
 				// Partial unique index enforces at most 1 published version per festival
 				let dupPubError: unknown;

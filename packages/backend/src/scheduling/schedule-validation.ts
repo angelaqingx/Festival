@@ -29,6 +29,7 @@ export interface ValidateScheduleAssignmentRowsInput {
 interface RoomLookups {
 	byId: Map<string, { id: string; name: string }>;
 	byNormalizedName: Map<string, { id: string; name: string }>;
+	ambiguousNormalizedNames: Set<string>;
 }
 
 function buildRoomLookups(
@@ -36,14 +37,20 @@ function buildRoomLookups(
 ): RoomLookups {
 	const byId = new Map<string, { id: string; name: string }>();
 	const byNormalizedName = new Map<string, { id: string; name: string }>();
+	const ambiguousNormalizedNames = new Set<string>();
 	for (const room of rooms) {
 		byId.set(room.id, room);
 		const normalized = room.name.trim().toLowerCase();
-		if (normalized && !byNormalizedName.has(normalized)) {
+		if (!normalized) continue;
+		if (ambiguousNormalizedNames.has(normalized)) continue;
+		if (byNormalizedName.has(normalized)) {
+			byNormalizedName.delete(normalized);
+			ambiguousNormalizedNames.add(normalized);
+		} else {
 			byNormalizedName.set(normalized, room);
 		}
 	}
-	return { byId, byNormalizedName };
+	return { byId, byNormalizedName, ambiguousNormalizedNames };
 }
 
 function validateRegistrationField(
@@ -173,9 +180,22 @@ function validateRoomField(
 		});
 		return null;
 	}
-	const matched =
-		roomLookups.byId.get(roomRaw) ??
-		roomLookups.byNormalizedName.get(roomRaw.toLowerCase());
+	const byIdMatch = roomLookups.byId.get(roomRaw);
+	if (byIdMatch) return byIdMatch;
+
+	const normalized = roomRaw.toLowerCase();
+	if (roomLookups.ambiguousNormalizedNames.has(normalized)) {
+		issues.push({
+			rowNumber,
+			registrationId,
+			field: "room",
+			code: "invalid_room",
+			message: `Room "${roomRaw}" matches multiple configured festival rooms. Use the Room ID or disambiguate room names.`,
+		});
+		return null;
+	}
+
+	const matched = roomLookups.byNormalizedName.get(normalized);
 	if (!matched) {
 		issues.push({
 			rowNumber,
