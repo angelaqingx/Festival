@@ -11,6 +11,7 @@ import {
 import {
 	type ContiguousCapacityClaim,
 	checkContiguousCapacity,
+	checkWholeRoomDayCapacity,
 	hasEnoughSharedCapacity,
 } from "./scheduling-capacity-shared.js";
 import type {
@@ -51,6 +52,7 @@ interface ClassDemand {
 	isWednesdayConcerto: boolean;
 	sharedResources: EligibleResource[];
 	minimumSharedDemandSeconds: number;
+	wholeRoomDay?: boolean;
 	contiguousClaim: ContiguousCapacityClaim | null;
 }
 
@@ -275,6 +277,7 @@ function evaluateClass(
 		isWednesdayConcerto,
 		sharedResources: concertoCapacity?.sharedResources ?? eligibleResources,
 		minimumSharedDemandSeconds,
+		wholeRoomDay: Boolean(concertoCapacity && !concertoCapacity.canFitSplit),
 		// A Tue/Wed split divides the group, not a section. Using all eligible
 		// room-days here deliberately relaxes the group's placement constraints.
 		contiguousClaim:
@@ -293,7 +296,7 @@ function evaluateClass(
 function sharedCapacity(demands: ClassDemand[]) {
 	const resources = new Map<string, number>();
 	const claims = demands.map(
-		({ minimumSharedDemandSeconds, sharedResources }) => {
+		({ minimumSharedDemandSeconds, sharedResources, wholeRoomDay }) => {
 			const roomSeconds = new Map<string, number>();
 			for (const { resource, minutes } of sharedResources) {
 				roomSeconds.set(resource.key, minutes * 60);
@@ -302,10 +305,17 @@ function sharedCapacity(demands: ClassDemand[]) {
 					Math.max(resources.get(resource.key) ?? 0, minutes * 60),
 				);
 			}
-			return { seconds: minimumSharedDemandSeconds, roomSeconds };
+			return {
+				seconds: minimumSharedDemandSeconds,
+				roomSeconds,
+				wholeRoomDay: wholeRoomDay ?? false,
+			};
 		},
 	);
-	return { resources, claims };
+	const status = hasEnoughSharedCapacity(claims, resources)
+		? checkWholeRoomDayCapacity(claims, resources)
+		: "time-shortage";
+	return { resources, claims, status };
 }
 
 export function evaluateSchedulingCapacity(
@@ -356,7 +366,7 @@ export function evaluateSchedulingCapacity(
 			intervals,
 		);
 	for (const [divisionId, demands] of demandByDivision) {
-		const { resources: windows, claims } = sharedCapacity(demands);
+		const { resources: windows, claims, status } = sharedCapacity(demands);
 		const divisionName = divisionNames.get(divisionId) ?? divisionId;
 		const divisionIssues: SchedulingCapacityReview["issues"] = [];
 		if (demands.some(({ review }) => review.estimatedSeconds === null)) {
@@ -365,10 +375,13 @@ export function evaluateSchedulingCapacity(
 				message: `Confirmed demand in ${divisionName} has class codes or timings to resolve.`,
 			});
 		}
-		if (!hasEnoughSharedCapacity(claims, windows)) {
+		if (status === "time-shortage" || status === "shortage") {
 			divisionIssues.push({
 				code: "shared-capacity-exceeded",
-				message: `Confirmed demand in ${divisionName} exceeds the time in its shared eligible rooms.`,
+				message:
+					status === "shortage"
+						? `Confirmed demand in ${divisionName} cannot fit in its shared eligible rooms while keeping each unsplit Concerto group in one room on one day.`
+						: `Confirmed demand in ${divisionName} exceeds the time in its shared eligible rooms.`,
 			});
 		} else {
 			const result = contiguousCapacity(demands);
@@ -381,6 +394,12 @@ export function evaluateSchedulingCapacity(
 				divisionIssues.push({
 					code: "shared-contiguous-capacity-check-incomplete",
 					message: `The continuous interval capacity check for ${divisionName} was limited by its size and is incomplete; no shortage was established by this check. Review section placement and room availability manually.`,
+				});
+			}
+			if (status === "inconclusive" && result !== "shortage") {
+				divisionIssues.push({
+					code: "shared-concerto-group-check-incomplete",
+					message: `The shared capacity check could not confirm whether each unsplit Concerto group in ${divisionName} fits in one eligible room on one day.`,
 				});
 			}
 		}
@@ -396,11 +415,13 @@ export function evaluateSchedulingCapacity(
 		});
 	}
 	const all = sharedCapacity(allDemands);
-	if (!hasEnoughSharedCapacity(all.claims, all.resources)) {
+	if (all.status === "time-shortage" || all.status === "shortage") {
 		issues.push({
 			code: "shared-capacity-exceeded",
 			message:
-				"Confirmed demand exceeds shared eligible room time across the festival.",
+				all.status === "shortage"
+					? "Confirmed demand across the festival cannot fit in shared eligible rooms while keeping each unsplit Concerto group in one room on one day."
+					: "Confirmed demand exceeds shared eligible room time across the festival.",
 		});
 	} else {
 		const result = contiguousCapacity(allDemands);
@@ -417,15 +438,35 @@ export function evaluateSchedulingCapacity(
 					"The festival-wide continuous interval capacity check was limited by its size and is incomplete; no shortage was established by this check. Review section placement and room availability manually.",
 			});
 		}
+		if (all.status === "inconclusive" && result !== "shortage") {
+			issues.push({
+				code: "shared-concerto-group-check-incomplete",
+				message:
+					"The festival-wide shared capacity check could not confirm whether each unsplit Concerto group fits in one eligible room on one day.",
+			});
+		}
 	}
 	const wednesdayDemand = allDemands.filter(
 		(demand) => demand.isWednesdayConcerto,
 	);
 	const wednesday = sharedCapacity(wednesdayDemand);
-	if (!hasEnoughSharedCapacity(wednesday.claims, wednesday.resources)) {
+	if (wednesday.status === "time-shortage" || wednesday.status === "shortage") {
+		const classCodes = wednesdayDemand
+			.map(({ review }) => review.code)
+			.join(", ");
+		const deadline = `Wednesday${wednesdayDeadlineDate ? ` ${wednesdayDeadlineDate}` : ""}`;
 		issues.push({
 			code: "wednesday-concerto-capacity-exceeded",
-			message: `Eligible rooms do not have enough shared time for ${wednesdayDemand.map(({ review }) => review.code).join(", ")} through Wednesday${wednesdayDeadlineDate ? ` ${wednesdayDeadlineDate}` : ""}.`,
+			message:
+				wednesday.status === "shortage"
+					? `Eligible rooms cannot fit ${classCodes} through ${deadline} while keeping each unsplit group in one room on one day.`
+					: `Eligible rooms do not have enough shared time for ${classCodes} through ${deadline}.`,
+		});
+	} else if (wednesday.status === "inconclusive") {
+		issues.push({
+			code: "wednesday-concerto-capacity-check-incomplete",
+			message:
+				"The Wednesday deadline check could not confirm whether each unsplit Concerto group fits in one eligible room on one day.",
 		});
 	}
 	return {

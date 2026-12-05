@@ -3,6 +3,10 @@ interface CapacityClaim {
 	roomSeconds: ReadonlyMap<string, number>;
 }
 
+export interface RoomDayCapacityClaim extends CapacityClaim {
+	wholeRoomDay: boolean;
+}
+
 export interface ContiguousCapacityClaim {
 	minimumSections: number;
 	minimumSectionSeconds: number;
@@ -17,12 +21,32 @@ interface Edge {
 
 const MAX_CONTIGUOUS_THRESHOLDS = 64;
 const MAX_CONTIGUOUS_FLOW_WORK = 1_000_000;
+const MAX_WHOLE_GROUP_WORK = 250_000;
+const MAX_WHOLE_GROUP_SEARCH_DEPTH = 128;
 
 // Time is divisible for this upper-bound check. No entries or time slots are assigned.
 export function hasEnoughSharedCapacity(
 	claims: CapacityClaim[],
 	resources: ReadonlyMap<string, number>,
 ): boolean {
+	return checkCapacityFlow(claims, resources) === true;
+}
+
+interface WorkBudget {
+	remaining: number;
+}
+
+function spendWork(budget: WorkBudget, amount = 1): boolean {
+	budget.remaining -= amount;
+	return budget.remaining >= 0;
+}
+
+function checkCapacityFlow(
+	claims: CapacityClaim[],
+	resources: ReadonlyMap<string, number>,
+	budget?: WorkBudget,
+): boolean | null {
+	if (budget && !spendWork(budget, claims.length + resources.size)) return null;
 	const graph: Edge[][] = [[], []];
 	const source = 0;
 	const sink = 1;
@@ -41,6 +65,7 @@ export function hasEnoughSharedCapacity(
 	}
 	let remaining = 0;
 	for (const claim of claims) {
+		if (budget && !spendWork(budget, claim.roomSeconds.size)) return null;
 		const node = graph.length;
 		graph.push([]);
 		connect(source, node, claim.seconds);
@@ -60,6 +85,7 @@ export function hasEnoughSharedCapacity(
 			index += 1
 		) {
 			for (const edge of graph[queue[index]]) {
+				if (budget && !spendWork(budget)) return null;
 				if (edge.remaining <= 0 || edge.to === source || parents.has(edge.to))
 					continue;
 				parents.set(edge.to, edge);
@@ -85,6 +111,65 @@ export function hasEnoughSharedCapacity(
 		remaining -= seconds;
 	}
 	return true;
+}
+
+// Keep each unsplit group in one eligible room-day. Other claims still use
+// divisible time, so a fit here establishes only the shared room-day budgets.
+export function checkWholeRoomDayCapacity(
+	claims: RoomDayCapacityClaim[],
+	resources: ReadonlyMap<string, number>,
+): "shortage" | "inconclusive" | "fit" {
+	const wholeGroups = claims.filter(
+		({ wholeRoomDay, seconds }) => wholeRoomDay && seconds > 0,
+	);
+	if (wholeGroups.length === 0) return "fit";
+	const remaining = new Map(resources);
+	const groups: { seconds: number; roomKeys: string[] }[] = [];
+	const budget = { remaining: MAX_WHOLE_GROUP_WORK };
+	for (const { seconds, roomSeconds } of wholeGroups) {
+		if (!spendWork(budget, roomSeconds.size + 1)) return "inconclusive";
+		const roomKeys: string[] = [];
+		for (const [key, capacity] of roomSeconds) {
+			if (capacity >= seconds && (remaining.get(key) ?? 0) >= seconds)
+				roomKeys.push(key);
+		}
+		if (roomKeys.length === 0) return "shortage";
+		if (roomKeys.length === 1) {
+			const key = roomKeys[0];
+			remaining.set(key, (remaining.get(key) ?? 0) - seconds);
+		} else {
+			groups.push({ seconds, roomKeys });
+		}
+	}
+	if (groups.length > MAX_WHOLE_GROUP_SEARCH_DEPTH) return "inconclusive";
+	groups.sort(
+		(a, b) => a.roomKeys.length - b.roomKeys.length || b.seconds - a.seconds,
+	);
+	const flexible = claims.filter(
+		({ wholeRoomDay, seconds }) => !wholeRoomDay && seconds > 0,
+	);
+
+	function search(index: number): "shortage" | "inconclusive" | "fit" {
+		const group = groups[index];
+		if (!group) {
+			if (flexible.length === 0) return "fit";
+			const residual = checkCapacityFlow(flexible, remaining, budget);
+			if (residual === null) return "inconclusive";
+			return residual ? "fit" : "shortage";
+		}
+		for (const key of group.roomKeys) {
+			if (!spendWork(budget)) return "inconclusive";
+			const available = remaining.get(key) ?? 0;
+			if (available < group.seconds) continue;
+			remaining.set(key, available - group.seconds);
+			const result = search(index + 1);
+			remaining.set(key, available);
+			if (result !== "shortage") return result;
+		}
+		return "shortage";
+	}
+
+	return search(0);
 }
 
 // Necessary condition only: sections may share an interval, but cannot cross its

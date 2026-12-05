@@ -8,7 +8,11 @@ import {
 	type SchedulingCapacityRoomDay,
 	schedulingEquipmentFingerprint,
 } from "../src/scheduling-capacity.js";
-import { checkContiguousCapacity } from "../src/scheduling-capacity-shared.js";
+import {
+	checkContiguousCapacity,
+	checkWholeRoomDayCapacity,
+	hasEnoughSharedCapacity,
+} from "../src/scheduling-capacity-shared.js";
 
 const tuesday = "2027-04-13";
 const wednesday = "2027-04-14";
@@ -175,6 +179,48 @@ function addStudioClass(
 
 const issueCodes = (issues: readonly { code: string }[] | undefined) =>
 	issues?.map(({ code }) => code) ?? [];
+
+describe("shared whole-room-day capacity", () => {
+	it.each([
+		[80, "shortage"],
+		[60, "fit"],
+	] as const)("checks %i minutes of flexible demand after placing whole groups", (flexibleMinutes, result) => {
+		const resources = new Map([
+			["tuesday", 180 * 60],
+			["wednesday", 180 * 60],
+		]);
+		const wholeGroup = {
+			seconds: 120 * 60,
+			roomSeconds: resources,
+			wholeRoomDay: true,
+		};
+		const claims = [
+			wholeGroup,
+			wholeGroup,
+			{
+				seconds: flexibleMinutes * 60,
+				roomSeconds: new Map([["tuesday", 180 * 60]]),
+				wholeRoomDay: false,
+			},
+		];
+		expect(hasEnoughSharedCapacity(claims, resources)).toBe(true);
+		expect(checkWholeRoomDayCapacity(claims, resources)).toBe(result);
+	});
+
+	it("reports an inconclusive result when too many whole groups need placement choices", () => {
+		const resources = new Map([
+			["tuesday", 180 * 60],
+			["wednesday", 180 * 60],
+		]);
+		const claims = Array.from({ length: 129 }, () => ({
+			seconds: 60,
+			roomSeconds: resources,
+			wholeRoomDay: true,
+		}));
+		expect(hasEnoughSharedCapacity(claims, resources)).toBe(true);
+		expect(checkWholeRoomDayCapacity(claims, resources)).toBe("inconclusive");
+	});
+});
 
 describe("shared contiguous capacity bound", () => {
 	it("respects eligibility and checks longer-section thresholds independently", () => {
@@ -507,6 +553,71 @@ describe("scheduling resource and capacity validation", () => {
 		}
 		expect(issueCodes(report.issues)).toContain(
 			"wednesday-concerto-capacity-exceeded",
+		);
+	});
+
+	it.each([
+		[180, 180, "11:30", "11:30", true],
+		[120, 240, "10:30", "12:30", false],
+	] as const)("checks three whole concerto groups against %i Tuesday and %i Wednesday minutes", (tuesdayMinutes, wednesdayMinutes, tuesdayBreakStart, wednesdayBreakStart, shortage) => {
+		const input = inputFor([tuesday, wednesday]);
+		const classes = ["PC.12-13", "PC.14-15", "PC.16-17"].map((code) => ({
+			...concerto,
+			id: code,
+			displayName: `Piano Concerto ${code}`,
+		}));
+		const classIds = classes.map(({ id }) => id);
+		const rules = classIds.map((code) => ({
+			...concertoRule,
+			classId: code,
+			code,
+			playingMinutes: 10,
+			oralMinutes: 16.75,
+		}));
+		input.classes = classes;
+		input.schedule.classes = classes.map((row) => ({
+			...row,
+			classSubtypeId: "concerto",
+		}));
+		input.schedule.adjudicators[0].qualifiedClassIds = classIds;
+		for (const assignment of input.schedule.assignments) {
+			assignment.classIds = classIds;
+		}
+		input.confirmedCounts = Object.fromEntries(classIds.map((id) => [id, 4]));
+		input.config.classRules = rules;
+		input.config.roomDays = input.schedule.dates.map((date) => {
+			const breakStart =
+				date === tuesday ? tuesdayBreakStart : wednesdayBreakStart;
+			const endTime = breakStart.replace(":30", ":40");
+			return rules.reduce<SchedulingCapacityRoomDay>(
+				(day, rule, index) => withVerification(day, hall, classes[index], rule),
+				{
+					...roomDay(date),
+					endTime,
+					dayType: "half",
+					lunch: null,
+					breaks: [{ startTime: breakStart, endTime }],
+				},
+			);
+		});
+
+		const report = evaluateSchedulingCapacity(input);
+		expect(report.roomDays.map(({ usableMinutes }) => usableMinutes)).toEqual([
+			tuesdayMinutes,
+			wednesdayMinutes,
+		]);
+		expect(
+			report.classes.map(({ estimatedSeconds }) => estimatedSeconds),
+		).toEqual([120 * 60, 120 * 60, 120 * 60]);
+		for (const entry of report.classes) {
+			expect(entry.issues).toEqual([]);
+		}
+		const festivalCodes = issueCodes(report.issues);
+		const divisionCodes = issueCodes(report.divisions[0].issues);
+		expect(festivalCodes.includes("shared-capacity-exceeded")).toBe(shortage);
+		expect(divisionCodes.includes("shared-capacity-exceeded")).toBe(shortage);
+		expect(festivalCodes.includes("wednesday-concerto-capacity-exceeded")).toBe(
+			shortage,
 		);
 	});
 
