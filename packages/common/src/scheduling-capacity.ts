@@ -1,4 +1,8 @@
 import {
+	checkConcertoCapacity,
+	type EligibleResource,
+} from "./scheduling-capacity-concerto.js";
+import {
 	buildCapacityResources,
 	type CapacityResource,
 	roomSatisfiesPianoRequirement,
@@ -42,12 +46,6 @@ const appendixCodes = new Set(
 	SCHEDULING_CLASS_DEFAULTS.map(({ code }) => code),
 );
 
-interface EligibleResource {
-	resource: CapacityResource;
-	minutes: number;
-	maxEntries: number;
-}
-
 interface ClassDemand {
 	review: SchedulingCapacityClassReview;
 	isWednesdayConcerto: boolean;
@@ -58,64 +56,6 @@ interface ClassDemand {
 
 function capacityMinutes(eligible: EligibleResource[]): number {
 	return eligible.reduce((sum, { minutes }) => sum + minutes, 0);
-}
-
-function previousDate(isoDate: string): string {
-	const date = new Date(`${isoDate}T00:00:00Z`);
-	date.setUTCDate(date.getUTCDate() - 1);
-	return date.toISOString().slice(0, 10);
-}
-
-function checkConcertoCapacity(
-	eligible: EligibleResource[],
-	splitWednesday: string | null,
-	demandSeconds: number,
-	formSavings: number,
-	confirmedCount: number,
-) {
-	const singleDay = eligible.reduce(
-		(max, { minutes }) => Math.max(max, minutes),
-		0,
-	);
-	// Count partial days toward shared capacity only when they could be used in a split.
-	const sharedResources = new Set(
-		eligible.filter(
-			({ minutes, maxEntries }) =>
-				minutes * 60 >= demandSeconds && maxEntries >= confirmedCount,
-		),
-	);
-	let splitDays = 0;
-	let canFitSplit = false;
-	if (splitWednesday) {
-		const tuesday = previousDate(splitWednesday);
-		const tuesdayByJudge = new Map(
-			eligible
-				.filter(({ resource }) => resource.review.date === tuesday)
-				.map((item) => [item.resource.adjudicatorId, item]),
-		);
-		for (const wednesday of eligible) {
-			if (wednesday.resource.review.date !== splitWednesday) continue;
-			const before = tuesdayByJudge.get(wednesday.resource.adjudicatorId);
-			if (!before) continue;
-			const combinedMinutes = before.minutes + wednesday.minutes;
-			splitDays = Math.max(splitDays, combinedMinutes);
-			if (
-				combinedMinutes * 60 >= demandSeconds - formSavings &&
-				before.maxEntries + wednesday.maxEntries >= confirmedCount
-			) {
-				sharedResources.add(before);
-				sharedResources.add(wednesday);
-				canFitSplit = true;
-			}
-		}
-	}
-	return {
-		singleDay,
-		splitDays,
-		sharedResources: [...sharedResources],
-		canFitSplit,
-		canFitDemand: sharedResources.size > 0,
-	};
 }
 
 function evaluateClass(
@@ -279,8 +219,8 @@ function evaluateClass(
 				eligibleResources,
 				rule.allowTueWedSplit && maxSections > 1 ? deadline : null,
 				singleDayDemandSeconds,
-				formSavings,
 				confirmedCount,
+				{ entrySeconds: perEntrySeconds, limits },
 			)
 		: null;
 	const splitOffersMoreTime = Boolean(

@@ -564,6 +564,78 @@ describe("scheduling resource and capacity validation", () => {
 		expect(report.issues).toEqual([]);
 	});
 
+	it.each([
+		["10:16", "10:26", 106, false],
+		["10:22", "10:32", 112, false],
+		["10:23", "10:33", 113, true],
+	] as const)("checks the Tuesday section gap with %s as the end of usable time", (tuesdayBreakStart, tuesdayEnd, tuesdayMinutes, fits) => {
+		const input = inputFor([tuesday, wednesday]);
+		input.confirmedCounts[concerto.id] = 6;
+		input.config.classRules = [{ ...concertoRule, allowTueWedSplit: true }];
+		input.config.roomDays = input.config.roomDays.map((day) => ({
+			...day,
+			endTime: day.date === tuesday ? tuesdayEnd : "09:40",
+			dayType: "half",
+			lunch: null,
+			breaks: [
+				day.date === tuesday
+					? { startTime: tuesdayBreakStart, endTime: tuesdayEnd }
+					: { startTime: "09:30", endTime: "09:40" },
+			],
+		}));
+
+		// Wednesday fits two entries and the final form. Tuesday needs two
+		// 53-minute sections and the seven-minute gap between them.
+		const report = evaluateSchedulingCapacity(input);
+		expect(report.roomDays.map(({ usableMinutes }) => usableMinutes)).toEqual([
+			tuesdayMinutes,
+			60,
+		]);
+		const codes = issueCodes(report.classes[0].issues);
+		expect(codes.includes("insufficient-class-capacity")).toBe(!fits);
+		expect(codes.includes("wednesday-concerto-capacity-exceeded")).toBe(!fits);
+		expect(
+			issueCodes(report.issues).includes(
+				"wednesday-concerto-capacity-exceeded",
+			),
+		).toBe(!fits);
+	});
+
+	it.each([
+		[5, "10:26", 106, false],
+		[6, "10:33", 113, true],
+	] as const)("checks whether %i entries fit with a break on Tuesday", (count, tuesdayEnd, tuesdayMinutes, fits) => {
+		const input = inputFor([tuesday, wednesday]);
+		input.confirmedCounts[concerto.id] = count;
+		input.config.classRules = [{ ...concertoRule, allowTueWedSplit: true }];
+		input.config.roomDays = input.config.roomDays.map((day) => ({
+			...day,
+			endTime: day.date === tuesday ? tuesdayEnd : "09:40",
+			dayType: "half",
+			lunch: null,
+			breaks: [
+				day.date === tuesday
+					? { startTime: "09:23", endTime: "09:33" }
+					: { startTime: "09:30", endTime: "09:40" },
+			],
+		}));
+
+		// Wednesday takes two entries. Three remaining entries need one
+		// 79.5-minute section, which cannot fit in either 53-minute window.
+		// Four can fit in two 53-minute sections when the second window
+		// has another seven minutes for the Tuesday gap.
+		const report = evaluateSchedulingCapacity(input);
+		expect(report.roomDays.map(({ usableMinutes }) => usableMinutes)).toEqual([
+			tuesdayMinutes,
+			60,
+		]);
+		expect(
+			issueCodes(report.classes[0].issues).includes(
+				"insufficient-class-capacity",
+			),
+		).toBe(!fits);
+	});
+
 	it("reports a split concerto shortage when neither day's intervals fit a third entry", () => {
 		const input = inputFor([tuesday, wednesday]);
 		const splitRule = { ...concertoRule, allowTueWedSplit: true };
