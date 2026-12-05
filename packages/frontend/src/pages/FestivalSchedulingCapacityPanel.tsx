@@ -52,7 +52,7 @@ export function FestivalSchedulingCapacityPanel(props: {
 	api: () => Promise<ReturnType<typeof dailyRoomAssignmentsApi>>;
 	refresh: number;
 	roomDayRequest?: { date: string; roomId: string; button: HTMLButtonElement };
-	onSave?: () => void;
+	onSave?: (saved: SchedulingCapacityResponse) => void;
 }) {
 	const [capacity, { mutate, refetch }] = createResource(
 		() => props.refresh,
@@ -241,7 +241,7 @@ export function FestivalSchedulingCapacityPanel(props: {
 				draft.base.revision,
 			);
 			mutate(saved);
-			props.onSave?.();
+			props.onSave?.(saved);
 			setNotice(
 				draft.mode === "class"
 					? "Class requirements saved."

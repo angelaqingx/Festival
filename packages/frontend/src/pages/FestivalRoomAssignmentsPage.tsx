@@ -13,8 +13,8 @@ import { readSafeResource } from "../lib/readSafeResource.js";
 import { buildFestivalAdminPath } from "../lib/routes.js";
 import { FestivalRoomAssignmentGrid } from "./FestivalRoomAssignmentGrid.js";
 import { FestivalSchedulingCapacityPanel } from "./FestivalSchedulingCapacityPanel.js";
+import { RoomAssignmentHoursFieldset } from "./RoomAssignmentHoursFieldset.js";
 import { RoomAssignmentSummaryCards } from "./RoomAssignmentSummaryCards.js";
-import { describeAssignmentHours } from "./room-assignment-summary.js";
 
 type Room = DailyRoomAssignmentsResponse["rooms"][number];
 type Editor =
@@ -43,7 +43,10 @@ export function FestivalRoomAssignmentsPage(props: {
 	const [roomSetup, { mutate, refetch }] = createResource(user, async (admin) =>
 		(await api(admin)).list(),
 	);
-	const [capacitySummary, { refetch: refetchCapacitySummary }] = createResource(
+	const [
+		capacitySummary,
+		{ mutate: mutateCapacitySummary, refetch: refetchCapacitySummary },
+	] = createResource(
 		() => {
 			const admin = user();
 			return admin ? { admin, version: capacityRefresh() } : undefined;
@@ -352,7 +355,7 @@ export function FestivalRoomAssignmentsPage(props: {
 						api={() => api(admin())}
 						refresh={capacityRefresh()}
 						roomDayRequest={roomDayRequest()}
-						onSave={() => void refetchCapacitySummary()}
+						onSave={(saved) => mutateCapacitySummary(saved)}
 					/>
 				)}
 			</Show>
@@ -451,40 +454,15 @@ export function FestivalRoomAssignmentsPage(props: {
 							</Show>
 						</fieldset>
 						<Show when={assignmentDraft()}>
-							{(draft) => {
-								const hours = () =>
-									describeAssignmentHours(
-										capacityData()?.config,
-										draft().date,
-										draft().room.id,
-									);
-								return (
-									<fieldset>
-										<legend>Daily hours</legend>
-										<Show when={hours()} fallback={<p>Hours pending setup.</p>}>
-											{(value) => (
-												<p>
-													{value().time} · {value().source}
-												</p>
-											)}
-										</Show>
-										<Button
-											type="button"
-											variant="secondary"
-											disabled={!capacityData() || capacitySummary.loading}
-											onClick={(event) =>
-												setRoomDayRequest({
-													date: draft().date,
-													roomId: draft().room.id,
-													button: event.currentTarget,
-												})
-											}
-										>
-											Edit daily hours
-										</Button>
-									</fieldset>
-								);
-							}}
+							{(draft) => (
+								<RoomAssignmentHoursFieldset
+									config={capacityData()?.config}
+									date={draft().date}
+									roomId={draft().room.id}
+									loading={capacitySummary.loading}
+									onEdit={setRoomDayRequest}
+								/>
+							)}
 						</Show>
 						<Show when={error()}>
 							<p role="alert">{error()}</p>
