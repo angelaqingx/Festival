@@ -7,27 +7,36 @@ import { For, Show } from "solid-js";
 
 type ClassRule = SchedulingCapacityConfig["classRules"][number];
 
+function normalizeCode(code: string): string {
+	return code.trim().toUpperCase();
+}
+
 export function SchedulingCapacityClassEditor(props: {
 	rule: ClassRule;
 	onChange: (rule: ClassRule) => void;
 }) {
+	let codeEditStart: ClassRule | undefined;
 	const preset = () =>
 		SCHEDULING_CLASS_DEFAULTS.find(
-			(item) => item.code === props.rule.code.trim().toUpperCase(),
+			(item) => item.code === normalizeCode(props.rule.code),
 		);
 
 	function changeCode(code: string) {
-		const defaults = SCHEDULING_CLASS_DEFAULTS.find(
-			(item) => item.code === code.trim().toUpperCase(),
-		);
+		// Compare with the rule before typing so intermediate text cannot erase overrides.
+		const previous = codeEditStart ?? props.rule;
+		const normalized = normalizeCode(code);
+		const defaults =
+			normalized === normalizeCode(previous.code)
+				? undefined
+				: SCHEDULING_CLASS_DEFAULTS.find((item) => item.code === normalized);
 		props.onChange({
 			...props.rule,
 			code,
-			playingMinutes: defaults?.playingMinutes ?? props.rule.playingMinutes,
-			oralMinutes: defaults?.oralMinutes ?? props.rule.oralMinutes,
+			playingMinutes: defaults?.playingMinutes ?? previous.playingMinutes,
+			oralMinutes: defaults?.oralMinutes ?? previous.oralMinutes,
 			allowTueWedSplit:
 				inferClassTypeFromCode(code) === "concerto" &&
-				props.rule.allowTueWedSplit,
+				previous.allowTueWedSplit,
 		});
 	}
 
@@ -40,7 +49,13 @@ export function SchedulingCapacityClassEditor(props: {
 					maxLength={100}
 					list="scheduling-capacity-code-defaults"
 					value={props.rule.code}
+					onFocus={() => {
+						codeEditStart = props.rule;
+					}}
 					onInput={(event) => changeCode(event.currentTarget.value)}
+					onBlur={() => {
+						codeEditStart = undefined;
+					}}
 				/>
 			</label>
 			<datalist id="scheduling-capacity-code-defaults">

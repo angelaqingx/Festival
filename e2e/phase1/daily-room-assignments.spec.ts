@@ -69,13 +69,32 @@ test("staff save and clear room-day assignments without double-booking an adjudi
 	const soloId = await classPicker.getByRole("option").filter({ hasText: solo }).getAttribute("value");
 	if (!soloId) throw new Error("The solo class is missing from scheduling capacity.");
 	await classPicker.selectOption(soloId);
-	await page.getByRole("button", { name: "Edit class requirements" }).click();
+	const editClass = page.getByRole("button", { name: "Edit class requirements" });
+	await editClass.click();
 	const classEditor = page.getByRole("dialog", { name: solo, exact: true });
-	await classEditor.getByLabel("Scheduling class code").fill("PS.8-9");
-	await expect(classEditor.getByLabel("Playing minutes per entry")).toHaveValue("6");
+	const classCode = classEditor.getByLabel("Scheduling class code");
+	const playingMinutes = classEditor.getByLabel("Playing minutes per entry");
+	const oralMinutes = classEditor.getByLabel("Oral adjudication minutes per entry");
+	const saveClass = classEditor.getByRole("button", { name: "Save class requirements" });
+	await classCode.fill("PS.8-9");
+	await expect(playingMinutes).toHaveValue("6");
+	await playingMinutes.fill("9");
+	await oralMinutes.fill("7");
 	await classEditor.getByLabel("Required piano type").selectOption("grand");
 	await classEditor.getByLabel("Other instrument and room requirements").fill("Music stand");
-	await classEditor.getByRole("button", { name: "Save class requirements" }).click();
+	await saveClass.click();
+	await expect(classEditor).toBeHidden();
+
+	await editClass.click();
+	await classCode.press("End");
+	await classCode.press("Space");
+	await expect(playingMinutes).toHaveValue("9");
+	await expect(oralMinutes).toHaveValue("7");
+	await classCode.clear();
+	await classCode.pressSequentially("ps.8-9 ");
+	await expect(playingMinutes).toHaveValue("9");
+	await expect(oralMinutes).toHaveValue("7");
+	await saveClass.click();
 	await expect(classEditor).toBeHidden();
 
 	const editCapacity = roomCapacityRow.getByRole("button", { name: /Edit hours and equipment/ });
@@ -147,6 +166,15 @@ test("staff save and clear room-day assignments without double-booking an adjudi
 
 	await page.reload();
 	await expect(roomCapacityRow.getByRole("cell", { name: "215", exact: true })).toBeVisible();
+	await classPicker.selectOption(soloId);
+	await editClass.click();
+	await expect(classCode).toHaveValue("PS.8-9");
+	await expect(playingMinutes).toHaveValue("9");
+	await expect(oralMinutes).toHaveValue("7");
+	await classCode.fill("PS.10-11");
+	await expect(playingMinutes).toHaveValue("8");
+	await expect(oralMinutes).toHaveValue("6");
+	await classEditor.getByRole("button", { name: "Cancel" }).click();
 	await editCapacity.click();
 	await expect(verification).toBeChecked();
 	await capacityEditor.getByRole("button", { name: "Cancel" }).click();
