@@ -1,6 +1,7 @@
-import type {
-	SchedulingCapacityIssue,
-	SchedulingCapacityResponse,
+import {
+	resolveSchedulingClassDateWindow,
+	type SchedulingCapacityIssue,
+	type SchedulingCapacityResponse,
 } from "@festival/common";
 import { createMemo, For, Index, Show } from "solid-js";
 import { Button } from "../components/Button.js";
@@ -18,6 +19,22 @@ export function SchedulingCapacityReport(props: {
 	const review = () => props.data.review;
 	const classNames = createMemo(
 		() => new Map(props.data.classes.map((item) => [item.id, item])),
+	);
+	const classDateWindows = createMemo(
+		() =>
+			new Map(
+				props.data.config.classRules.map((rule) => {
+					const { earliestFinishDate, latestFinishDate } =
+						resolveSchedulingClassDateWindow(
+							rule,
+							review().wednesdayDeadlineDate,
+						);
+					return [
+						rule.classId,
+						describeFinishDates(earliestFinishDate, latestFinishDate),
+					];
+				}),
+			),
 	);
 	const confirmedClasses = createMemo(() =>
 		review().classes.filter((item) => item.confirmedCount > 0),
@@ -42,7 +59,10 @@ export function SchedulingCapacityReport(props: {
 			</p>
 			<Show when={review().wednesdayDeadlineDate}>
 				{(date) => (
-					<p>Concerto deadline for applicable codes: {date()}, inclusive.</p>
+					<p>
+						Applicable Concerto classes default to a latest finish date of{" "}
+						{date()}.
+					</p>
 				)}
 			</Show>
 			<CapacityIssues issues={reportIssues()} />
@@ -189,6 +209,9 @@ export function SchedulingCapacityReport(props: {
 												{classNames().get(item.classId)?.displayName ??
 													item.classId}
 											</small>
+											<Show when={classDateWindows().get(item.classId)}>
+												{(window) => <small>{window()}</small>}
+											</Show>
 										</th>
 										<td>
 											{classNames().get(item.classId)?.divisionName ??
@@ -247,4 +270,10 @@ function formatDuration(seconds: number) {
 	const minutes = Math.floor(seconds / 60);
 	const remaining = seconds % 60;
 	return remaining ? `${minutes} min ${remaining} sec` : `${minutes} min`;
+}
+
+function describeFinishDates(earliest: string | null, latest: string | null) {
+	if (earliest && latest) return `${earliest} through ${latest}`;
+	if (earliest) return `From ${earliest}`;
+	return latest ? `Through ${latest}` : "";
 }

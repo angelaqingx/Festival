@@ -185,4 +185,41 @@ test("staff save and clear room-day assignments without double-booking an adjudi
 	await expect(assign(mainHall, firstDay)).toBeVisible();
 	await expect(assign(mainHall, firstDay)).toBeFocused();
 	await expect(edit(recitalHall, nextDay)).toBeVisible();
+
+	const concertoId = await classPicker
+		.getByRole("option")
+		.filter({ hasText: concerto })
+		.getAttribute("value");
+	if (!concertoId) throw new Error("The concerto class is missing from scheduling capacity.");
+	const concertoEditor = page.getByRole("dialog", { name: concerto, exact: true });
+	const earliestFinish = concertoEditor.getByLabel("Earliest finish date");
+	const latestFinish = concertoEditor.getByLabel("Latest finish date");
+	const saveConcerto = concertoEditor.getByRole("button", {
+		name: "Save class requirements",
+	});
+	const openConcerto = async () => {
+		await classPicker.selectOption(concertoId);
+		await editClass.click();
+	};
+	await openConcerto();
+	await concertoEditor.getByLabel("Scheduling class code").fill("PC.16-17");
+	await expect(latestFinish).toHaveValue(nextDay);
+	await earliestFinish.fill(nextDay);
+	const thursday = "2026-11-12";
+	await latestFinish.fill(thursday);
+	await saveConcerto.click();
+	await expect(concertoEditor).toBeHidden();
+
+	await page.reload();
+	await openConcerto();
+	await expect(earliestFinish).toHaveValue(nextDay);
+	await expect(latestFinish).toHaveValue(thursday);
+	await latestFinish.fill("");
+	await saveConcerto.click();
+	await expect(concertoEditor).toBeHidden();
+
+	await page.reload();
+	await openConcerto();
+	await expect(earliestFinish).toHaveValue(nextDay);
+	await expect(latestFinish).toHaveValue("");
 });

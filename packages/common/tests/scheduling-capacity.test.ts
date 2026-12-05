@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { safeParse } from "valibot";
 import type { DailyRoomAssignmentsResponse } from "../src/daily-room-assignments.js";
 import {
 	evaluateSchedulingCapacity,
@@ -7,6 +8,7 @@ import {
 	type SchedulingCapacityInput,
 	type SchedulingCapacityRoomDay,
 	schedulingEquipmentFingerprint,
+	UpdateSchedulingCapacityConfigSchema,
 } from "../src/scheduling-capacity.js";
 import {
 	checkContiguousCapacity,
@@ -459,6 +461,10 @@ describe("scheduling resource and capacity validation", () => {
 		input.confirmedCounts[concerto.id] = 26;
 		const report = evaluateSchedulingCapacity(input);
 		expect(report.wednesdayDeadlineDate).toBe(wednesday);
+		expect(report.classes[0].eligibleRoomDays.map(({ date }) => date)).toEqual([
+			tuesday,
+			wednesday,
+		]);
 		expect(report.classes[0].wednesdayCapacityMinutes).toBe(880);
 		expect(report.classes[0].estimatedSeconds).toBeGreaterThanOrEqual(689 * 60);
 		expect(issueCodes(report.issues)).not.toContain(
@@ -470,6 +476,60 @@ describe("scheduling resource and capacity validation", () => {
 		expect(issueCodes(shortage.issues)).toContain(
 			"wednesday-concerto-capacity-exceeded",
 		);
+	});
+
+	it("counts both bounds of a custom class date range and excludes other room-days", () => {
+		const input = inputFor([tuesday, wednesday, thursday, "2027-04-16"]);
+		input.confirmedCounts[concerto.id] = 2;
+		input.config.classRules = [
+			{
+				...concertoRule,
+				earliestFinishDate: wednesday,
+				latestFinishDate: thursday,
+			},
+		];
+
+		const report = evaluateSchedulingCapacity(input);
+		expect(report.classes[0].eligibleRoomDays.map(({ date }) => date)).toEqual([
+			wednesday,
+			thursday,
+		]);
+		expect(report.classes[0].eligibleCapacityMinutes).toBe(880);
+		expect(report.divisions[0].eligibleCapacityMinutes).toBe(880);
+	});
+
+	it.each([
+		thursday,
+		null,
+	])("lets a Concerto use Thursday with an explicit latest date of %s", (latestFinishDate) => {
+		const input = inputFor([wednesday, thursday]);
+		input.schedule.assignments = input.schedule.assignments.filter(
+			({ date }) => date === thursday,
+		);
+		input.confirmedCounts[concerto.id] = 2;
+		input.config.classRules = [{ ...concertoRule, latestFinishDate }];
+
+		const report = evaluateSchedulingCapacity(input);
+		expect(report.classes[0].eligibleRoomDays.map(({ date }) => date)).toEqual([
+			thursday,
+		]);
+		expect(report.classes[0].wednesdayCapacityMinutes).toBeNull();
+		expect(report.classes[0].issues).toEqual([]);
+		expect(report.issues).toEqual([]);
+	});
+
+	it.each([
+		{ earliestFinishDate: thursday, latestFinishDate: wednesday },
+		{ earliestFinishDate: "2027-02-29", latestFinishDate: thursday },
+	])("rejects invalid class date bounds %o in a configuration revision", (dates) => {
+		const input = inputFor();
+		input.config.classRules = [{ ...concertoRule, ...dates }];
+		expect(
+			safeParse(UpdateSchedulingCapacityConfigSchema, {
+				expectedRevision: 1,
+				config: input.config,
+			}).success,
+		).toBe(false);
 	});
 
 	it("keeps a younger concerto without a Wednesday deadline eligible on Thursday", () => {
@@ -643,12 +703,17 @@ describe("scheduling resource and capacity validation", () => {
 		);
 	});
 
-	it("accepts a concerto group split into whole sections across Tuesday and Wednesday", () => {
+	it.each([
+		[{}, [tuesday, wednesday], true],
+		[{ earliestFinishDate: wednesday }, [wednesday], false],
+		[{ latestFinishDate: tuesday }, [tuesday], false],
+	] as const)("checks a whole-section split with date bounds %o", (dateWindow, eligibleDates, fits) => {
 		const input = inputFor([tuesday, wednesday]);
 		const splitRule = {
 			...concertoRule,
 			oralMinutes: 3.5,
 			allowTueWedSplit: true,
+			...dateWindow,
 		};
 		input.confirmedCounts[concerto.id] = 4;
 		input.config.classRules = [splitRule];
@@ -669,10 +734,20 @@ describe("scheduling resource and capacity validation", () => {
 
 		// Two 40-minute sections fit on separate days, with one final form.
 		const report = evaluateSchedulingCapacity(input);
-		expect(report.classes[0].estimatedSeconds).toBe(87 * 60);
-		expect(report.classes[0].issues).toEqual([]);
-		expect(report.divisions[0].issues).toEqual([]);
-		expect(report.issues).toEqual([]);
+		expect(report.classes[0].eligibleRoomDays.map(({ date }) => date)).toEqual(
+			eligibleDates,
+		);
+		expect(
+			issueCodes(report.classes[0].issues).includes(
+				"insufficient-class-capacity",
+			),
+		).toBe(!fits);
+		if (fits) {
+			expect(report.classes[0].estimatedSeconds).toBe(87 * 60);
+			expect(report.classes[0].issues).toEqual([]);
+			expect(report.divisions[0].issues).toEqual([]);
+			expect(report.issues).toEqual([]);
+		}
 	});
 
 	it.each([

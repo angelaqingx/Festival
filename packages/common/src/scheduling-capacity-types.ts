@@ -44,6 +44,8 @@ const classRule = v.pipe(
 		),
 		otherEquipment: v.pipe(v.string(), v.trim(), v.maxLength(300)),
 		allowTueWedSplit: v.boolean(),
+		earliestFinishDate: v.optional(v.nullable(calendarDateSchema)),
+		latestFinishDate: v.optional(v.nullable(calendarDateSchema)),
 	}),
 	v.check(
 		({ code, playingMinutes, oralMinutes }) =>
@@ -56,6 +58,13 @@ const classRule = v.pipe(
 		({ code, allowTueWedSplit }) =>
 			!allowTueWedSplit || isConcertoClassCode(code),
 		"Only Concerto classes may use a Tuesday/Wednesday split.",
+	),
+	v.check(
+		({ earliestFinishDate, latestFinishDate }) =>
+			!earliestFinishDate ||
+			!latestFinishDate ||
+			earliestFinishDate <= latestFinishDate,
+		"The earliest finish date must be on or before the latest finish date.",
 	),
 );
 

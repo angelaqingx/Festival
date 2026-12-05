@@ -2,6 +2,7 @@ import {
 	checkConcertoCapacity,
 	type EligibleResource,
 } from "./scheduling-capacity-concerto.js";
+import { resolveSchedulingClassDateWindow } from "./scheduling-capacity-date-window.js";
 import {
 	buildCapacityResources,
 	type CapacityResource,
@@ -27,13 +28,13 @@ import {
 	formatDurationSeconds,
 	isConcertoClassCode,
 	isWednesdayDate,
-	isWednesdayDeadlineCode,
 	SCHEDULING_CLASS_DEFAULTS,
 	schedulingSectionLimits,
 	schedulingSectionPartition,
 	schedulingSectionSeconds,
 } from "./scheduling-defaults.js";
 
+export { resolveSchedulingClassDateWindow } from "./scheduling-capacity-date-window.js";
 export {
 	effectiveRoomDay,
 	roomSatisfiesPianoRequirement,
@@ -92,8 +93,19 @@ function evaluateClass(
 			contiguousClaim: null,
 		};
 	}
-	const isWednesdayConcerto = isWednesdayDeadlineCode(rule.code);
 	const isConcerto = isConcertoClassCode(rule.code);
+	const { earliestFinishDate, latestFinishDate, missingWednesday, inverted } =
+		resolveSchedulingClassDateWindow(rule, deadline);
+	const isWednesdayConcerto =
+		isConcerto &&
+		(missingWednesday ||
+			Boolean(latestFinishDate && deadline && latestFinishDate <= deadline));
+	if (inverted) {
+		review.issues.push({
+			code: "invalid-class-date-range",
+			message: `${rule.code} has an earliest finish date (${earliestFinishDate}) after its latest finish date (${latestFinishDate}).`,
+		});
+	}
 	if (!catalogClass.isActive) {
 		review.issues.push({
 			code: "inactive-class",
@@ -151,10 +163,16 @@ function evaluateClass(
 		});
 	}
 
-	const eligible: EligibleResource[] = [];
+	const eligibleResources: EligibleResource[] = [];
 	for (const resource of resources) {
 		if (!resource.qualifiedClassIds.has(classId)) continue;
 		const { date, roomName, usableMinutes } = resource.review;
+		if (
+			missingWednesday ||
+			(earliestFinishDate !== null && date < earliestFinishDate) ||
+			(latestFinishDate !== null && date > latestFinishDate)
+		)
+			continue;
 		if (!roomSatisfiesPianoRequirement(resource.room, rule)) {
 			review.issues.push({
 				code: "equipment-incompatible",
@@ -199,14 +217,9 @@ function evaluateClass(
 							0,
 						),
 					);
-		eligible.push({ resource, minutes, maxEntries });
+		eligibleResources.push({ resource, minutes, maxEntries });
 	}
 
-	const eligibleResources = isWednesdayConcerto
-		? eligible.filter(
-				({ resource }) => deadline !== null && resource.review.date <= deadline,
-			)
-		: eligible;
 	review.eligibleRoomDays = eligibleResources.map(({ resource, minutes }) => ({
 		date: resource.review.date,
 		roomId: resource.review.roomId,
@@ -261,11 +274,15 @@ function evaluateClass(
 	}
 	if (isWednesdayConcerto) {
 		review.wednesdayCapacityMinutes = applicableCapacity;
-		if (!deadline || exceedsCapacity) {
+		if (missingWednesday || exceedsCapacity) {
+			const deadlineName =
+				latestFinishDate === deadline
+					? `Wednesday ${deadline}`
+					: latestFinishDate;
 			review.issues.push({
 				code: "wednesday-concerto-capacity-exceeded",
-				message: deadline
-					? `Concerto deadline Wednesday ${deadline}. ${capacityDetail}`
+				message: latestFinishDate
+					? `Concerto deadline ${deadlineName}. ${capacityDetail}`
 					: `${rule.code} requires a Wednesday deadline within the festival dates.`,
 			});
 		}

@@ -380,6 +380,9 @@ export function FestivalSchedulingCapacityPanel(props: {
 								{(draft) => (
 									<SchedulingCapacityClassEditor
 										rule={draft().rule}
+										wednesdayDeadlineDate={
+											draft().base.review.wednesdayDeadlineDate
+										}
 										onChange={(rule) => setEditor({ ...draft(), rule })}
 									/>
 								)}

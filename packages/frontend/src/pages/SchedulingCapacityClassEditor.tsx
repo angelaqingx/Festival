@@ -1,9 +1,12 @@
 import {
 	inferClassTypeFromCode,
+	isWednesdayDeadlineCode,
+	resolveSchedulingClassDateWindow,
 	SCHEDULING_CLASS_DEFAULTS,
 	type SchedulingCapacityConfig,
 } from "@festival/common";
 import { For, Show } from "solid-js";
+import { Button } from "../components/Button.js";
 
 type ClassRule = SchedulingCapacityConfig["classRules"][number];
 
@@ -13,6 +16,7 @@ function normalizeCode(code: string): string {
 
 export function SchedulingCapacityClassEditor(props: {
 	rule: ClassRule;
+	wednesdayDeadlineDate: string | null;
 	onChange: (rule: ClassRule) => void;
 }) {
 	let codeEditStart: ClassRule | undefined;
@@ -20,6 +24,8 @@ export function SchedulingCapacityClassEditor(props: {
 		SCHEDULING_CLASS_DEFAULTS.find(
 			(item) => item.code === normalizeCode(props.rule.code),
 		);
+	const dateWindow = () =>
+		resolveSchedulingClassDateWindow(props.rule, props.wednesdayDeadlineDate);
 
 	function changeCode(code: string) {
 		// Compare with the rule before typing so intermediate text cannot erase overrides.
@@ -101,6 +107,56 @@ export function SchedulingCapacityClassEditor(props: {
 					/>
 				</label>
 			</div>
+			<div class="scheduling-capacity-fields">
+				<label class="field">
+					<span>Earliest finish date</span>
+					<input
+						type="date"
+						value={dateWindow().earliestFinishDate ?? ""}
+						max={dateWindow().latestFinishDate ?? undefined}
+						onInput={(event) =>
+							props.onChange({
+								...props.rule,
+								earliestFinishDate: event.currentTarget.value || null,
+							})
+						}
+					/>
+				</label>
+				<label class="field">
+					<span>Latest finish date</span>
+					<input
+						type="date"
+						value={dateWindow().latestFinishDate ?? ""}
+						min={dateWindow().earliestFinishDate ?? undefined}
+						onInput={(event) =>
+							props.onChange({
+								...props.rule,
+								latestFinishDate: event.currentTarget.value || null,
+							})
+						}
+					/>
+				</label>
+			</div>
+			<p>Both dates are inclusive. Clear a date to remove that limit.</p>
+			<Show
+				when={
+					props.wednesdayDeadlineDate &&
+					isWednesdayDeadlineCode(props.rule.code) &&
+					!dateWindow().usesWednesdayDefault
+				}
+			>
+				<div>
+					<Button
+						type="button"
+						variant="secondary"
+						onClick={() =>
+							props.onChange({ ...props.rule, latestFinishDate: undefined })
+						}
+					>
+						Use Wednesday default
+					</Button>
+				</div>
+			</Show>
 			<div class="scheduling-capacity-fields">
 				<label class="field">
 					<span>Required piano type</span>
