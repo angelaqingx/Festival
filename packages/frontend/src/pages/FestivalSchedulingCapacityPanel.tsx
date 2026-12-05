@@ -18,7 +18,6 @@ import {
 import { Button } from "../components/Button.js";
 import { ApiError } from "../lib/api/client.js";
 import type { dailyRoomAssignmentsApi } from "../lib/api/daily-room-assignments.js";
-import { readSafeResource } from "../lib/readSafeResource.js";
 import { SchedulingCapacityClassEditor } from "./SchedulingCapacityClassEditor.js";
 import { SchedulingCapacityReport } from "./SchedulingCapacityReport.js";
 import {
@@ -58,7 +57,7 @@ export function FestivalSchedulingCapacityPanel(props: {
 		() => props.refresh,
 		async () => (await props.api()).getCapacity(),
 	);
-	const data = () => readSafeResource(capacity);
+	const data = () => (capacity.error ? undefined : capacity.latest);
 	const [chosenClass, setChosenClass] = createSignal("");
 	const [editor, setEditor] = createSignal<Editor>();
 	const [saving, setSaving] = createSignal(false);

@@ -9,7 +9,6 @@ import { AccessDeniedPanel } from "../components/AccessDeniedPanel.js";
 import { Button } from "../components/Button.js";
 import { ApiError } from "../lib/api/client.js";
 import { dailyRoomAssignmentsApi } from "../lib/api/daily-room-assignments.js";
-import { readSafeResource } from "../lib/readSafeResource.js";
 import { buildFestivalAdminPath } from "../lib/routes.js";
 import { FestivalRoomAssignmentGrid } from "./FestivalRoomAssignmentGrid.js";
 import { FestivalSchedulingCapacityPanel } from "./FestivalSchedulingCapacityPanel.js";
@@ -53,7 +52,7 @@ export function FestivalRoomAssignmentsPage(props: {
 		},
 		async ({ admin }) => (await api(admin)).getCapacity(),
 	);
-	const setup = () => readSafeResource(roomSetup);
+	const setup = () => (roomSetup.error ? undefined : roomSetup.latest);
 	const adjudicators = createMemo(
 		() => new Map(setup()?.adjudicators.map((judge) => [judge.id, judge])),
 	);
@@ -89,7 +88,8 @@ export function FestivalRoomAssignmentsPage(props: {
 		const draft = editor();
 		return draft?.mode === "assignment" ? draft : undefined;
 	};
-	const capacityData = () => readSafeResource(capacitySummary);
+	const capacityData = () =>
+		capacitySummary.error ? undefined : capacitySummary.latest;
 
 	function openEditor(draft: Editor, button: HTMLButtonElement) {
 		opener = button;
@@ -118,15 +118,10 @@ export function FestivalRoomAssignmentsPage(props: {
 		opener = undefined;
 		setEditor(undefined);
 		if (target) {
-			requestAnimationFrame(() => {
-				requestAnimationFrame(() => {
-					if (dialog.open) return;
-					const button = target.id
-						? document.getElementById(target.id)
-						: target;
-					button?.focus();
-				});
-			});
+			const button = target.isConnected
+				? target
+				: document.getElementById(target.id);
+			button?.focus();
 		}
 	}
 
@@ -227,8 +222,8 @@ export function FestivalRoomAssignmentsPage(props: {
 				);
 				setNotice("Adjudicator saved.");
 			}
-			dismissEditor();
 			setCapacityRefresh((version) => version + 1);
+			dismissEditor();
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Could not save changes.");
 			if (err instanceof ApiError && err.status === 409) {
@@ -268,7 +263,7 @@ export function FestivalRoomAssignmentsPage(props: {
 							<p role="status">{notice()}</p>
 							<RoomAssignmentSummaryCards
 								schedule={data()}
-								capacity={readSafeResource(capacitySummary)}
+								capacity={capacityData()}
 								loading={capacitySummary.loading}
 								failed={Boolean(capacitySummary.error)}
 								onRetry={() => void refetchCapacitySummary()}
