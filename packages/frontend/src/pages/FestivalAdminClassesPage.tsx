@@ -199,7 +199,7 @@ export function FestivalAdminClassesPage(props: {
 				</section>
 			</Show>
 			<Show when={readyFestival()}>
-				<section class="panel flow-panel">
+				<section class="panel flow-panel festival-classes-panel">
 					<header class="admin-page-header">
 						<div>
 							<h2>{readyFestival()?.festival.name} classes</h2>
