@@ -243,6 +243,113 @@ function mountViewSignal(
 	return { mounted, setActiveView };
 }
 
+describe("registration workspace actions", () => {
+	it("shows one View Cart action in the heading when there are items to review", async () => {
+		installBrowserStubs("/org/pafe/festival/spring-2026/register");
+		installRegistrationMocks();
+		const app = setupControllerWithWorkspace();
+		const navigated: string[] = [];
+		app.navigate = (path: string) => {
+			navigated.push(path);
+		};
+		const { mounted } = mountViewSignal(app, { view: "workspace" });
+		const cart = app.parentRegistration.workspace("pafe", "spring-2026").cart;
+		const cartButtons = () =>
+			allEls(mounted.root).filter(
+				(el) =>
+					el.tag === "button" &&
+					textOf(el).trim().toLowerCase() === "view cart",
+			);
+
+		try {
+			await flush();
+			expect(mounted.boundaryErrors).toEqual([]);
+			expect(cartButtons()).toHaveLength(0);
+
+			cart.addItem({
+				childId: "child-1",
+				childName: "Alice",
+				divisionId: "div-1",
+				divisionName: "Piano",
+				teacherId: "teacher-1",
+				teacherName: "Dr. Smith",
+				classId: "cls-1",
+				className: "Junior Solo",
+				priceCents: 4500,
+				pieces: [{ title: "Minuet", composer: "Bach", durationSeconds: 135 }],
+			});
+			await flush();
+
+			const [cartButton] = cartButtons();
+			expect(cartButtons()).toHaveLength(1);
+			expect(
+				allEls(mounted.root).some(
+					(el) => el.tag === "header" && allEls(el).includes(cartButton),
+				),
+			).toBe(true);
+			const row = allEls(mounted.root).find(
+				(el) => el.tag === "article" && textOf(el).includes("Junior Solo"),
+			);
+			if (!row) throw new Error("Expected the Junior Solo class row.");
+			expect(textOf(row)).toContain("In cart");
+			expect(allEls(row).some((el) => el.tag === "button")).toBe(false);
+			(cartButton.props.onClick as () => void)();
+			expect(navigated).toEqual([
+				"/org/pafe/festival/spring-2026/register/cart",
+			]);
+		} finally {
+			mounted.dispose();
+		}
+	});
+
+	it("replaces the registration link with a static label for an active waitlist entry", async () => {
+		installBrowserStubs("/org/pafe/festival/spring-2026/register");
+		installRegistrationMocks();
+		apiMocks.evaluateRegistrationEligibility = async (
+			_slug: string,
+			_festivalSlug: string,
+			items: Array<{ id?: string; childId: string; festivalClassId: string }>,
+		) => ({
+			results: items.map((item) => ({
+				lineItemId: item.id,
+				childId: item.childId,
+				festivalClassId: item.festivalClassId,
+				isEligible: false,
+				eligible: false,
+				reasonCode: "ALREADY_REGISTERED",
+			})),
+		});
+		apiMocks.listFestivalWaitlistEntries = async () => ({
+			entries: [
+				{
+					id: "waitlist-entry-1",
+					festivalClassId: "cls-1",
+					childId: "child-1",
+					status: "active",
+					joinedAt: "2026-04-27T12:00:00.000Z",
+				},
+			],
+		});
+		const app = setupControllerWithWorkspace();
+		const { mounted } = mountViewSignal(app, { view: "workspace" });
+
+		try {
+			await flush();
+			expect(mounted.boundaryErrors).toEqual([]);
+			const row = allEls(mounted.root).find(
+				(el) => el.tag === "article" && textOf(el).includes("Junior Solo"),
+			);
+			if (!row) throw new Error("Expected the Junior Solo class row.");
+			expect(textOf(row)).toContain("Waitlist confirmed");
+			expect(
+				allEls(row).some((el) => el.tag === "button" || el.tag === "a"),
+			).toBe(false);
+		} finally {
+			mounted.dispose();
+		}
+	});
+});
+
 describe("Issue #505: registration draft preservation", () => {
 	it("preserves unsaved class registration fields across tab switch visibilitychange, focus, and pageshow", async () => {
 		installBrowserStubs("/org/pafe/festival/spring-2026/register/class/cls-1");

@@ -1,4 +1,4 @@
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, For, Match, Show, Switch } from "solid-js";
 import { Button } from "../../components/Button.js";
 import { FestivalPieceEditor } from "../../components/FestivalPieceEditor.js";
 import { FestivalRegistrationCartView } from "../../components/FestivalRegistrationCartView.js";
@@ -6,10 +6,7 @@ import { FestivalRegistrationContext } from "../../components/FestivalRegistrati
 import { FestivalRegistrationPerformanceOptions } from "../../components/FestivalRegistrationPerformanceOptions.js";
 import { FestivalWaitlistCard } from "../../components/FestivalWaitlistCard.js";
 import { customerFestivalRegistrationSignInPath } from "../../lib/api.js";
-import {
-	buildFestivalCartPath,
-	buildFestivalRegistrationClassPath,
-} from "../../lib/routes.js";
+import { buildFestivalRegistrationClassPath } from "../../lib/routes.js";
 import {
 	doesClassRequireConcerto,
 	isInstrumentSelectionValid,
@@ -82,84 +79,49 @@ function ClassRowActionButton(props: {
 	page: FestivalClassRegistrationPageProps;
 	state: FestivalRegistrationPageState;
 	classId: string;
+	status: string;
 }) {
 	const { page, state } = props;
-	const rowStatus = () => state.status(props.classId);
+	const isWaitlist = () => props.status === "Waitlist";
 	return (
-		<Show
-			when={rowStatus() === "In cart"}
-			fallback={
-				<Show
-					when={rowStatus() === "Purchased"}
-					fallback={
-						<Show
-							when={state.classOptionEligibility.isWaitlist(props.classId)}
-							fallback={
-								<Button
-									type="button"
-									disabled={
-										state.isRegistrationBlocked() ||
-										!state.classOptionEligibility.isEligible(props.classId) ||
-										state.options.classesLoading()
-									}
-									onClick={() =>
-										page.app.navigate(
-											buildFestivalRegistrationClassPath(
-												page.slug,
-												page.festivalSlug,
-												props.classId,
-											),
-										)
-									}
-								>
-									Register
-								</Button>
-							}
-						>
-							<Button
-								type="button"
-								variant="secondary"
-								disabled={
-									state.isRegistrationBlocked() ||
-									state.options.classesLoading()
-								}
-								onClick={() =>
-									page.app.navigate(
-										buildFestivalRegistrationClassPath(
-											page.slug,
-											page.festivalSlug,
-											props.classId,
-										),
-									)
-								}
-							>
-								Join Waitlist
-							</Button>
-						</Show>
-					}
+		<Switch>
+			<Match when={props.status === "Purchased"}>
+				<Button
+					type="button"
+					variant="secondary"
+					onClick={() => page.app.navigate(`/org/${page.slug}/account/classes`)}
 				>
-					<Button
-						type="button"
-						variant="secondary"
-						onClick={() =>
-							page.app.navigate(`/org/${page.slug}/account/classes`)
-						}
-					>
-						View registration
-					</Button>
-				</Show>
-			}
-		>
-			<Button
-				type="button"
-				variant="secondary"
-				onClick={() =>
-					page.app.navigate(buildFestivalCartPath(page.slug, page.festivalSlug))
+					View registration
+				</Button>
+			</Match>
+			<Match
+				when={
+					props.status !== "In cart" && props.status !== "Waitlist confirmed"
 				}
 			>
-				View cart
-			</Button>
-		</Show>
+				<Button
+					type="button"
+					variant={isWaitlist() ? "secondary" : "primary"}
+					disabled={
+						state.isRegistrationBlocked() ||
+						state.options.classesLoading() ||
+						(!isWaitlist() &&
+							!state.classOptionEligibility.isEligible(props.classId))
+					}
+					onClick={() =>
+						page.app.navigate(
+							buildFestivalRegistrationClassPath(
+								page.slug,
+								page.festivalSlug,
+								props.classId,
+							),
+						)
+					}
+				>
+					{isWaitlist() ? "Join Waitlist" : "Register"}
+				</Button>
+			</Match>
+		</Switch>
 	);
 }
 
@@ -171,14 +133,21 @@ function WorkspaceClassRow(props: {
 		: never;
 }) {
 	const { state, cls } = props;
-	const rowStatus = () => state.status(cls.id);
+	const rowStatus = () => {
+		const status = state.status(cls.id);
+		return status !== "In cart" &&
+			!state.isPurchased(cls.id) &&
+			state.isWaitlistConfirmed(cls.id)
+			? "Waitlist confirmed"
+			: status;
+	};
 	return (
 		<article class="parent-list-row">
 			<div class="parent-row-main">
 				<div class="parent-row-heading">
 					<h3>{cls.displayName}</h3>
 					<span
-						class={`parent-badge ${rowStatus() === "Available" ? "parent-status-available" : rowStatus() === "Waitlist" ? "parent-status-waitlist" : "parent-status-neutral"}`}
+						class={`parent-badge ${rowStatus() === "Available" || rowStatus() === "Waitlist confirmed" ? "parent-status-available" : rowStatus() === "Waitlist" ? "parent-status-waitlist" : "parent-status-neutral"}`}
 					>
 						{rowStatus()}
 					</span>
@@ -194,7 +163,8 @@ function WorkspaceClassRow(props: {
 						!state.classOptionEligibility.isEligible(cls.id) &&
 						rowStatus() !== "In cart" &&
 						rowStatus() !== "Purchased" &&
-						rowStatus() !== "Waitlist"
+						rowStatus() !== "Waitlist" &&
+						rowStatus() !== "Waitlist confirmed"
 					}
 				>
 					<p class="muted">
@@ -216,6 +186,7 @@ function WorkspaceClassRow(props: {
 					page={props.page}
 					state={state}
 					classId={cls.id}
+					status={rowStatus()}
 				/>
 			</div>
 		</article>
@@ -238,15 +209,18 @@ export function FestivalRegistrationWorkspaceView(
 			eligibilityLoading: state.classOptionEligibility.isEvaluating(),
 			eligibilityError: state.classOptionEligibility.error(),
 			workspaceClasses: state.selectedTeacherId()
-				? state.eligibleClasses().map((cls) => ({
-						classId: cls.id,
-						className: cls.displayName,
-						info: state.classOptionEligibility.getOption(cls.id),
-						isWaitlist: state.classOptionEligibility.isWaitlist(cls.id),
-						isRegistrationOpen: cls.isRegistrationOpen,
-						isPurchased: state.isPurchased(cls.id),
-						inCart: state.cart.hasItem(state.selectedChildId(), cls.id),
-					}))
+				? state
+						.eligibleClasses()
+						.filter((cls) => !state.isWaitlistConfirmed(cls.id))
+						.map((cls) => ({
+							classId: cls.id,
+							className: cls.displayName,
+							info: state.classOptionEligibility.getOption(cls.id),
+							isWaitlist: state.classOptionEligibility.isWaitlist(cls.id),
+							isRegistrationOpen: cls.isRegistrationOpen,
+							isPurchased: state.isPurchased(cls.id),
+							inCart: state.cart.hasItem(state.selectedChildId(), cls.id),
+						}))
 				: undefined,
 		}),
 	);
@@ -257,9 +231,6 @@ export function FestivalRegistrationWorkspaceView(
 				isInCart={(childId, classId) => state.cart.hasItem(childId, classId)}
 				isBlocked={state.isRegistrationBlocked()}
 				onCompleteOffer={state.startOfferCompletion}
-				onViewCart={() =>
-					page.app.navigate(buildFestivalCartPath(page.slug, page.festivalSlug))
-				}
 			/>
 			<FestivalRegistrationContext page={page} state={state} />
 			<RegistrationBlockersPanel

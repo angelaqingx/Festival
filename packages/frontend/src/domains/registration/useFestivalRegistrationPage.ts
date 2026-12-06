@@ -217,14 +217,14 @@ export function useFestivalRegistrationPage(
 		csrfToken: getCsrf,
 		cart,
 	});
-	const { sessionProfile, currentWaitlistEntry, handleWaitlistEntryChanged } =
-		useRegistrationWaitlist({
-			slug: props.slug,
-			festivalSlug: props.festivalSlug,
-			isAuthenticated: authenticated,
-			selectedClassId: () => waitlistTarget()?.classId ?? selectedClassId(),
-			selectedChildId: () => waitlistTarget()?.childId ?? selectedChildId(),
-		});
+	const waitlist = useRegistrationWaitlist({
+		slug: props.slug,
+		festivalSlug: props.festivalSlug,
+		isAuthenticated: authenticated,
+		selectedClassId,
+		selectedChildId,
+		waitlistTarget,
+	});
 	const dismissWaitlist = () => setWaitlistTarget(null);
 	const selectHandlers = createRegistrationSelectHandlers(
 		setSelectedChildId,
@@ -274,7 +274,7 @@ export function useFestivalRegistrationPage(
 		selectedClassId,
 		waitlistTarget,
 		isSharedWaitlistMode,
-		hasWaitlistEntry: () => currentWaitlistEntry()?.status === "active",
+		hasWaitlistEntry: () => Boolean(waitlist.currentWaitlistEntry()),
 		dismissWaitlist,
 		isAdding,
 		isSubmittingCheckout,
@@ -379,7 +379,7 @@ export function useFestivalRegistrationPage(
 		pieces,
 		pieceDirty,
 		isRegistrationBlocked,
-		onEntryChanged: handleWaitlistEntryChanged,
+		onEntryChanged: waitlist.handleWaitlistEntryChanged,
 		clearWaitlistDraft: completeClassWaitlist,
 	});
 	const checkoutHandlers = createCheckoutRecoveryHandlers({
@@ -474,9 +474,7 @@ export function useFestivalRegistrationPage(
 		selectedDivisionName,
 		classOptionEligibility,
 		eligibility,
-		sessionProfile,
-		currentWaitlistEntry,
-		handleWaitlistEntryChanged,
+		...waitlist,
 		selectHandlers,
 		getCsrf,
 		isPurchased,

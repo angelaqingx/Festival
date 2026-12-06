@@ -10,7 +10,6 @@ export interface AvailableOffersSectionProps {
 	isInCart: (childId: string, classId: string) => boolean;
 	isBlocked: boolean;
 	onCompleteOffer: (offer: CustomerRegistrationWithPhase3) => void;
-	onViewCart: () => void;
 }
 
 export function AvailableOffersSection(props: AvailableOffersSectionProps) {
@@ -43,8 +42,14 @@ export function AvailableOffersSection(props: AvailableOffersSectionProps) {
 										<h3>
 											{offer.festivalClass?.displayName ?? "Offered class"}
 										</h3>
-										<span class="parent-badge parent-status-available">
-											Offer available
+										<span
+											class="parent-badge"
+											classList={{
+												"parent-status-available": !inCart(),
+												"parent-status-neutral": inCart(),
+											}}
+										>
+											{inCart() ? "In cart" : "Offer available"}
 										</span>
 									</div>
 									<p class="muted">
@@ -58,18 +63,7 @@ export function AvailableOffersSection(props: AvailableOffersSectionProps) {
 									<Show when={offer.festivalClass?.price}>
 										<strong>${offer.festivalClass?.price}</strong>
 									</Show>
-									<Show
-										when={!inCart()}
-										fallback={
-											<Button
-												type="button"
-												variant="secondary"
-												onClick={() => props.onViewCart()}
-											>
-												View cart
-											</Button>
-										}
-									>
+									<Show when={!inCart()}>
 										<Button
 											type="button"
 											disabled={props.isBlocked}
