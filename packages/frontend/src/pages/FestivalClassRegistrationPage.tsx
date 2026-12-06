@@ -5,9 +5,9 @@ import { useCustomerIdentity } from "../domains/customer/CustomerIdentityContext
 import {
 	FestivalRegistrationCartSection,
 	FestivalRegistrationClassView,
-	FestivalRegistrationWaitlistPanel,
 	FestivalRegistrationWorkspaceView,
 } from "../domains/registration/FestivalRegistrationForm.js";
+import { FestivalRegistrationWaitlistPanel } from "../domains/registration/FestivalRegistrationWaitlistPanel.js";
 import {
 	type FestivalClassRegistrationPageProps,
 	type FestivalRegistrationPageState,
