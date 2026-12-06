@@ -132,12 +132,9 @@ function WorkspaceClassRow(props: {
 }) {
 	const { state, cls } = props;
 	const rowStatus = () => {
-		const status = state.status(cls.id);
-		return status !== "In cart" &&
-			!state.isPurchased(cls.id) &&
-			state.isWaitlistConfirmed(cls.id)
+		return !state.isPurchased(cls.id) && state.isWaitlistConfirmed(cls.id)
 			? "Waitlist confirmed"
-			: status;
+			: state.status(cls.id);
 	};
 	return (
 		<article class="parent-list-row">
@@ -389,7 +386,7 @@ export function FestivalRegistrationClassView(props: RegistrationViewProps) {
 						<div class="parent-class-registration-main">
 							<fieldset
 								class="parent-registration-controls"
-								disabled={state.isAdding()}
+								disabled={state.isAdding() || state.hasJoinedClassWaitlist()}
 							>
 								<FestivalRegistrationPerformanceOptions
 									instruments={state.instruments()}
@@ -427,6 +424,7 @@ export function FestivalRegistrationClassView(props: RegistrationViewProps) {
 											: undefined
 									}
 									onDirtyChange={state.setPieceDirty}
+									readOnly={state.hasJoinedClassWaitlist()}
 								/>
 							</fieldset>
 							<Show

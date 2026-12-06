@@ -250,6 +250,14 @@ function createRegistrationServices(params: {
 						commerceRepository.countConfirmedClassEntitlements(orgId, classId),
 					entitlementRepository: commerceRepository,
 					repertoire: repertoireRepository,
+					classRegistrations: classRegistrationService,
+					withMutationLock:
+						repositories.waitlistRepository instanceof
+							InMemoryWaitlistRepository &&
+						repositories.classRegistrationRepository instanceof
+							InMemoryClassRegistrationRepository
+							? withInMemoryCapacityLock
+							: undefined,
 				})
 			: undefined);
 	return { classRegistrationService, waitlistService };

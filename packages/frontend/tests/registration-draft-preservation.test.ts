@@ -244,6 +244,19 @@ function mountViewSignal(
 }
 
 describe("registration workspace actions", () => {
+	const juniorSoloCartItem = {
+		childId: "child-1",
+		childName: "Alice",
+		divisionId: "div-1",
+		divisionName: "Piano",
+		teacherId: "teacher-1",
+		teacherName: "Dr. Smith",
+		classId: "cls-1",
+		className: "Junior Solo",
+		priceCents: 4500,
+		pieces: [{ title: "Minuet", composer: "Bach", durationSeconds: 135 }],
+	};
+
 	it("shows one View Cart action in the heading when there are items to review", async () => {
 		installBrowserStubs("/org/pafe/festival/spring-2026/register");
 		installRegistrationMocks();
@@ -266,18 +279,7 @@ describe("registration workspace actions", () => {
 			expect(mounted.boundaryErrors).toEqual([]);
 			expect(cartButtons()).toHaveLength(0);
 
-			cart.addItem({
-				childId: "child-1",
-				childName: "Alice",
-				divisionId: "div-1",
-				divisionName: "Piano",
-				teacherId: "teacher-1",
-				teacherName: "Dr. Smith",
-				classId: "cls-1",
-				className: "Junior Solo",
-				priceCents: 4500,
-				pieces: [{ title: "Minuet", composer: "Bach", durationSeconds: 135 }],
-			});
+			cart.addItem(juniorSoloCartItem);
 			await flush();
 
 			const [cartButton] = cartButtons();
@@ -302,7 +304,7 @@ describe("registration workspace actions", () => {
 		}
 	});
 
-	it("replaces the registration link with a static label for an active waitlist entry", async () => {
+	it("shows a confirmed waitlist as a static label even when the class is in the cart", async () => {
 		installBrowserStubs("/org/pafe/festival/spring-2026/register");
 		installRegistrationMocks();
 		apiMocks.evaluateRegistrationEligibility = async (
@@ -332,6 +334,7 @@ describe("registration workspace actions", () => {
 		});
 		const app = setupControllerWithWorkspace();
 		const { mounted } = mountViewSignal(app, { view: "workspace" });
+		const cart = app.parentRegistration.workspace("pafe", "spring-2026").cart;
 
 		try {
 			await flush();
@@ -341,6 +344,17 @@ describe("registration workspace actions", () => {
 			);
 			if (!row) throw new Error("Expected the Junior Solo class row.");
 			expect(textOf(row)).toContain("Waitlist confirmed");
+			expect(
+				allEls(row).some((el) => el.tag === "button" || el.tag === "a"),
+			).toBe(false);
+
+			cart.addItem(juniorSoloCartItem);
+			await flush();
+
+			expect(cart.hasItem("child-1", "cls-1")).toBe(true);
+			expect(findButtonByText(mounted.root, "View Cart")).toBeDefined();
+			expect(textOf(row)).toContain("Waitlist confirmed");
+			expect(textOf(row)).not.toContain("In cart");
 			expect(
 				allEls(row).some((el) => el.tag === "button" || el.tag === "a"),
 			).toBe(false);
@@ -863,6 +877,8 @@ describe("Issue #505: registration draft preservation", () => {
 				errorMessage,
 			);
 			expect(findByTestId("registration-waitlist-success")).toBeUndefined();
+			expect(findButtonByText(mounted.root, "Edit piece 1")).toBeDefined();
+			expect(findButtonByText(mounted.root, "Save piece")).toBeDefined();
 
 			submit({ preventDefault: () => undefined });
 			await flush();
@@ -880,6 +896,29 @@ describe("Issue #505: registration draft preservation", () => {
 			expect(
 				elements.some((el) => el.props["data-blocker-category"] === "capacity"),
 			).toBe(false);
+			const performanceDetails = elements.find(
+				(el) =>
+					el.tag === "fieldset" &&
+					el.props.class === "parent-registration-controls",
+			);
+			if (!performanceDetails) {
+				throw new Error("Expected the performance details fieldset.");
+			}
+			expect(performanceDetails.props.disabled).toBe(true);
+			expect(
+				findById(performanceDetails, "registration-instrument"),
+			).toBeDefined();
+			expect(
+				findById(performanceDetails, "registration-accompanist"),
+			).toBeDefined();
+			const savedPiece = allEls(performanceDetails).find(
+				(el) => el.tag === "article" && textOf(el).includes("Minuet"),
+			);
+			if (!savedPiece) throw new Error("Expected the saved Minuet piece card.");
+			expect(textOf(savedPiece)).toContain("Bach");
+			for (const label of ["Edit piece 1", "Add another piece", "Save piece"]) {
+				expect(findButtonByText(performanceDetails, label)).toBeUndefined();
+			}
 			expect(mounted.boundaryErrors).toEqual([]);
 		} finally {
 			mounted.dispose();
