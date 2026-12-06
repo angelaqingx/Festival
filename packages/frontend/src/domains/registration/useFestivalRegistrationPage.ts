@@ -34,11 +34,13 @@ import {
 	type WaitlistTarget,
 } from "./registrationPageActions.js";
 import {
+	createBirthdayDraftHelpers,
 	createCheckoutRestartRef,
 	createRegistrationResources,
 	createResumePendingCheckoutHandler,
 	setupLeaveAndRedirectGuards,
 	setupRestartDiscoveryEffect,
+	setupStaleSelectionCleanup,
 } from "./registrationPageEffects.js";
 import { useSharedFormWaitlist } from "./registrationWaitlistAction.js";
 import { useOfferCompletion } from "./useOfferCompletion.js";
@@ -136,16 +138,8 @@ export function useFestivalRegistrationPage(
 		cd.setPieceDraft(draft);
 		cd.setActivePieceIndex(activeIndex);
 	};
-	const birthdayDraft = () =>
-		selectedChildId() ? workspace.birthdayDraft(selectedChildId()) : "";
-	const setBirthdayDraft = (value: string) => {
-		if (selectedChildId()) workspace.setBirthdayDraft(selectedChildId(), value);
-	};
-	const clearBirthdayDraft = (childId: string, submittedBirthdate: string) => {
-		if (childId && workspace.birthdayDraft(childId) === submittedBirthdate) {
-			workspace.setBirthdayDraft(childId, "");
-		}
-	};
+	const { birthdayDraft, setBirthdayDraft, clearBirthdayDraft } =
+		createBirthdayDraftHelpers(workspace, selectedChildId);
 	const checkoutRestartReference = createCheckoutRestartRef(
 		cart,
 		props.festivalSlug,
@@ -187,6 +181,9 @@ export function useFestivalRegistrationPage(
 		workspace,
 		navigate: props.app.navigate,
 	});
+	setupStaleSelectionCleanup(divisions, options, workspace, () =>
+		Boolean(offerCompletion.completingOffer()),
+	);
 	const { children, teachers, eligibleClasses, accompanists, loadChildren } =
 		options;
 	const selectedChild = () => findById(children(), selectedChildId());
@@ -239,7 +236,9 @@ export function useFestivalRegistrationPage(
 		!waitlistTarget() &&
 		Boolean(selectedClass()) &&
 		!offerCompletion.completingOffer() &&
-		(capacityChanged() || classOptionEligibility.isWaitlist(selectedClassId()));
+		(capacityChanged() ||
+			classOptionEligibility.isWaitlist(selectedClassId()) ||
+			Boolean(waitlist.currentWaitlistEntry()));
 	const clearForm = () => {
 		const draft = currentClassDraft();
 		formRevision++;
@@ -253,6 +252,7 @@ export function useFestivalRegistrationPage(
 		setPieceDirty(false);
 	};
 
+	let getIsSubmittingWaitlist = () => false;
 	const {
 		hasJoinedClassWaitlist,
 		classWaitlistJustSubmitted,
@@ -278,6 +278,7 @@ export function useFestivalRegistrationPage(
 		dismissWaitlist,
 		isAdding,
 		isSubmittingCheckout,
+		isSubmittingWaitlist: () => getIsSubmittingWaitlist(),
 		isHandingOff: () => handingOff,
 		setCheckoutError,
 	});
@@ -382,6 +383,7 @@ export function useFestivalRegistrationPage(
 		onEntryChanged: waitlist.handleWaitlistEntryChanged,
 		clearWaitlistDraft: completeClassWaitlist,
 	});
+	getIsSubmittingWaitlist = sharedFormWaitlist.isSubmitting;
 	const checkoutHandlers = createCheckoutRecoveryHandlers({
 		slug: props.slug,
 		festivalSlug: props.festivalSlug,

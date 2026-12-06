@@ -143,6 +143,7 @@ export interface RegistrationCartState {
 	addItem: (input: AddRegistrationCartItemInput) => RegistrationCartItem;
 	removeItem: (lineId: string) => void;
 	removeItems: (lineIds: string[]) => void;
+	hydrateItems: (items: RegistrationCartItem[]) => void;
 	clearCart: () => void;
 	getCheckoutIdempotencyKey: () => string;
 	checkoutSubmission: () => RegistrationCheckoutSubmission | null;
@@ -168,6 +169,8 @@ export interface RegistrationCheckoutSubmission {
 export interface RegistrationCartOptions {
 	slug?: string;
 	festivalSlug?: string;
+	onItemsChange?: (items: RegistrationCartItem[]) => void;
+	onCheckoutComplete?: (remainingItems: RegistrationCartItem[]) => void;
 }
 
 export function createRegistrationCart(
@@ -236,6 +239,7 @@ export function createRegistrationCart(
 			setLastRestoredRecoveryReference(recoveryReference);
 			setItems((current) => [...current, ...missing]);
 		});
+		options?.onItemsChange?.(items());
 	}
 	function completeCheckout(submission: RegistrationCheckoutSubmission) {
 		const submitted = new Set(submission.lineIds);
@@ -245,6 +249,7 @@ export function createRegistrationCart(
 		if (checkoutSubmission() === submission) releaseCheckout();
 		clearCheckoutKey();
 		setLastRestoredRecoveryReference(null);
+		options?.onCheckoutComplete?.(items());
 	}
 	function assertEditable() {
 		if (checkoutSubmission())
@@ -274,6 +279,13 @@ export function createRegistrationCart(
 	}
 	function updateItems(next: RegistrationCartItem[]) {
 		setItems(next);
+		options?.onItemsChange?.(next);
+	}
+
+	function hydrateItems(next: RegistrationCartItem[]) {
+		if (items().length === 0 && !checkoutSubmission() && next.length > 0) {
+			setItems(next);
+		}
 	}
 
 	const itemCount = () => items().length;
@@ -330,6 +342,7 @@ export function createRegistrationCart(
 		checkoutKey = "";
 		replacementCheckoutKey = null;
 		setLastRestoredRecoveryReference(null);
+		options?.onItemsChange?.([]);
 	}
 
 	return {
@@ -341,6 +354,7 @@ export function createRegistrationCart(
 		addItem,
 		removeItem,
 		removeItems,
+		hydrateItems,
 		clearCart,
 		getCheckoutIdempotencyKey,
 		checkoutSubmission,
