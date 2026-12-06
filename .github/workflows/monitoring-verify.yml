@@ -582,8 +582,8 @@ jobs:
             http://festival-cloud-frontend-1/api/admin/quiet \
             http://festival-cloud-frontend-1/api/burst
 
-          echo "Waiting 45s for end-to-end scrape and remote_write..."
-          sleep 45
+          echo "Waiting 70s for end-to-end scrape and remote_write..."
+          sleep 70
 
           query_prom() {
             local expr="$1"
@@ -619,6 +619,25 @@ jobs:
           PY
           done
 
+          dropped_query='{__name__=~"pg_stat(io)?_user_tables_.*"}'
+          query_prom "$dropped_query" > /tmp/monitoring-verify-out/prom-query-dropped.json
+          python3 - <<'PY' "$dropped_query" /tmp/monitoring-verify-out/prom-query-dropped.json
+          import json
+          import sys
+
+          expr = sys.argv[1]
+          with open(sys.argv[2], encoding="utf-8") as fh:
+              raw = fh.read()
+          data = json.loads(raw)
+          if data.get("status") != "success":
+              sys.exit(f"ERROR: Prometheus query failed for {expr}: {raw}")
+          results = data.get("data", {}).get("result", [])
+          if results:
+              sample_names = sorted({r.get("metric", {}).get("__name__", "<unnamed>") for r in results})[:5]
+              sys.exit(f"ERROR: Expected 0 series for dropped selector {expr}, got {len(results)} (e.g. {sample_names})")
+          print(f"  OK {expr} -> 0 series (dropped as expected)")
+          PY
+
           # Sample steady-state stats before outage
           alloy_cid="$(docker compose --env-file /tmp/monitoring-test/.env -f /tmp/monitoring-test/compose.yml ps -q alloy)"
           pg_exporter_cid="$(docker compose --env-file /tmp/monitoring-test/.env -f /tmp/monitoring-test/compose.yml ps -q postgres-exporter)"
@@ -631,15 +650,15 @@ jobs:
           )"
           echo "Proxy stats before 503 outage: $stats_before"
 
-          echo "=== 11. Simulating 45s remote_write 503 outage ==="
+          echo "=== 11. Simulating 70s remote_write 503 outage ==="
           outage_start_ts="$(date +%s)"
           docker run --rm --network festival-monitoring_monitoring_internal \
             curlimages/curl:8.11.1 -sf -X POST http://remote-write-proxy:9009/mode/503 >/dev/null
 
-          sleep 15
+          sleep 20
           docker run --rm --network festival-cloud_default curlimages/curl:8.11.1 -s -o /dev/null \
             http://festival-cloud-frontend-1/api/burst
-          sleep 30
+          sleep 50
 
           outage_stats="$(docker stats --no-stream --format '{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}' "$alloy_cid" "$pg_exporter_cid" "$proxy_cid")"
           alloy_inspect="$(docker inspect -f '{{.RestartCount}}|{{.State.OOMKilled}}' "$alloy_cid")"
@@ -700,7 +719,7 @@ jobs:
           docker run --rm --network festival-cloud_default curlimages/curl:8.11.1 -s -o /dev/null \
             http://festival-cloud-frontend-1/api/burst
 
-          sleep 35
+          sleep 70
 
           stats_after="$(
             docker run --rm --network festival-monitoring_monitoring_internal \
@@ -757,7 +776,7 @@ jobs:
           steady = parse_stats(steady_lines)
           outage = parse_stats(outage_lines)
 
-          print("| Metric | Steady State | During 45s 503 Outage | Budget / Target |")
+          print("| Metric | Steady State | During 70s 503 Outage | Budget / Target |")
           print("| --- | --- | --- | --- |")
           for svc, budget in (
               ("alloy", "96 MiB"),
