@@ -25,6 +25,7 @@ export interface CustomerAccountHttpsRequestParams {
 	headers: Record<string, string>;
 	signal: AbortSignal;
 	method?: string;
+	pqTlsEnabled?: boolean;
 }
 
 export function buildCustomerAccountRequestOptions(
@@ -40,9 +41,9 @@ export function buildCustomerAccountRequestOptions(
 		headers: params.headers,
 		agent: params.agent,
 		signal: params.signal,
-		// Defense-in-depth: repeat TLS constraints alongside the lease Agent options
-		// so direct request construction cannot weaken TLS settings.
-		...CUSTOMER_ACCOUNT_TLS_OPTIONS,
+		// Defense-in-depth: when PQ TLS is enabled, repeat TLS constraints alongside
+		// the lease Agent options so direct request construction cannot weaken them.
+		...(params.pqTlsEnabled ? CUSTOMER_ACCOUNT_TLS_OPTIONS : {}),
 	};
 }
 
@@ -145,6 +146,7 @@ export interface CustomerAccountTransportOptions {
 	dnsTtlMs?: number;
 	maxEntryBytes?: number;
 	maxTotalBytes?: number;
+	pqTlsEnabled?: boolean;
 }
 
 const blocked = new BlockList();
@@ -223,6 +225,7 @@ async function defaultRequester(
 	answer: DnsAnswer,
 	agent: Agent,
 	init?: RequestInit,
+	pqTlsEnabled = false,
 ): Promise<CustomerAccountRawResponse> {
 	return new Promise((resolve, reject) => {
 		const headers: Record<string, string> = {};
@@ -255,6 +258,7 @@ async function defaultRequester(
 				headers,
 				signal,
 				method: init?.method,
+				pqTlsEnabled,
 			}),
 			(response) => {
 				resolve({
@@ -275,11 +279,16 @@ export class CustomerAccountTransport {
 	private resolver: CustomerAccountResolver;
 	private requester: CustomerAccountRequester;
 	private dnsTtlMs: number;
+	private pqTlsEnabled: boolean;
 	private dns: BoundedAsyncCache<string, DnsLease>;
 
 	constructor(options: CustomerAccountTransportOptions = {}) {
 		this.resolver = options.resolver ?? defaultResolver;
-		this.requester = options.requester ?? defaultRequester;
+		this.pqTlsEnabled = options.pqTlsEnabled ?? false;
+		this.requester =
+			options.requester ??
+			((url, answer, agent, init) =>
+				defaultRequester(url, answer, agent, init, this.pqTlsEnabled));
 		this.dnsTtlMs = options.dnsTtlMs ?? 60_000;
 		this.dns = new BoundedAsyncCache({
 			maxEntries: options.dnsMaxEntries ?? 1_024,
@@ -367,8 +376,8 @@ export class CustomerAccountTransport {
 					answers,
 					agent: new Agent({
 						keepAlive: true,
-						// Defense-in-depth: also enforced on per-request options.
-						...CUSTOMER_ACCOUNT_TLS_OPTIONS,
+						// Defense-in-depth: also enforced on per-request options when enabled.
+						...(this.pqTlsEnabled ? CUSTOMER_ACCOUNT_TLS_OPTIONS : {}),
 					}),
 					next: 0,
 					activeRequests: 0,
