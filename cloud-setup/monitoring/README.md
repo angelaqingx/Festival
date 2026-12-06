@@ -28,7 +28,7 @@ Representative CI baseline measured end-to-end via `.github/workflows/monitoring
 | `docker-socket-proxy` | `3.35 MiB` | `3.60 MiB` | `<= 16 MiB` | `0.01%–0.02%` | — |
 | **Combined stack** | **`~68.9 MiB`** | **`~71.1 MiB`** | **`<= 136 MiB`** | — | All containers healthy, `0` host ports |
 
-- **30-second PostgreSQL query overhead**: `SELECT * FROM monitoring.operational_counts();` under representative seeded load (2,000 `orgs.shopify_webhook_deliveries` rows + 10 `orgs.schema_migrations` rows) measured `0.041 ms` planning time and `4.050 ms` execution time (`shared hit=584`).
+- **60-second PostgreSQL query overhead**: `SELECT * FROM monitoring.operational_counts();` under representative seeded load (2,000 `orgs.shopify_webhook_deliveries` rows + 10 `orgs.schema_migrations` rows) measured `0.041 ms` planning time and `4.050 ms` execution time (`shared hit=584`).
 - **Remote-write queue headroom**: Bounded `wal` (`30m` truncate/max keepalive) and `queue_config` (`capacity=2500`, `max_shards=2`, `max_samples_per_send=500`, `max_backoff=30s`, `retry_on_http_429=true`) survived a 45s HTTP 503 `remote_write` interruption (`rejected=6`) and drained buffered samples cleanly on recovery (`forwarded=12 -> 19`).
 
 ## Run in Order
