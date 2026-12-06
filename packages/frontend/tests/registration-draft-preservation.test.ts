@@ -284,6 +284,9 @@ describe("registration workspace actions", () => {
 
 			const [cartButton] = cartButtons();
 			expect(cartButtons()).toHaveLength(1);
+			expect(String(cartButton.props.class).split(" ")).toContain(
+				"registration-primary-action",
+			);
 			expect(
 				allEls(mounted.root).some(
 					(el) => el.tag === "header" && allEls(el).includes(cartButton),
@@ -818,6 +821,10 @@ describe("Issue #505: registration draft preservation", () => {
 		installBrowserStubs("/org/pafe/festival/spring-2026/register/class/cls-1");
 		installRegistrationMocks({ classAvailability: "waitlist" });
 		const app = setupControllerWithWorkspace();
+		const navigated: string[] = [];
+		app.navigate = (path: string) => {
+			navigated.push(path);
+		};
 		const draft = app.parentRegistration
 			.workspace("pafe", "spring-2026")
 			.classDraft({
@@ -877,6 +884,11 @@ describe("Issue #505: registration draft preservation", () => {
 				errorMessage,
 			);
 			expect(findByTestId("registration-waitlist-success")).toBeUndefined();
+			const backButton = findButtonByText(mounted.root, "Back to classes");
+			if (!backButton) throw new Error("Expected the Back to classes button.");
+			const backButtonClasses = () => String(backButton.props.class).split(" ");
+			expect(backButtonClasses()).toContain("secondary-button");
+			expect(backButtonClasses()).not.toContain("registration-primary-action");
 			expect(findButtonByText(mounted.root, "Edit piece 1")).toBeDefined();
 			expect(findButtonByText(mounted.root, "Save piece")).toBeDefined();
 
@@ -919,6 +931,10 @@ describe("Issue #505: registration draft preservation", () => {
 			for (const label of ["Edit piece 1", "Add another piece", "Save piece"]) {
 				expect(findButtonByText(performanceDetails, label)).toBeUndefined();
 			}
+			expect(backButtonClasses()).toContain("registration-primary-action");
+			expect(backButtonClasses()).not.toContain("secondary-button");
+			(backButton.props.onClick as () => void)();
+			expect(navigated).toEqual(["/org/pafe/festival/spring-2026/register"]);
 			expect(mounted.boundaryErrors).toEqual([]);
 		} finally {
 			mounted.dispose();

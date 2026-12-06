@@ -322,7 +322,7 @@
 	justify-content: space-between;
 	gap: 16px 24px;
 }
-.parent-shell .button.registration-view-cart {
+.parent-shell .button.registration-primary-action {
 	min-height: 44px;
 	padding-inline: 20px;
 	border-inline-start: 3px solid var(--bullet-gold);

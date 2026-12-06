@@ -312,7 +312,12 @@ export function FestivalRegistrationClassView(props: RegistrationViewProps) {
 		<>
 			<Button
 				type="button"
-				variant="secondary"
+				variant={state.hasJoinedClassWaitlist() ? "primary" : "secondary"}
+				class={
+					state.hasJoinedClassWaitlist()
+						? "registration-primary-action"
+						: undefined
+				}
 				onClick={() => page.app.navigate(state.registerPath())}
 			>
 				Back to classes

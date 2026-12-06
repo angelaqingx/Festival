@@ -54,7 +54,7 @@ function RegistrationPageHeading(props: {
 			>
 				<Button
 					type="button"
-					class="registration-view-cart"
+					class="registration-primary-action"
 					onClick={props.onViewCart}
 				>
 					View Cart
