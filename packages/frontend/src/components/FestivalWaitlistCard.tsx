@@ -134,6 +134,7 @@ export function FestivalWaitlistCard(props: FestivalWaitlistCardProps) {
 		};
 		setInternalSubmitting(true);
 		try {
+			let joinedEntry: CustomerWaitlistEntryDto | undefined;
 			if (props.onJoinWaitlist) {
 				await props.onJoinWaitlist(input);
 			} else if (props.orgSlug && props.festivalSlug && targetClassId()) {
@@ -144,11 +145,10 @@ export function FestivalWaitlistCard(props: FestivalWaitlistCardProps) {
 					props.csrfToken ?? "",
 					input,
 				);
-				if (props.onEntryChanged) {
-					await props.onEntryChanged(res.entry);
-				}
+				joinedEntry = res.entry;
 			}
 			props.onDraftChange?.(null);
+			if (joinedEntry) await props.onEntryChanged?.(joinedEntry);
 			setLocalSuccess("You have been added to the waitlist.");
 		} catch (err) {
 			setLocalError(

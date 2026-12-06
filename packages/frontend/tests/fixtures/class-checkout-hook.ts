@@ -62,13 +62,18 @@ mock.module("../../src/domains/customer/CustomerIdentityContext.js", () => ({
 
 const events = new EventTarget();
 const assigned: string[] = [];
+const confirmations: string[] = [];
+let confirmNavigation = true;
 const storedCheckoutKeys = new Map<string, string>();
 Object.assign(globalThis, {
 	window: {
 		addEventListener: events.addEventListener.bind(events),
 		removeEventListener: events.removeEventListener.bind(events),
 		location: { assign: (url: string) => assigned.push(url) },
-		confirm: () => true,
+		confirm: (message: string) => {
+			confirmations.push(message);
+			return confirmNavigation;
+		},
 		sessionStorage: {
 			getItem: (key: string) => storedCheckoutKeys.get(key) ?? null,
 			setItem: (key: string, value: string) =>
@@ -83,6 +88,10 @@ const replacementKey = "restored-checkout-key";
 const requests: { key: string | null; payload: unknown }[] = [];
 let unavailable = false;
 let mode = process.argv[2];
+const classWaitlist = mode === "unsubmitted-class-waitlist";
+let waitlistJoined = false;
+const startedWaitlistRefresh = Promise.withResolvers<void>();
+const finishWaitlistRefresh = Promise.withResolvers<void>();
 const expiredRestart = mode.startsWith("expired-");
 const checkoutFestival = [
 	"cross-festival-recovery",
@@ -492,11 +501,36 @@ globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
 		});
 	if (path.includes("/class-registrations")) return json({ registrations: [] });
 	if (path.endsWith("/accompanists")) return json({ accompanists: [] });
-	if (path.endsWith("/teachers")) return json({ teachers: [] });
-	if (path.includes("/waitlist"))
+	if (path.includes("/registration/teachers"))
 		return json({
-			entries: mode === "sold-out-cart-waitlist" ? waitlistEntries : [],
+			teachers: classWaitlist ? [{ id: "teacher", name: "Teacher" }] : [],
 		});
+	if (classWaitlist && path.includes("/registration/eligible-classes"))
+		return json({
+			classes: [
+				{
+					id: "class",
+					displayName: "Class",
+					availability: "waitlist",
+					maximumPerformancePieces: 1,
+					performanceMinutes: 5,
+					isRegistrationOpen: true,
+				},
+			],
+		});
+	if (path.includes("/waitlist")) {
+		if (classWaitlist && init?.method === "POST") {
+			waitlistJoined = true;
+			return json({ entry: waitlistEntries[2], state: "waitlist" });
+		}
+		if (classWaitlist && waitlistJoined) {
+			startedWaitlistRefresh.resolve();
+			await finishWaitlistRefresh.promise;
+		}
+		return json({
+			entries: waitlistJoined ? waitlistEntries : [],
+		});
+	}
 	if (path.endsWith("/profile")) return json({ profile: {} });
 	if (path.endsWith("/divisions"))
 		return json({ divisions: [], instruments: [] });
@@ -537,7 +571,11 @@ const restoredSecondLine = {
 	className: "Second class",
 	lineId: "durable-second-line",
 };
-if (mode === "sold-out-cart-waitlist") {
+if (classWaitlist) {
+	workspace.setChildId(line.childId);
+	workspace.setDivisionId(line.divisionId);
+	workspace.setTeacherId(line.teacherId);
+} else if (mode === "sold-out-cart-waitlist") {
 	workspace.setChildId("sibling");
 	cart.addItem(line);
 	cart.addItem({
@@ -567,7 +605,8 @@ const state = solid.createRoot((cleanup) => {
 	return useFestivalRegistrationPage({
 		slug: "org",
 		festivalSlug: checkoutFestival,
-		view: "cart",
+		view: classWaitlist ? "class" : "cart",
+		classId: classWaitlist ? line.classId : undefined,
 		app: {
 			parentRegistration,
 			customerSession: () => ({ authenticated: true, csrfToken: "csrf" }),
@@ -575,6 +614,69 @@ const state = solid.createRoot((cleanup) => {
 		} as Parameters<typeof useFestivalRegistrationPage>[0]["app"],
 	});
 });
+const routeLeavePrevented = () => {
+	let prevented = false;
+	assert.ok(beforeLeave);
+	beforeLeave({
+		preventDefault: () => {
+			prevented = true;
+		},
+	});
+	return prevented;
+};
+const eventPrevented = (type: string) => {
+	const event = new Event(type, { cancelable: true });
+	events.dispatchEvent(event);
+	return event.defaultPrevented;
+};
+const enteredWaitlistContact = {
+	name: "Test Parent",
+	email: "parent@example.com",
+	phone: "555-123-4567",
+	consent: true,
+};
+if (classWaitlist) {
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.equal(state.isSharedWaitlistMode(), true);
+	assert.equal(routeLeavePrevented(), false);
+	assert.equal(eventPrevented("beforeunload"), false);
+	assert.deepEqual(confirmations, []);
+
+	state.setPieces(line.pieces);
+	confirmNavigation = false;
+	assert.equal(routeLeavePrevented(), true);
+	assert.match(confirmations.at(-1) ?? "", /haven’t joined the waitlist/);
+	state.setPieces([]);
+	state.setWaitlistDraft(line.childId, line.classId, enteredWaitlistContact);
+	assert.equal(routeLeavePrevented(), true);
+	assert.equal(eventPrevented("beforeunload"), true);
+	const promptsBeforeSignOut = confirmations.length;
+	assert.equal(eventPrevented("festival:request-sign-out"), true);
+	assert.equal(confirmations.length, promptsBeforeSignOut + 1);
+	confirmNavigation = true;
+	assert.equal(routeLeavePrevented(), false);
+	assert.deepEqual(
+		state.waitlistDraft(line.childId, line.classId),
+		enteredWaitlistContact,
+	);
+
+	state.setPieces(line.pieces);
+	const submission = state.sharedFormWaitlist.submit(enteredWaitlistContact);
+	await startedWaitlistRefresh.promise;
+	assert.equal(state.sharedFormWaitlist.isSubmitting(), true);
+	assert.equal(state.waitlistDraft(line.childId, line.classId), null);
+	const promptsAfterSubmission = confirmations.length;
+	confirmNavigation = false;
+	assert.equal(routeLeavePrevented(), false);
+	assert.equal(eventPrevented("beforeunload"), false);
+	assert.equal(eventPrevented("festival:request-sign-out"), false);
+	assert.equal(confirmations.length, promptsAfterSubmission);
+	finishWaitlistRefresh.resolve();
+	assert.equal(await submission, true);
+	dispose?.();
+	console.log("CHECKOUT_HOOK_OK");
+	process.exit(0);
+}
 if (mode === "sold-out-cart-waitlist") {
 	const [soldOut, sibling, cartShortage, prerequisite, unconfirmed] =
 		cart.items();
@@ -598,10 +700,41 @@ if (mode === "sold-out-cart-waitlist") {
 	assert.equal(target.childName, soldOut.childName);
 	assert.equal(target.classId, soldOut.classId);
 	assert.equal(target.className, soldOut.className);
+	assert.equal(routeLeavePrevented(), false);
+	assert.deepEqual(confirmations, []);
+	state.setWaitlistDraft(
+		target.childId,
+		target.classId,
+		enteredWaitlistContact,
+	);
+	confirmNavigation = false;
+	assert.equal(routeLeavePrevented(), true);
+	const promptsBeforeRemoval = confirmations.length;
+	assert.equal(state.confirmCartLineRemoval(sibling.lineId), true);
+	assert.equal(confirmations.length, promptsBeforeRemoval);
+	assert.equal(state.confirmCartLineRemoval(soldOut.lineId), false);
+	assert.equal(confirmations.length, promptsBeforeRemoval + 1);
+	state.closeWaitlist();
+	assert.equal(state.waitlistTarget(), target);
+	confirmNavigation = true;
+	state.closeWaitlist();
+	assert.equal(state.waitlistTarget(), null);
+	assert.equal(routeLeavePrevented(), false);
+	assert.deepEqual(
+		state.waitlistDraft(target.childId, target.classId),
+		enteredWaitlistContact,
+	);
+	waitlistJoined = true;
+	await state.handleWaitlistEntryChanged();
+	state.openCartWaitlist(soldOut);
 	assert.equal(state.currentWaitlistEntry()?.id, "matching-entry");
+	const promptsBeforeClose = confirmations.length;
+	confirmNavigation = false;
+	assert.equal(state.confirmCartLineRemoval(soldOut.lineId), true);
+	state.closeWaitlist();
+	assert.equal(confirmations.length, promptsBeforeClose);
 	assert.equal(workspace.childId(), "sibling");
 	assert.deepEqual(cart.items(), originalCart);
-	state.closeWaitlist();
 	assert.equal(state.waitlistTarget(), null);
 	assert.equal(state.eligibility.isCartEligible(), false);
 	await state.handleCartCheckout();

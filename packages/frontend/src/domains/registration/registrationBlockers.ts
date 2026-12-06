@@ -222,7 +222,7 @@ function collectClassEligibilityBlockers(
 			id: "capacity-sold-out",
 			category: "capacity",
 			message:
-				"This class is currently full. Submit your details below to join the waitlist ($0) without checkout.",
+				"Class full. Complete the form below to join the waitlist for free.",
 		});
 	}
 	if (
@@ -265,7 +265,7 @@ function collectWorkspaceClassBlockers(
 			blockers.push({
 				id: `capacity-sold-out-${cls.classId}`,
 				category: "capacity",
-				message: `${cls.className} is full — select Join Waitlist to submit your details without checkout.`,
+				message: `${cls.className} is full. You can join the waitlist for free.`,
 			});
 		}
 	}

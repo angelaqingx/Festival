@@ -315,11 +315,60 @@
 	max-width: 680px;
 	margin: 10px 0 0;
 }
+.parent-shell .registration-page-heading {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px 24px;
+}
+.parent-shell .button.registration-primary-action {
+	min-height: 44px;
+	padding-inline: 20px;
+	border-inline-start: 3px solid var(--bullet-gold);
+	font-size: 15px;
+}
 .parent-shell .parent-content-grid {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) 285px;
 	gap: 25px;
 	align-items: start;
+}
+.parent-shell .parent-class-registration-grid {
+	margin-block-start: 16px;
+}
+.parent-shell
+	.parent-class-registration-grid
+	> :is(.registration-blockers, .registration-waitlist-success) {
+	grid-column: 1 / -1;
+	padding: 10px 20px;
+}
+.parent-shell .registration-waitlist-success {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	background: var(--bullet-status-success-fill);
+	border-color: var(--bullet-success);
+	color: var(--bullet-status-success-ink);
+}
+.parent-shell .registration-waitlist-success > span {
+	color: var(--bullet-success);
+}
+.parent-shell .registration-blockers ul {
+	margin: 8px 0 0;
+	padding-inline-start: 20px;
+}
+.parent-shell .parent-class-registration-main {
+	display: grid;
+	min-width: 0;
+	gap: 20px;
+}
+.parent-shell .parent-waitlist-form {
+	max-width: none;
+}
+.parent-shell .parent-waitlist-form > h2,
+.parent-shell .parent-waitlist-form > p {
+	margin: 0;
 }
 .parent-shell .parent-side-summary {
 	min-width: 0;

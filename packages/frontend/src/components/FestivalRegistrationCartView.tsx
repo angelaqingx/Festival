@@ -17,6 +17,7 @@ export interface FestivalRegistrationCartViewProps {
 	onSubmitCheckout: () => void;
 	canJoinWaitlist: (item: RegistrationCartItem) => boolean;
 	onJoinWaitlist: (item: RegistrationCartItem) => void;
+	confirmRemoveItem?: (lineId: string) => boolean;
 	onRefreshCheckout?: () => void;
 	onRestartCheckout?: () => void;
 	canRestoreCheckout?: boolean;
@@ -218,7 +219,13 @@ export function FestivalRegistrationCartView(
 													props.isSubmitting ||
 													Boolean(props.cart.checkoutSubmission())
 												}
-												onClick={() => props.cart.removeItem(item.lineId)}
+												onClick={() => {
+													if (
+														props.confirmRemoveItem?.(item.lineId) !== false
+													) {
+														props.cart.removeItem(item.lineId);
+													}
+												}}
 											>
 												Remove
 											</Button>

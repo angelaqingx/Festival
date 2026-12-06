@@ -1,11 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { sql } from "bun";
+import { PostgresMembershipCommerceRepository } from "../../../src/commerce/postgres-membership-commerce-repository.js";
+import { PostgresCustomerAccountRepository } from "../../../src/customer/postgres-customer-account-repository.js";
 import {
 	ClassRegistrationService,
 	PostgresClassRegistrationRepository,
 } from "../../../src/domains/class-registration/index.js";
 import { PostgresOrganizationRepository } from "../../../src/repo/postgres-organization-repository.js";
+import {
+	PostgresWaitlistRepository,
+	WaitlistService,
+} from "../../../src/waitlist/index.js";
 import {
 	currentPostgresFixture,
 	resetPostgresFixture,
@@ -162,12 +168,50 @@ async function seedFixture(): Promise<FixtureContext> {
 
 	const teacherMembershipId = `mem-teacher-${randomUUID().slice(0, 8)}`;
 	const accompanistMembershipId = `mem-acc-${randomUUID().slice(0, 8)}`;
+	const teacherOffering = await orgRepo.createMembershipProductRecord({
+		organizationId: org.id,
+		entitlementClass: "teacher_membership",
+		durationDays: 365,
+		isActive: true,
+		shopifyProductGid: "gid://shopify/Product/teacher-membership",
+		shopifyVariantGid: "gid://shopify/ProductVariant/teacher-membership",
+		productNameSnapshot: "Teacher Membership",
+	});
 	await sql.unsafe(
 		`INSERT INTO ${schema}.membership_entitlements
-		   (id, organization_id, customer_id, entitlement_class, source, starts_on, ends_on)
-		 VALUES ($1, $3, $4, 'teacher_membership', 'teacher_checkout', DATE '2026-01-01', DATE '2028-01-01'),
-		        ($2, $3, $4, 'accompanist_membership', 'accompanist_form', DATE '2026-01-01', DATE '2028-01-01')`,
-		[teacherMembershipId, accompanistMembershipId, org.id, parentAId],
+		   (id, organization_id, customer_id, entitlement_class, source, offering_id, starts_on, ends_on)
+		 VALUES ($1, $3, $4, 'teacher_membership', 'teacher_checkout', $5, CURRENT_DATE - 30, CURRENT_DATE + 335),
+		        ($2, $3, $4, 'accompanist_membership', 'accompanist_form', NULL, CURRENT_DATE - 30, CURRENT_DATE + 335)`,
+		[
+			teacherMembershipId,
+			accompanistMembershipId,
+			org.id,
+			parentAId,
+			teacherOffering.id,
+		],
+	);
+	await sql.unsafe(
+		`INSERT INTO ${schema}.teacher_membership_entitlement_details
+		   (entitlement_id, checkout_intent_id, shopify_order_gid, shopify_order_line_gid, paid_amount, paid_currency_code, duration_days)
+		 VALUES ($1, $2, $3, $4, '75.00', 'USD', 365)`,
+		[
+			teacherMembershipId,
+			`intent-${teacherMembershipId}`,
+			`gid://shopify/Order/${teacherMembershipId}`,
+			`gid://shopify/LineItem/${teacherMembershipId}`,
+		],
+	);
+	await sql.unsafe(
+		`INSERT INTO ${schema}.accompanist_membership_entitlement_details
+		   (entitlement_id, contact_name, contact_email, contact_city, contact_phone)
+		 VALUES ($1, 'Parent A', 'a@example.com', 'Seattle', '555-123-4567')`,
+		[accompanistMembershipId],
+	);
+	await sql.unsafe(
+		`INSERT INTO ${schema}.membership_entitlement_divisions
+		   (entitlement_id, organization_id, division_id, division_name_snapshot)
+		 VALUES ($1, $2, $3, 'Piano')`,
+		[teacherMembershipId, org.id, division.id],
 	);
 
 	return {
@@ -839,6 +883,125 @@ describe("class-registration lifecycle integration (Postgres 17)", () => {
 						actor: { actorType: "system", actorId: "webhook" },
 					}),
 				).rejects.toThrow(/terminal|withdrawn|review/i);
+			} finally {
+				await resetPostgresFixture(ctx.schema);
+			}
+		},
+	);
+
+	integrationTest(
+		"shares a single waitlist row across repositories and saves new metadata on rejoin",
+		async () => {
+			const ctx = await seedFixture();
+			try {
+				await ctx.service.confirmVerifiedPayment({
+					organizationId: ctx.orgId,
+					festivalId: ctx.festivalAId,
+					festivalClassId: ctx.soloClassId,
+					parentCustomerId: ctx.parentBId,
+					childId: ctx.childB1Id,
+					shopifyOrderGid: "gid://shopify/Order/waitlist-capacity",
+					shopifyOrderLineGid: "gid://shopify/LineItem/waitlist-capacity",
+					paidAmountCents: 3500,
+					paidCurrencyCode: "USD",
+					actor: { actorType: "system", actorId: "webhook" },
+				});
+				const commerce = new PostgresMembershipCommerceRepository(ctx.schema);
+				const waitlistRepo = new PostgresWaitlistRepository(ctx.schema);
+				const waitlist = new WaitlistService({
+					waitlistRepo,
+					orgRepo: ctx.orgRepo,
+					customerRepo: new PostgresCustomerAccountRepository(ctx.schema),
+					entitlementCount: (orgId, classId) =>
+						commerce.countConfirmedClassEntitlements(orgId, classId),
+					entitlementRepository: commerce,
+					classRegistrations: ctx.service,
+				});
+				const selection = {
+					organizationId: ctx.orgId,
+					festivalId: ctx.festivalAId,
+					festivalClassId: ctx.soloClassId,
+					parentCustomerId: ctx.parentAId,
+					childId: ctx.childA1Id,
+				};
+				const piece = {
+					title: "Prelude",
+					composer: "Johann Sebastian Bach",
+					durationSeconds: 120,
+				};
+				const input = {
+					...selection,
+					parentName: "Parent A",
+					parentEmail: "a@example.com",
+					parentPhone: "555-123-4567",
+					staffAccessConsent: true,
+					teacherMembershipId: ctx.teacherMembershipId,
+					accompanistMembershipId: ctx.accompanistMembershipId,
+					pieces: [piece],
+				};
+				const joined = await waitlist.joinWaitlist(input);
+				const registrationId = joined.registrationId;
+				expect(joined).toMatchObject({
+					alreadyJoined: false,
+					entry: { id: registrationId, status: "active" },
+				});
+				expect(
+					await waitlistRepo.findEntryById(ctx.orgId, registrationId),
+				).toMatchObject({
+					id: registrationId,
+					status: "active",
+				});
+				const details = await ctx.regRepo.findDetailsByRegistrationId(
+					ctx.orgId,
+					registrationId,
+				);
+				expect(details).toMatchObject({
+					teacherMembershipId: ctx.teacherMembershipId,
+					accompanistMembershipId: ctx.accompanistMembershipId,
+					repertoireJson: [piece],
+					registrationSnapshot: { repertoire: [piece] },
+				});
+
+				const newPiece = { ...piece, title: "Fugue" };
+				const changedInput = { ...input, pieces: [newPiece] };
+				const duplicate = await waitlist.joinWaitlist(changedInput);
+				expect(duplicate).toMatchObject({
+					alreadyJoined: true,
+					registrationId,
+					entry: { id: registrationId, status: "active" },
+				});
+				expect(
+					await ctx.regRepo.findDetailsByRegistrationId(
+						ctx.orgId,
+						registrationId,
+					),
+				).toEqual(details);
+
+				const withdraw = { ...selection, waitlistEntryId: registrationId };
+				expect(await waitlist.withdrawWaitlist(withdraw)).toMatchObject({
+					alreadyWithdrawn: false,
+					entry: { id: registrationId, status: "withdrawn" },
+				});
+				expect(await waitlist.withdrawWaitlist(withdraw)).toMatchObject({
+					alreadyWithdrawn: true,
+					entry: { id: registrationId, status: "withdrawn" },
+				});
+
+				const rejoined = await waitlist.joinWaitlist(changedInput);
+				expect(rejoined).toMatchObject({
+					alreadyJoined: false,
+					entry: { id: rejoined.registrationId, status: "active" },
+				});
+				expect(rejoined.registrationId).not.toBe(registrationId);
+				expect(
+					await ctx.regRepo.findDetailsByRegistrationId(
+						ctx.orgId,
+						rejoined.registrationId,
+					),
+				).toMatchObject({
+					repertoireJson: [newPiece],
+					registrationSnapshot: { repertoire: [newPiece] },
+				});
 			} finally {
 				await resetPostgresFixture(ctx.schema);
 			}

@@ -152,7 +152,6 @@ export function useFestivalRegistrationPage(
 		discoveredRestart,
 	);
 
-	let allowLeave = false;
 	let handingOff = false;
 	let completeHandoff: (() => void) | undefined;
 	let formRevision = 0;
@@ -218,36 +217,34 @@ export function useFestivalRegistrationPage(
 		csrfToken: getCsrf,
 		cart,
 	});
-	const { sessionProfile, currentWaitlistEntry, handleWaitlistEntryChanged } =
-		useRegistrationWaitlist({
-			slug: props.slug,
-			festivalSlug: props.festivalSlug,
-			isAuthenticated: authenticated,
-			selectedClassId: () => waitlistTarget()?.classId ?? "",
-			selectedChildId: () => waitlistTarget()?.childId ?? "",
-		});
-	const closeWaitlist = () => setWaitlistTarget(null);
+	const waitlist = useRegistrationWaitlist({
+		slug: props.slug,
+		festivalSlug: props.festivalSlug,
+		isAuthenticated: authenticated,
+		selectedClassId,
+		selectedChildId,
+		waitlistTarget,
+	});
+	const dismissWaitlist = () => setWaitlistTarget(null);
 	const selectHandlers = createRegistrationSelectHandlers(
 		setSelectedChildId,
 		setSelectedDivisionId,
 		setSelectedTeacherId,
-		closeWaitlist,
+		dismissWaitlist,
 		setSelectedAccompanistId,
 		setSelectedInstrumentId,
 	);
-	const activeDraft = () =>
+	const isSharedWaitlistMode = () =>
 		view() === "class" &&
-		!allowLeave &&
-		(pieceDirty() ||
-			pieces().length > 0 ||
-			Boolean(selectedAccompanistId() || selectedInstrumentId()));
-	const confirmDiscard = () =>
-		!activeDraft() || window.confirm("Discard changes to this registration?");
+		!waitlistTarget() &&
+		Boolean(selectedClass()) &&
+		!offerCompletion.completingOffer() &&
+		(capacityChanged() || classOptionEligibility.isWaitlist(selectedClassId()));
 	const clearForm = () => {
 		const draft = currentClassDraft();
 		formRevision++;
 		resetClassFormSelection({
-			setSelectedClassId: closeWaitlist,
+			setSelectedClassId: dismissWaitlist,
 			setPieces,
 			setSelectedAccompanistId,
 			setSelectedInstrumentId,
@@ -256,21 +253,32 @@ export function useFestivalRegistrationPage(
 		setPieceDirty(false);
 	};
 
-	setupLeaveAndRedirectGuards({
+	const {
+		hasJoinedClassWaitlist,
+		classWaitlistJustSubmitted,
+		closeWaitlist,
+		confirmLeaveWaitlist,
+		completeClassWaitlist,
+		setAllowLeave,
+	} = setupLeaveAndRedirectGuards({
 		view,
 		authenticated,
 		slug: props.slug,
 		registerPath,
 		navigate: props.app.navigate,
 		options,
-		activeDraft,
-		confirmDiscard,
+		classDraft: currentClassDraft,
+		pieceDirty,
+		workspace,
+		selectedChildId,
+		selectedClassId,
+		waitlistTarget,
+		isSharedWaitlistMode,
+		hasWaitlistEntry: () => Boolean(waitlist.currentWaitlistEntry()),
+		dismissWaitlist,
 		isAdding,
 		isSubmittingCheckout,
 		isHandingOff: () => handingOff,
-		setAllowLeave: (val) => {
-			allowLeave = val;
-		},
 		setCheckoutError,
 	});
 
@@ -290,22 +298,16 @@ export function useFestivalRegistrationPage(
 			cart,
 			classOptionEligibility,
 		);
-	const openWaitlist = (classId: string) => {
-		if (view() === "class") {
-			if (!confirmDiscard()) return;
-			clearForm();
-		}
-		setWaitlistTarget({
-			classId,
-			className: findById(eligibleClasses(), classId)?.displayName ?? "Class",
-			childId: selectedChildId(),
-			childName: selectedChild()?.displayName ?? "Performer",
-		});
-	};
 	const canJoinCartWaitlist = (item: RegistrationCartItem) =>
 		canJoinCartWaitlistItem(item, isSubmittingCheckout(), cart, eligibility);
 	const openCartWaitlist = (item: RegistrationCartItem) => {
-		if (canJoinCartWaitlist(item)) setWaitlistTarget(item);
+		if (
+			canJoinCartWaitlist(item) &&
+			waitlistTarget()?.lineId !== item.lineId &&
+			confirmLeaveWaitlist()
+		) {
+			setWaitlistTarget(item);
+		}
 	};
 	const handleRefreshSnapshot = createSnapshotHandler({
 		slug: props.slug,
@@ -360,9 +362,7 @@ export function useFestivalRegistrationPage(
 		getFormRevision: () => formRevision,
 		isDisposed: () => disposed,
 		isRegistrationBlocked,
-		setAllowLeave: (val) => {
-			allowLeave = val;
-		},
+		setAllowLeave,
 		clearForm,
 		completingOfferRegistrationId:
 			offerCompletion.completingOfferRegistrationId,
@@ -379,9 +379,8 @@ export function useFestivalRegistrationPage(
 		pieces,
 		pieceDirty,
 		isRegistrationBlocked,
-		onEntryChanged: handleWaitlistEntryChanged,
-		clearWaitlistDraft: (cid, clid) =>
-			workspace.setWaitlistDraft(cid, clid, null),
+		onEntryChanged: waitlist.handleWaitlistEntryChanged,
+		clearWaitlistDraft: completeClassWaitlist,
 	});
 	const checkoutHandlers = createCheckoutRecoveryHandlers({
 		slug: props.slug,
@@ -434,6 +433,9 @@ export function useFestivalRegistrationPage(
 		retryDivisions,
 		purchased,
 		...offerCompletion,
+		isSharedWaitlistMode,
+		hasJoinedClassWaitlist,
+		classWaitlistJustSubmitted,
 		sharedFormWaitlist,
 		waitlistTarget,
 		closeWaitlist,
@@ -472,16 +474,15 @@ export function useFestivalRegistrationPage(
 		selectedDivisionName,
 		classOptionEligibility,
 		eligibility,
-		sessionProfile,
-		currentWaitlistEntry,
-		handleWaitlistEntryChanged,
+		...waitlist,
 		selectHandlers,
 		getCsrf,
 		isPurchased,
 		status,
-		openWaitlist,
 		canJoinCartWaitlist,
 		openCartWaitlist,
+		confirmCartLineRemoval: (lineId: string) =>
+			waitlistTarget()?.lineId !== lineId || confirmLeaveWaitlist(),
 		handleRefreshSnapshot,
 		localSelectionValid,
 		handleAddToCart,

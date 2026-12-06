@@ -1,17 +1,13 @@
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, For, Match, Show, Switch } from "solid-js";
 import { Button } from "../../components/Button.js";
 import { FestivalPieceEditor } from "../../components/FestivalPieceEditor.js";
 import { FestivalRegistrationCartView } from "../../components/FestivalRegistrationCartView.js";
 import { FestivalRegistrationContext } from "../../components/FestivalRegistrationContext.js";
 import { FestivalRegistrationPerformanceOptions } from "../../components/FestivalRegistrationPerformanceOptions.js";
-import { FestivalWaitlistCard } from "../../components/FestivalWaitlistCard.js";
-import { customerFestivalRegistrationSignInPath } from "../../lib/api.js";
-import {
-	buildFestivalCartPath,
-	buildFestivalRegistrationClassPath,
-} from "../../lib/routes.js";
+import { buildFestivalRegistrationClassPath } from "../../lib/routes.js";
 import {
 	doesClassRequireConcerto,
+	isInstrumentSelectionValid,
 	normalizeMaxPieces,
 } from "../../pages/festivalRegistrationHelpers.js";
 import { AvailableOffersSection } from "./AvailableOffersSection.js";
@@ -21,6 +17,7 @@ import {
 	collectRegistrationBlockers,
 	formatPrerequisiteBlockerMessage,
 } from "./registrationBlockers.js";
+import { SharedFormWaitlistControls } from "./SharedFormWaitlistControls.js";
 import type {
 	FestivalClassRegistrationPageProps,
 	FestivalRegistrationPageState,
@@ -43,6 +40,7 @@ export function FestivalRegistrationCartSection(props: RegistrationViewProps) {
 				onSubmitCheckout={state.handleCartCheckout}
 				canJoinWaitlist={state.canJoinCartWaitlist}
 				onJoinWaitlist={state.openCartWaitlist}
+				confirmRemoveItem={state.confirmCartLineRemoval}
 				onRefreshCheckout={state.handleRefreshCheckout}
 				onRestartCheckout={state.handleRestartCheckout}
 				canRestoreCheckout={Boolean(state.checkoutRestartReference())}
@@ -79,84 +77,49 @@ function ClassRowActionButton(props: {
 	page: FestivalClassRegistrationPageProps;
 	state: FestivalRegistrationPageState;
 	classId: string;
+	status: string;
 }) {
 	const { page, state } = props;
-	const rowStatus = () => state.status(props.classId);
+	const isWaitlist = () => props.status === "Waitlist";
 	return (
-		<Show
-			when={rowStatus() === "In cart"}
-			fallback={
-				<Show
-					when={rowStatus() === "Purchased"}
-					fallback={
-						<Show
-							when={state.classOptionEligibility.isWaitlist(props.classId)}
-							fallback={
-								<Button
-									type="button"
-									disabled={
-										state.isRegistrationBlocked() ||
-										!state.classOptionEligibility.isEligible(props.classId) ||
-										state.options.classesLoading()
-									}
-									onClick={() =>
-										page.app.navigate(
-											buildFestivalRegistrationClassPath(
-												page.slug,
-												page.festivalSlug,
-												props.classId,
-											),
-										)
-									}
-								>
-									Register
-								</Button>
-							}
-						>
-							<Button
-								type="button"
-								variant="secondary"
-								disabled={
-									state.isRegistrationBlocked() ||
-									state.options.classesLoading()
-								}
-								onClick={() =>
-									page.app.navigate(
-										buildFestivalRegistrationClassPath(
-											page.slug,
-											page.festivalSlug,
-											props.classId,
-										),
-									)
-								}
-							>
-								Join Waitlist
-							</Button>
-						</Show>
-					}
+		<Switch>
+			<Match when={props.status === "Purchased"}>
+				<Button
+					type="button"
+					variant="secondary"
+					onClick={() => page.app.navigate(`/org/${page.slug}/account/classes`)}
 				>
-					<Button
-						type="button"
-						variant="secondary"
-						onClick={() =>
-							page.app.navigate(`/org/${page.slug}/account/classes`)
-						}
-					>
-						View registration
-					</Button>
-				</Show>
-			}
-		>
-			<Button
-				type="button"
-				variant="secondary"
-				onClick={() =>
-					page.app.navigate(buildFestivalCartPath(page.slug, page.festivalSlug))
+					View registration
+				</Button>
+			</Match>
+			<Match
+				when={
+					props.status !== "In cart" && props.status !== "Waitlist confirmed"
 				}
 			>
-				View cart
-			</Button>
-		</Show>
+				<Button
+					type="button"
+					variant={isWaitlist() ? "secondary" : "primary"}
+					disabled={
+						state.isRegistrationBlocked() ||
+						state.options.classesLoading() ||
+						(!isWaitlist() &&
+							!state.classOptionEligibility.isEligible(props.classId))
+					}
+					onClick={() =>
+						page.app.navigate(
+							buildFestivalRegistrationClassPath(
+								page.slug,
+								page.festivalSlug,
+								props.classId,
+							),
+						)
+					}
+				>
+					{isWaitlist() ? "Join Waitlist" : "Register"}
+				</Button>
+			</Match>
+		</Switch>
 	);
 }
 
@@ -168,14 +131,18 @@ function WorkspaceClassRow(props: {
 		: never;
 }) {
 	const { state, cls } = props;
-	const rowStatus = () => state.status(cls.id);
+	const rowStatus = () => {
+		return !state.isPurchased(cls.id) && state.isWaitlistConfirmed(cls.id)
+			? "Waitlist confirmed"
+			: state.status(cls.id);
+	};
 	return (
 		<article class="parent-list-row">
 			<div class="parent-row-main">
 				<div class="parent-row-heading">
 					<h3>{cls.displayName}</h3>
 					<span
-						class={`parent-badge ${rowStatus() === "Available" ? "parent-status-available" : rowStatus() === "Waitlist" ? "parent-status-waitlist" : "parent-status-neutral"}`}
+						class={`parent-badge ${rowStatus() === "Available" || rowStatus() === "Waitlist confirmed" ? "parent-status-available" : rowStatus() === "Waitlist" ? "parent-status-waitlist" : "parent-status-neutral"}`}
 					>
 						{rowStatus()}
 					</span>
@@ -191,7 +158,8 @@ function WorkspaceClassRow(props: {
 						!state.classOptionEligibility.isEligible(cls.id) &&
 						rowStatus() !== "In cart" &&
 						rowStatus() !== "Purchased" &&
-						rowStatus() !== "Waitlist"
+						rowStatus() !== "Waitlist" &&
+						rowStatus() !== "Waitlist confirmed"
 					}
 				>
 					<p class="muted">
@@ -213,6 +181,7 @@ function WorkspaceClassRow(props: {
 					page={props.page}
 					state={state}
 					classId={cls.id}
+					status={rowStatus()}
 				/>
 			</div>
 		</article>
@@ -235,15 +204,18 @@ export function FestivalRegistrationWorkspaceView(
 			eligibilityLoading: state.classOptionEligibility.isEvaluating(),
 			eligibilityError: state.classOptionEligibility.error(),
 			workspaceClasses: state.selectedTeacherId()
-				? state.eligibleClasses().map((cls) => ({
-						classId: cls.id,
-						className: cls.displayName,
-						info: state.classOptionEligibility.getOption(cls.id),
-						isWaitlist: state.classOptionEligibility.isWaitlist(cls.id),
-						isRegistrationOpen: cls.isRegistrationOpen,
-						isPurchased: state.isPurchased(cls.id),
-						inCart: state.cart.hasItem(state.selectedChildId(), cls.id),
-					}))
+				? state
+						.eligibleClasses()
+						.filter((cls) => !state.isWaitlistConfirmed(cls.id))
+						.map((cls) => ({
+							classId: cls.id,
+							className: cls.displayName,
+							info: state.classOptionEligibility.getOption(cls.id),
+							isWaitlist: state.classOptionEligibility.isWaitlist(cls.id),
+							isRegistrationOpen: cls.isRegistrationOpen,
+							isPurchased: state.isPurchased(cls.id),
+							inCart: state.cart.hasItem(state.selectedChildId(), cls.id),
+						}))
 				: undefined,
 		}),
 	);
@@ -254,9 +226,6 @@ export function FestivalRegistrationWorkspaceView(
 				isInCart={(childId, classId) => state.cart.hasItem(childId, classId)}
 				isBlocked={state.isRegistrationBlocked()}
 				onCompleteOffer={state.startOfferCompletion}
-				onViewCart={() =>
-					page.app.navigate(buildFestivalCartPath(page.slug, page.festivalSlug))
-				}
 			/>
 			<FestivalRegistrationContext page={page} state={state} />
 			<RegistrationBlockersPanel
@@ -301,11 +270,54 @@ export function FestivalRegistrationWorkspaceView(
 
 export function FestivalRegistrationClassView(props: RegistrationViewProps) {
 	const { page, state } = props;
+	const classBlockers = createMemo(() => {
+		const cls = state.selectedClass();
+		if (!cls) return [];
+		const isOffer = Boolean(state.completingOffer());
+		return collectRegistrationBlockers({
+			view: "class",
+			hasPendingCheckout: state.isRegistrationBlocked(),
+			hasActiveCartCheckoutSubmission: Boolean(state.cart.checkoutSubmission()),
+			childId: state.selectedChildId(),
+			hasValidAgeSnapshot: state.selectedChild()?.hasCurrentValidAgeSnapshot,
+			divisionId: state.selectedDivisionId(),
+			teacherId: state.selectedTeacherId(),
+			instrumentsRequired: state.instruments().length > 0,
+			instrumentValid: isInstrumentSelectionValid(
+				state.instruments(),
+				state.selectedInstrumentId(),
+			),
+			pieces: state.pieces(),
+			pieceDraft: state.pieceDraft(),
+			pieceDirty: state.pieceDirty(),
+			maxPieces: cls.maximumPerformancePieces,
+			performanceMinutes: cls.performanceMinutes,
+			eligibilityLoading:
+				!isOffer && state.classOptionEligibility.isEvaluating(),
+			eligibilityError: isOffer ? null : state.classOptionEligibility.error(),
+			selectedClassName: cls.displayName,
+			selectedClassEligibility: state.classOptionEligibility.getOption(cls.id),
+			isSelectedClassWaitlist: state.classOptionEligibility.isWaitlist(cls.id),
+			isSelectedClassOpen: cls.isRegistrationOpen,
+			isSelectedClassPurchased: state.isPurchased(cls.id),
+			isSelectedClassInCart: state.cart.hasItem(
+				state.selectedChildId(),
+				cls.id,
+			),
+			isOfferCompletion: isOffer,
+			capacityChanged: state.capacityChanged(),
+		});
+	});
 	return (
 		<>
 			<Button
 				type="button"
-				variant="secondary"
+				variant={state.hasJoinedClassWaitlist() ? "primary" : "secondary"}
+				class={
+					state.hasJoinedClassWaitlist()
+						? "registration-primary-action"
+						: undefined
+				}
 				onClick={() => page.app.navigate(state.registerPath())}
 			>
 				Back to classes
@@ -347,112 +359,106 @@ export function FestivalRegistrationClassView(props: RegistrationViewProps) {
 				}
 			>
 				{(cls) => (
-					<div class="parent-content-grid">
-						<fieldset
-							class="parent-registration-controls"
-							disabled={state.isAdding()}
+					<div class="parent-content-grid parent-class-registration-grid">
+						<Show
+							when={state.hasJoinedClassWaitlist()}
+							fallback={
+								<RegistrationBlockersPanel
+									blockers={classBlockers()}
+									onRetryEligibility={() =>
+										void state.classOptionEligibility.recheck()
+									}
+								/>
+							}
 						>
-							<FestivalRegistrationPerformanceOptions
-								instruments={state.instruments()}
-								accompanists={state.accompanists()}
-								instrumentId={state.selectedInstrumentId()}
-								accompanistId={state.selectedAccompanistId()}
-								handlers={state.selectHandlers}
-							/>
-							<Show when={state.options.accompanistsError()}>
-								<p class="field-error" role="alert">
-									{state.options.accompanistsError()}
-								</p>
-								<Button
-									type="button"
-									variant="secondary"
-									onClick={() => void state.options.loadAccompanists()}
-								>
-									Retry accompanists
-								</Button>
-							</Show>
-							<FestivalPieceEditor
-								pieces={state.pieces()}
-								onChange={state.setPieces}
-								draft={state.pieceDraft()}
-								activeIndex={state.activePieceIndex()}
-								onDraftChange={state.updatePieceDraft}
-								maxPieces={normalizeMaxPieces(cls.maximumPerformancePieces)}
-								performanceMinutes={cls.performanceMinutes}
-								catalogScope={
-									doesClassRequireConcerto(cls)
-										? {
-												organizationSlug: page.slug,
-												festivalSlug: page.festivalSlug,
-											}
-										: undefined
+							<section
+								class="parent-panel registration-waitlist-success"
+								data-testid="registration-waitlist-success"
+								role="status"
+								tabIndex={-1}
+								ref={(notice) => {
+									if (state.classWaitlistJustSubmitted()) {
+										queueMicrotask(() => {
+											if (notice.isConnected) notice.focus();
+										});
+									}
+								}}
+							>
+								<span aria-hidden="true">✓</span>
+								<strong>Waitlist registration successful</strong>
+							</section>
+						</Show>
+						<div class="parent-class-registration-main">
+							<fieldset
+								class="parent-registration-controls"
+								disabled={state.isAdding() || state.hasJoinedClassWaitlist()}
+							>
+								<FestivalRegistrationPerformanceOptions
+									instruments={state.instruments()}
+									accompanists={state.accompanists()}
+									instrumentId={state.selectedInstrumentId()}
+									accompanistId={state.selectedAccompanistId()}
+									handlers={state.selectHandlers}
+								/>
+								<Show when={state.options.accompanistsError()}>
+									<p class="field-error" role="alert">
+										{state.options.accompanistsError()}
+									</p>
+									<Button
+										type="button"
+										variant="secondary"
+										onClick={() => void state.options.loadAccompanists()}
+									>
+										Retry accompanists
+									</Button>
+								</Show>
+								<FestivalPieceEditor
+									pieces={state.pieces()}
+									onChange={state.setPieces}
+									draft={state.pieceDraft()}
+									activeIndex={state.activePieceIndex()}
+									onDraftChange={state.updatePieceDraft}
+									maxPieces={normalizeMaxPieces(cls.maximumPerformancePieces)}
+									performanceMinutes={cls.performanceMinutes}
+									catalogScope={
+										doesClassRequireConcerto(cls)
+											? {
+													organizationSlug: page.slug,
+													festivalSlug: page.festivalSlug,
+												}
+											: undefined
+									}
+									onDirtyChange={state.setPieceDirty}
+									readOnly={state.hasJoinedClassWaitlist()}
+								/>
+							</fieldset>
+							<Show
+								when={
+									state.isSharedWaitlistMode() &&
+									!state.hasJoinedClassWaitlist()
 								}
-								onDirtyChange={state.setPieceDirty}
-							/>
-						</fieldset>
+							>
+								<SharedFormWaitlistControls
+									initialProfile={state.sessionProfile()}
+									draft={state.waitlistDraft(state.selectedChildId(), cls.id)}
+									onDraftChange={(d) =>
+										state.setWaitlistDraft(state.selectedChildId(), cls.id, d)
+									}
+									disabled={
+										state.isRegistrationBlocked() ||
+										!state.localSelectionValid() ||
+										state.pieceDirty()
+									}
+									isSubmitting={state.sharedFormWaitlist.isSubmitting()}
+									error={state.sharedFormWaitlist.error()}
+									onSubmit={state.sharedFormWaitlist.submit}
+								/>
+							</Show>
+						</div>
 						<ClassRegistrationSummarySidebar state={state} cls={cls} />
 					</div>
 				)}
 			</Show>
 		</>
-	);
-}
-
-export function FestivalRegistrationWaitlistPanel(
-	props: RegistrationViewProps,
-) {
-	const { page, state } = props;
-	return (
-		<Show when={state.waitlistTarget()} keyed>
-			{(target) => (
-				<div class="parent-panel">
-					<Show when={state.view() === "cart"}>
-						<p
-							class="parent-eyebrow"
-							tabIndex={-1}
-							ref={(label) => queueMicrotask(() => label.focus())}
-						>
-							Waitlist for {target.childName}
-						</p>
-					</Show>
-					<Button
-						type="button"
-						variant="secondary"
-						onClick={state.closeWaitlist}
-					>
-						Close waitlist
-					</Button>
-					<FestivalWaitlistCard
-						orgSlug={page.slug}
-						festivalSlug={page.festivalSlug}
-						classId={target.classId}
-						className={target.className}
-						childId={target.childId}
-						childName={target.childName}
-						isAuthenticated={state.authenticated()}
-						csrfToken={state.getCsrf()}
-						draft={state.waitlistDraft(target.childId, target.classId)}
-						onDraftChange={(d) =>
-							state.setWaitlistDraft(target.childId, target.classId, d)
-						}
-						initialProfile={{
-							name: state.sessionProfile()?.name ?? "",
-							email: state.sessionProfile()?.email ?? "",
-							phone: state.sessionProfile()?.phone ?? "",
-						}}
-						onSignInRequest={() =>
-							window.location.assign(
-								customerFestivalRegistrationSignInPath(
-									page.slug,
-									page.festivalSlug,
-								),
-							)
-						}
-						existingEntry={state.currentWaitlistEntry()}
-						onEntryChanged={state.handleWaitlistEntryChanged}
-					/>
-				</div>
-			)}
-		</Show>
 	);
 }
