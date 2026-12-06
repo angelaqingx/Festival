@@ -1,12 +1,6 @@
-import { createMemo, Show } from "solid-js";
+import { Show } from "solid-js";
 import { Button } from "../../components/Button.js";
-import {
-	formatTotalDuration,
-	isInstrumentSelectionValid,
-} from "../../pages/festivalRegistrationHelpers.js";
-import { RegistrationBlockersPanel } from "./RegistrationBlockersPanel.js";
-import { collectRegistrationBlockers } from "./registrationBlockers.js";
-import { SharedFormWaitlistControls } from "./SharedFormWaitlistControls.js";
+import { formatTotalDuration } from "../../pages/festivalRegistrationHelpers.js";
 import type { FestivalRegistrationPageState } from "./useFestivalRegistrationPage.js";
 
 export function ClassRegistrationSummarySidebar(props: {
@@ -15,45 +9,6 @@ export function ClassRegistrationSummarySidebar(props: {
 }) {
 	const { state, cls } = props;
 	const isOffer = () => Boolean(state.completingOffer());
-	const isWaitlistMode = () =>
-		!isOffer() &&
-		(state.capacityChanged() ||
-			state.classOptionEligibility.isWaitlist(cls.id));
-	const classBlockers = createMemo(() =>
-		collectRegistrationBlockers({
-			view: "class",
-			hasPendingCheckout: state.isRegistrationBlocked(),
-			hasActiveCartCheckoutSubmission: Boolean(state.cart.checkoutSubmission()),
-			childId: state.selectedChildId(),
-			hasValidAgeSnapshot: state.selectedChild()?.hasCurrentValidAgeSnapshot,
-			divisionId: state.selectedDivisionId(),
-			teacherId: state.selectedTeacherId(),
-			instrumentsRequired: state.instruments().length > 0,
-			instrumentValid: isInstrumentSelectionValid(
-				state.instruments(),
-				state.selectedInstrumentId(),
-			),
-			pieces: state.pieces(),
-			pieceDraft: state.pieceDraft(),
-			pieceDirty: state.pieceDirty(),
-			maxPieces: cls.maximumPerformancePieces,
-			performanceMinutes: cls.performanceMinutes,
-			eligibilityLoading:
-				!isOffer() && state.classOptionEligibility.isEvaluating(),
-			eligibilityError: isOffer() ? null : state.classOptionEligibility.error(),
-			selectedClassName: cls.displayName,
-			selectedClassEligibility: state.classOptionEligibility.getOption(cls.id),
-			isSelectedClassWaitlist: state.classOptionEligibility.isWaitlist(cls.id),
-			isSelectedClassOpen: cls.isRegistrationOpen,
-			isSelectedClassPurchased: state.isPurchased(cls.id),
-			isSelectedClassInCart: state.cart.hasItem(
-				state.selectedChildId(),
-				cls.id,
-			),
-			isOfferCompletion: isOffer(),
-			capacityChanged: state.capacityChanged(),
-		}),
-	);
 	return (
 		<aside class="parent-side-summary parent-panel">
 			<p class="parent-eyebrow">Registration summary</p>
@@ -80,36 +35,12 @@ export function ClassRegistrationSummarySidebar(props: {
 				<dt>Class fee</dt>
 				<dd>${cls.price}</dd>
 			</dl>
-			<RegistrationBlockersPanel
-				blockers={classBlockers()}
-				onRetryEligibility={() => void state.classOptionEligibility.recheck()}
-			/>
 			<Show when={state.checkoutError()}>
 				<p class="field-error" role="alert">
 					{state.checkoutError()}
 				</p>
 			</Show>
-			<Show
-				when={!isWaitlistMode()}
-				fallback={
-					<SharedFormWaitlistControls
-						initialProfile={state.sessionProfile()}
-						draft={state.waitlistDraft(state.selectedChildId(), cls.id)}
-						onDraftChange={(d) =>
-							state.setWaitlistDraft(state.selectedChildId(), cls.id, d)
-						}
-						disabled={
-							state.isRegistrationBlocked() ||
-							!state.localSelectionValid() ||
-							state.pieceDirty()
-						}
-						isSubmitting={state.sharedFormWaitlist.isSubmitting()}
-						error={state.sharedFormWaitlist.error()}
-						successMessage={state.sharedFormWaitlist.success()}
-						onSubmit={state.sharedFormWaitlist.submit}
-					/>
-				}
-			>
+			<Show when={!state.isSharedWaitlistMode()}>
 				<Button
 					type="button"
 					disabled={

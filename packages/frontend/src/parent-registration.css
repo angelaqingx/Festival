@@ -321,6 +321,42 @@
 	gap: 25px;
 	align-items: start;
 }
+.parent-shell .parent-class-registration-grid {
+	margin-block-start: 16px;
+}
+.parent-shell
+	.parent-class-registration-grid
+	> :is(.registration-blockers, .registration-waitlist-success) {
+	grid-column: 1 / -1;
+	padding: 10px 20px;
+}
+.parent-shell .registration-waitlist-success {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	background: var(--bullet-status-success-fill);
+	border-color: var(--bullet-success);
+	color: var(--bullet-status-success-ink);
+}
+.parent-shell .registration-waitlist-success > span {
+	color: var(--bullet-success);
+}
+.parent-shell .registration-blockers ul {
+	margin: 8px 0 0;
+	padding-inline-start: 20px;
+}
+.parent-shell .parent-class-registration-main {
+	display: grid;
+	min-width: 0;
+	gap: 20px;
+}
+.parent-shell .parent-waitlist-form {
+	max-width: none;
+}
+.parent-shell .parent-waitlist-form > h2,
+.parent-shell .parent-waitlist-form > p {
+	margin: 0;
+}
 .parent-shell .parent-side-summary {
 	min-width: 0;
 }

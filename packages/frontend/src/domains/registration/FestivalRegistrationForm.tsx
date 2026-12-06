@@ -12,6 +12,7 @@ import {
 } from "../../lib/routes.js";
 import {
 	doesClassRequireConcerto,
+	isInstrumentSelectionValid,
 	normalizeMaxPieces,
 } from "../../pages/festivalRegistrationHelpers.js";
 import { AvailableOffersSection } from "./AvailableOffersSection.js";
@@ -21,6 +22,7 @@ import {
 	collectRegistrationBlockers,
 	formatPrerequisiteBlockerMessage,
 } from "./registrationBlockers.js";
+import { SharedFormWaitlistControls } from "./SharedFormWaitlistControls.js";
 import type {
 	FestivalClassRegistrationPageProps,
 	FestivalRegistrationPageState,
@@ -43,6 +45,7 @@ export function FestivalRegistrationCartSection(props: RegistrationViewProps) {
 				onSubmitCheckout={state.handleCartCheckout}
 				canJoinWaitlist={state.canJoinCartWaitlist}
 				onJoinWaitlist={state.openCartWaitlist}
+				confirmRemoveItem={state.confirmCartLineRemoval}
 				onRefreshCheckout={state.handleRefreshCheckout}
 				onRestartCheckout={state.handleRestartCheckout}
 				canRestoreCheckout={Boolean(state.checkoutRestartReference())}
@@ -301,6 +304,44 @@ export function FestivalRegistrationWorkspaceView(
 
 export function FestivalRegistrationClassView(props: RegistrationViewProps) {
 	const { page, state } = props;
+	const classBlockers = createMemo(() => {
+		const cls = state.selectedClass();
+		if (!cls) return [];
+		const isOffer = Boolean(state.completingOffer());
+		return collectRegistrationBlockers({
+			view: "class",
+			hasPendingCheckout: state.isRegistrationBlocked(),
+			hasActiveCartCheckoutSubmission: Boolean(state.cart.checkoutSubmission()),
+			childId: state.selectedChildId(),
+			hasValidAgeSnapshot: state.selectedChild()?.hasCurrentValidAgeSnapshot,
+			divisionId: state.selectedDivisionId(),
+			teacherId: state.selectedTeacherId(),
+			instrumentsRequired: state.instruments().length > 0,
+			instrumentValid: isInstrumentSelectionValid(
+				state.instruments(),
+				state.selectedInstrumentId(),
+			),
+			pieces: state.pieces(),
+			pieceDraft: state.pieceDraft(),
+			pieceDirty: state.pieceDirty(),
+			maxPieces: cls.maximumPerformancePieces,
+			performanceMinutes: cls.performanceMinutes,
+			eligibilityLoading:
+				!isOffer && state.classOptionEligibility.isEvaluating(),
+			eligibilityError: isOffer ? null : state.classOptionEligibility.error(),
+			selectedClassName: cls.displayName,
+			selectedClassEligibility: state.classOptionEligibility.getOption(cls.id),
+			isSelectedClassWaitlist: state.classOptionEligibility.isWaitlist(cls.id),
+			isSelectedClassOpen: cls.isRegistrationOpen,
+			isSelectedClassPurchased: state.isPurchased(cls.id),
+			isSelectedClassInCart: state.cart.hasItem(
+				state.selectedChildId(),
+				cls.id,
+			),
+			isOfferCompletion: isOffer,
+			capacityChanged: state.capacityChanged(),
+		});
+	});
 	return (
 		<>
 			<Button
@@ -347,49 +388,101 @@ export function FestivalRegistrationClassView(props: RegistrationViewProps) {
 				}
 			>
 				{(cls) => (
-					<div class="parent-content-grid">
-						<fieldset
-							class="parent-registration-controls"
-							disabled={state.isAdding()}
+					<div class="parent-content-grid parent-class-registration-grid">
+						<Show
+							when={state.hasJoinedClassWaitlist()}
+							fallback={
+								<RegistrationBlockersPanel
+									blockers={classBlockers()}
+									onRetryEligibility={() =>
+										void state.classOptionEligibility.recheck()
+									}
+								/>
+							}
 						>
-							<FestivalRegistrationPerformanceOptions
-								instruments={state.instruments()}
-								accompanists={state.accompanists()}
-								instrumentId={state.selectedInstrumentId()}
-								accompanistId={state.selectedAccompanistId()}
-								handlers={state.selectHandlers}
-							/>
-							<Show when={state.options.accompanistsError()}>
-								<p class="field-error" role="alert">
-									{state.options.accompanistsError()}
-								</p>
-								<Button
-									type="button"
-									variant="secondary"
-									onClick={() => void state.options.loadAccompanists()}
-								>
-									Retry accompanists
-								</Button>
-							</Show>
-							<FestivalPieceEditor
-								pieces={state.pieces()}
-								onChange={state.setPieces}
-								draft={state.pieceDraft()}
-								activeIndex={state.activePieceIndex()}
-								onDraftChange={state.updatePieceDraft}
-								maxPieces={normalizeMaxPieces(cls.maximumPerformancePieces)}
-								performanceMinutes={cls.performanceMinutes}
-								catalogScope={
-									doesClassRequireConcerto(cls)
-										? {
-												organizationSlug: page.slug,
-												festivalSlug: page.festivalSlug,
-											}
-										: undefined
+							<section
+								class="parent-panel registration-waitlist-success"
+								data-testid="registration-waitlist-success"
+								role="status"
+								tabIndex={-1}
+								ref={(notice) => {
+									if (state.classWaitlistJustSubmitted()) {
+										queueMicrotask(() => {
+											if (notice.isConnected) notice.focus();
+										});
+									}
+								}}
+							>
+								<span aria-hidden="true">✓</span>
+								<strong>Waitlist registration successful</strong>
+							</section>
+						</Show>
+						<div class="parent-class-registration-main">
+							<fieldset
+								class="parent-registration-controls"
+								disabled={state.isAdding()}
+							>
+								<FestivalRegistrationPerformanceOptions
+									instruments={state.instruments()}
+									accompanists={state.accompanists()}
+									instrumentId={state.selectedInstrumentId()}
+									accompanistId={state.selectedAccompanistId()}
+									handlers={state.selectHandlers}
+								/>
+								<Show when={state.options.accompanistsError()}>
+									<p class="field-error" role="alert">
+										{state.options.accompanistsError()}
+									</p>
+									<Button
+										type="button"
+										variant="secondary"
+										onClick={() => void state.options.loadAccompanists()}
+									>
+										Retry accompanists
+									</Button>
+								</Show>
+								<FestivalPieceEditor
+									pieces={state.pieces()}
+									onChange={state.setPieces}
+									draft={state.pieceDraft()}
+									activeIndex={state.activePieceIndex()}
+									onDraftChange={state.updatePieceDraft}
+									maxPieces={normalizeMaxPieces(cls.maximumPerformancePieces)}
+									performanceMinutes={cls.performanceMinutes}
+									catalogScope={
+										doesClassRequireConcerto(cls)
+											? {
+													organizationSlug: page.slug,
+													festivalSlug: page.festivalSlug,
+												}
+											: undefined
+									}
+									onDirtyChange={state.setPieceDirty}
+								/>
+							</fieldset>
+							<Show
+								when={
+									state.isSharedWaitlistMode() &&
+									!state.hasJoinedClassWaitlist()
 								}
-								onDirtyChange={state.setPieceDirty}
-							/>
-						</fieldset>
+							>
+								<SharedFormWaitlistControls
+									initialProfile={state.sessionProfile()}
+									draft={state.waitlistDraft(state.selectedChildId(), cls.id)}
+									onDraftChange={(d) =>
+										state.setWaitlistDraft(state.selectedChildId(), cls.id, d)
+									}
+									disabled={
+										state.isRegistrationBlocked() ||
+										!state.localSelectionValid() ||
+										state.pieceDirty()
+									}
+									isSubmitting={state.sharedFormWaitlist.isSubmitting()}
+									error={state.sharedFormWaitlist.error()}
+									onSubmit={state.sharedFormWaitlist.submit}
+								/>
+							</Show>
+						</div>
 						<ClassRegistrationSummarySidebar state={state} cls={cls} />
 					</div>
 				)}

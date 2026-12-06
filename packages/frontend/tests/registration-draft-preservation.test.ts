@@ -623,6 +623,24 @@ describe("Issue #505: registration draft preservation", () => {
 			expect(card).toBeDefined();
 			if (!card) return;
 
+			const elements = allEls(mounted.root);
+			const capacityNotice = elements.findIndex(
+				(el) => el.props["data-blocker-category"] === "capacity",
+			);
+			const accompanist = elements.findIndex(
+				(el) => el.props.id === "registration-accompanist",
+			);
+			const repertoire = elements.findIndex(
+				(el) => el.props.class === "parent-piece-editor",
+			);
+			expect(capacityNotice).toBeGreaterThanOrEqual(0);
+			expect(accompanist).toBeGreaterThan(capacityNotice);
+			expect(repertoire).toBeGreaterThan(accompanist);
+			expect(elements.indexOf(card)).toBeGreaterThan(repertoire);
+			expect(
+				elements.some((el) => el.tag === "aside" && allEls(el).includes(card)),
+			).toBe(false);
+
 			const nameInput = findWaitlistInput(card, "text");
 			const emailInput = findWaitlistInput(card, "email");
 			const phoneInput = findWaitlistInput(card, "tel");
@@ -669,6 +687,92 @@ describe("Issue #505: registration draft preservation", () => {
 			expect(findWaitlistInput(reopenedCard, "checkbox")?.props.checked).toBe(
 				true,
 			);
+			expect(mounted.boundaryErrors).toEqual([]);
+		} finally {
+			mounted.dispose();
+		}
+	});
+
+	it("keeps waitlist errors inline and replaces the form with a status after joining", async () => {
+		installBrowserStubs("/org/pafe/festival/spring-2026/register/class/cls-1");
+		installRegistrationMocks({ classAvailability: "waitlist" });
+		const app = setupControllerWithWorkspace();
+		const draft = app.parentRegistration
+			.workspace("pafe", "spring-2026")
+			.classDraft({
+				childId: "child-1",
+				divisionId: "div-1",
+				teacherId: "teacher-1",
+				classId: "cls-1",
+			});
+		draft.setInstrumentId("inst-1");
+		draft.setPieces([
+			{ title: "Minuet", composer: "Bach", durationSeconds: 135 },
+		]);
+		const errorMessage = "The waitlist request could not be accepted.";
+		let submissions = 0;
+		apiMocks.joinClassWaitlist = async () => {
+			submissions++;
+			if (submissions === 1) throw new Error(errorMessage);
+			return {
+				entry: {
+					id: "waitlist-entry-1",
+					festivalClassId: "cls-1",
+					childId: "child-1",
+					status: "active",
+					joinedAt: "2026-04-27T12:00:00.000Z",
+				},
+			};
+		};
+		const { mounted } = mountViewSignal(app, {
+			view: "class",
+			classId: "cls-1",
+		});
+		const findByTestId = (testId: string) =>
+			allEls(mounted.root).find((el) => el.props["data-testid"] === testId);
+
+		try {
+			await flush();
+			const form = findByTestId("shared-waitlist-form");
+			expect(form).toBeDefined();
+			if (!form) return;
+			const consent = allEls(form).find((el) => el.props.type === "checkbox");
+			expect(consent).toBeDefined();
+			(consent?.props.onChange as ((event: unknown) => void) | undefined)?.({
+				currentTarget: { checked: true },
+			});
+			expect(findByTestId("shared-form-join-waitlist")?.props.disabled).toBe(
+				false,
+			);
+			const submit = form.props.onSubmit as (event: {
+				preventDefault: () => void;
+			}) => void;
+			submit({ preventDefault: () => undefined });
+			await flush();
+
+			expect(submissions).toBe(1);
+			expect(findByTestId("shared-waitlist-form")).toBe(form);
+			expect(textOf(allEls(form).find((el) => el.props.role === "alert"))).toBe(
+				errorMessage,
+			);
+			expect(findByTestId("registration-waitlist-success")).toBeUndefined();
+
+			submit({ preventDefault: () => undefined });
+			await flush();
+
+			expect(submissions).toBe(2);
+			expect(findByTestId("shared-waitlist-form")).toBeUndefined();
+			const success = findByTestId("registration-waitlist-success");
+			if (!success) throw new Error("Expected a waitlist confirmation.");
+			expect(success.props.role).toBe("status");
+			expect(textOf(success)).toContain("Waitlist registration successful");
+			const elements = allEls(mounted.root);
+			expect(
+				elements.findIndex((el) => el.props.id === "registration-accompanist"),
+			).toBeGreaterThan(elements.indexOf(success));
+			expect(
+				elements.some((el) => el.props["data-blocker-category"] === "capacity"),
+			).toBe(false);
 			expect(mounted.boundaryErrors).toEqual([]);
 		} finally {
 			mounted.dispose();

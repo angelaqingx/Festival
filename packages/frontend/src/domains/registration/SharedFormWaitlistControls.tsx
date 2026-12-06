@@ -14,7 +14,6 @@ export interface SharedFormWaitlistControlsProps {
 	disabled: boolean;
 	isSubmitting: boolean;
 	error: string | null;
-	successMessage: string | null;
 	onSubmit: (contact: WaitlistContactInput) => Promise<unknown>;
 }
 
@@ -62,24 +61,16 @@ export function SharedFormWaitlistControls(
 
 	return (
 		<form
-			class="flow-panel"
+			class="flow-panel parent-panel parent-waitlist-form"
+			aria-labelledby="registration-waitlist-heading"
 			data-testid="shared-waitlist-form"
 			onSubmit={handleSubmit}
 			noValidate
 		>
-			<p class="parent-eyebrow">Join waitlist ($0)</p>
-			<p class="muted">
-				No payment or checkout is required. Your entered teacher, instrument,
-				accompanist, and repertoire will be saved with your waitlist request.
-			</p>
+			<h2 id="registration-waitlist-heading">Join the waitlist</h2>
 			<Show when={props.error}>
 				<p class="field-error" role="alert">
 					{props.error}
-				</p>
-			</Show>
-			<Show when={props.successMessage}>
-				<p class="field-success" role="status">
-					{props.successMessage}
 				</p>
 			</Show>
 			<label class="field">
