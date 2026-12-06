@@ -282,125 +282,6 @@ async function seedCheckoutIntentForRegistration(
 
 describe("class-registration lifecycle integration (Postgres 17)", () => {
 	integrationTest(
-		"shares a single waitlist row across repositories and saves new metadata on rejoin",
-		async () => {
-			const ctx = await seedFixture();
-			try {
-				await ctx.service.confirmVerifiedPayment({
-					organizationId: ctx.orgId,
-					festivalId: ctx.festivalAId,
-					festivalClassId: ctx.soloClassId,
-					parentCustomerId: ctx.parentBId,
-					childId: ctx.childB1Id,
-					shopifyOrderGid: "gid://shopify/Order/waitlist-capacity",
-					shopifyOrderLineGid: "gid://shopify/LineItem/waitlist-capacity",
-					paidAmountCents: 3500,
-					paidCurrencyCode: "USD",
-					actor: { actorType: "system", actorId: "webhook" },
-				});
-				const commerce = new PostgresMembershipCommerceRepository(ctx.schema);
-				const waitlistRepo = new PostgresWaitlistRepository(ctx.schema);
-				const waitlist = new WaitlistService({
-					waitlistRepo,
-					orgRepo: ctx.orgRepo,
-					customerRepo: new PostgresCustomerAccountRepository(ctx.schema),
-					entitlementCount: (orgId, classId) =>
-						commerce.countConfirmedClassEntitlements(orgId, classId),
-					entitlementRepository: commerce,
-					classRegistrations: ctx.service,
-				});
-				const selection = {
-					organizationId: ctx.orgId,
-					festivalId: ctx.festivalAId,
-					festivalClassId: ctx.soloClassId,
-					parentCustomerId: ctx.parentAId,
-					childId: ctx.childA1Id,
-				};
-				const piece = {
-					title: "Prelude",
-					composer: "Johann Sebastian Bach",
-					durationSeconds: 120,
-				};
-				const input = {
-					...selection,
-					parentName: "Parent A",
-					parentEmail: "a@example.com",
-					parentPhone: "555-123-4567",
-					staffAccessConsent: true,
-					teacherMembershipId: ctx.teacherMembershipId,
-					accompanistMembershipId: ctx.accompanistMembershipId,
-					pieces: [piece],
-				};
-				const joined = await waitlist.joinWaitlist(input);
-				const registrationId = joined.registrationId;
-				expect(joined).toMatchObject({
-					alreadyJoined: false,
-					entry: { id: registrationId, status: "active" },
-				});
-				expect(
-					await waitlistRepo.findEntryById(ctx.orgId, registrationId),
-				).toMatchObject({
-					id: registrationId,
-					status: "active",
-				});
-				const details = await ctx.regRepo.findDetailsByRegistrationId(
-					ctx.orgId,
-					registrationId,
-				);
-				expect(details).toMatchObject({
-					teacherMembershipId: ctx.teacherMembershipId,
-					accompanistMembershipId: ctx.accompanistMembershipId,
-					repertoireJson: [piece],
-					registrationSnapshot: { repertoire: [piece] },
-				});
-
-				const newPiece = { ...piece, title: "Fugue" };
-				const changedInput = { ...input, pieces: [newPiece] };
-				const duplicate = await waitlist.joinWaitlist(changedInput);
-				expect(duplicate).toMatchObject({
-					alreadyJoined: true,
-					registrationId,
-					entry: { id: registrationId, status: "active" },
-				});
-				expect(
-					await ctx.regRepo.findDetailsByRegistrationId(
-						ctx.orgId,
-						registrationId,
-					),
-				).toEqual(details);
-
-				const withdraw = { ...selection, waitlistEntryId: registrationId };
-				expect(await waitlist.withdrawWaitlist(withdraw)).toMatchObject({
-					alreadyWithdrawn: false,
-					entry: { id: registrationId, status: "withdrawn" },
-				});
-				expect(await waitlist.withdrawWaitlist(withdraw)).toMatchObject({
-					alreadyWithdrawn: true,
-					entry: { id: registrationId, status: "withdrawn" },
-				});
-
-				const rejoined = await waitlist.joinWaitlist(changedInput);
-				expect(rejoined).toMatchObject({
-					alreadyJoined: false,
-					entry: { id: rejoined.registrationId, status: "active" },
-				});
-				expect(rejoined.registrationId).not.toBe(registrationId);
-				expect(
-					await ctx.regRepo.findDetailsByRegistrationId(
-						ctx.orgId,
-						rejoined.registrationId,
-					),
-				).toMatchObject({
-					repertoireJson: [newPiece],
-					registrationSnapshot: { repertoire: [newPiece] },
-				});
-			} finally {
-				await resetPostgresFixture(ctx.schema);
-			}
-		},
-	);
-
-	integrationTest(
 		"collaborative defaults false, guards Draft creation/class-change, and blocks disabling collaborative across festivals until admin cleanup",
 		async () => {
 			const ctx = await seedFixture();
@@ -937,6 +818,125 @@ describe("class-registration lifecycle integration (Postgres 17)", () => {
 						actor: { actorType: "system", actorId: "webhook" },
 					}),
 				).rejects.toThrow(/terminal|withdrawn|review/i);
+			} finally {
+				await resetPostgresFixture(ctx.schema);
+			}
+		},
+	);
+
+	integrationTest(
+		"shares a single waitlist row across repositories and saves new metadata on rejoin",
+		async () => {
+			const ctx = await seedFixture();
+			try {
+				await ctx.service.confirmVerifiedPayment({
+					organizationId: ctx.orgId,
+					festivalId: ctx.festivalAId,
+					festivalClassId: ctx.soloClassId,
+					parentCustomerId: ctx.parentBId,
+					childId: ctx.childB1Id,
+					shopifyOrderGid: "gid://shopify/Order/waitlist-capacity",
+					shopifyOrderLineGid: "gid://shopify/LineItem/waitlist-capacity",
+					paidAmountCents: 3500,
+					paidCurrencyCode: "USD",
+					actor: { actorType: "system", actorId: "webhook" },
+				});
+				const commerce = new PostgresMembershipCommerceRepository(ctx.schema);
+				const waitlistRepo = new PostgresWaitlistRepository(ctx.schema);
+				const waitlist = new WaitlistService({
+					waitlistRepo,
+					orgRepo: ctx.orgRepo,
+					customerRepo: new PostgresCustomerAccountRepository(ctx.schema),
+					entitlementCount: (orgId, classId) =>
+						commerce.countConfirmedClassEntitlements(orgId, classId),
+					entitlementRepository: commerce,
+					classRegistrations: ctx.service,
+				});
+				const selection = {
+					organizationId: ctx.orgId,
+					festivalId: ctx.festivalAId,
+					festivalClassId: ctx.soloClassId,
+					parentCustomerId: ctx.parentAId,
+					childId: ctx.childA1Id,
+				};
+				const piece = {
+					title: "Prelude",
+					composer: "Johann Sebastian Bach",
+					durationSeconds: 120,
+				};
+				const input = {
+					...selection,
+					parentName: "Parent A",
+					parentEmail: "a@example.com",
+					parentPhone: "555-123-4567",
+					staffAccessConsent: true,
+					teacherMembershipId: ctx.teacherMembershipId,
+					accompanistMembershipId: ctx.accompanistMembershipId,
+					pieces: [piece],
+				};
+				const joined = await waitlist.joinWaitlist(input);
+				const registrationId = joined.registrationId;
+				expect(joined).toMatchObject({
+					alreadyJoined: false,
+					entry: { id: registrationId, status: "active" },
+				});
+				expect(
+					await waitlistRepo.findEntryById(ctx.orgId, registrationId),
+				).toMatchObject({
+					id: registrationId,
+					status: "active",
+				});
+				const details = await ctx.regRepo.findDetailsByRegistrationId(
+					ctx.orgId,
+					registrationId,
+				);
+				expect(details).toMatchObject({
+					teacherMembershipId: ctx.teacherMembershipId,
+					accompanistMembershipId: ctx.accompanistMembershipId,
+					repertoireJson: [piece],
+					registrationSnapshot: { repertoire: [piece] },
+				});
+
+				const newPiece = { ...piece, title: "Fugue" };
+				const changedInput = { ...input, pieces: [newPiece] };
+				const duplicate = await waitlist.joinWaitlist(changedInput);
+				expect(duplicate).toMatchObject({
+					alreadyJoined: true,
+					registrationId,
+					entry: { id: registrationId, status: "active" },
+				});
+				expect(
+					await ctx.regRepo.findDetailsByRegistrationId(
+						ctx.orgId,
+						registrationId,
+					),
+				).toEqual(details);
+
+				const withdraw = { ...selection, waitlistEntryId: registrationId };
+				expect(await waitlist.withdrawWaitlist(withdraw)).toMatchObject({
+					alreadyWithdrawn: false,
+					entry: { id: registrationId, status: "withdrawn" },
+				});
+				expect(await waitlist.withdrawWaitlist(withdraw)).toMatchObject({
+					alreadyWithdrawn: true,
+					entry: { id: registrationId, status: "withdrawn" },
+				});
+
+				const rejoined = await waitlist.joinWaitlist(changedInput);
+				expect(rejoined).toMatchObject({
+					alreadyJoined: false,
+					entry: { id: rejoined.registrationId, status: "active" },
+				});
+				expect(rejoined.registrationId).not.toBe(registrationId);
+				expect(
+					await ctx.regRepo.findDetailsByRegistrationId(
+						ctx.orgId,
+						rejoined.registrationId,
+					),
+				).toMatchObject({
+					repertoireJson: [newPiece],
+					registrationSnapshot: { repertoire: [newPiece] },
+				});
 			} finally {
 				await resetPostgresFixture(ctx.schema);
 			}
