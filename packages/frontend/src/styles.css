@@ -2165,10 +2165,15 @@ form.shopify-integration-card {
 	text-align: right;
 }
 
-.admin-page-content > .panel.flow-panel.entitlement-report {
+.admin-page-content > .panel.flow-panel.entitlement-report,
+.admin-page-content > .panel.flow-panel.room-assignments,
+.admin-page-content > .panel.flow-panel.festival-classes-panel {
 	width: 100%;
 	min-width: 0;
 	max-width: none;
+}
+
+.admin-page-content > .panel.flow-panel.entitlement-report {
 	container-type: inline-size;
 	container-name: entitlement-report;
 }
@@ -2464,6 +2469,10 @@ form.shopify-integration-card {
 .rooms-table .listing-table-header,
 .rooms-table .listing-table-row {
 	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.listing-table.festival-classes-table {
+	overflow-x: auto;
 }
 
 .festival-classes-table .listing-table-header,
@@ -3006,7 +3015,8 @@ form.shopify-integration-card {
 		gap: 0.75rem;
 	}
 
-	.masthead {
+	.masthead,
+	.masthead.home-masthead {
 		grid-template-columns: 1fr;
 	}
 
