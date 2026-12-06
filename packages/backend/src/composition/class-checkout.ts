@@ -226,6 +226,7 @@ function createRegistrationServices(params: {
 	repository: OrganizationRepository;
 	customerAccountRepository: CustomerAccountRepository | undefined;
 	commerceRepository: MembershipCommerceRepository;
+	repertoireRepository: RepertoireRepository;
 }) {
 	const {
 		options,
@@ -233,6 +234,7 @@ function createRegistrationServices(params: {
 		repository,
 		customerAccountRepository,
 		commerceRepository,
+		repertoireRepository,
 	} = params;
 	const classRegistrationService =
 		options.classRegistrationService ??
@@ -247,6 +249,7 @@ function createRegistrationServices(params: {
 					entitlementCount: (orgId: string, classId: string) =>
 						commerceRepository.countConfirmedClassEntitlements(orgId, classId),
 					entitlementRepository: commerceRepository,
+					repertoire: repertoireRepository,
 				})
 			: undefined);
 	return { classRegistrationService, waitlistService };

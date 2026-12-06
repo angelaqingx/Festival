@@ -7,7 +7,9 @@ import {
 	CUSTOMER_SESSION_COOKIE,
 	type CustomerAccountService,
 } from "../src/customer/customer-account-service.js";
+import { InMemoryCustomerAccountRepository } from "../src/customer/in-memory-customer-account-repository.js";
 import { AppError } from "../src/errors/app-error.js";
+import { InMemoryRepertoireRepository } from "../src/repertoire/repertoire-repository.js";
 import { InMemoryOrganizationRepository } from "../src/repo/in-memory-organization-repository.js";
 import { buildAdminWaitlistRoutes } from "../src/routes/admin-registration/admin-waitlist.routes.js";
 import { buildCustomerWaitlistRoutes } from "../src/routes/customer/customer-waitlist.routes.js";
@@ -633,6 +635,128 @@ describe("buildAdminWaitlistRoutes", () => {
 });
 
 describe("createApp full inventory & wiring integration", () => {
+	it("joins a full concerto class waitlist with an active catalog work", async () => {
+		const repository = new InMemoryOrganizationRepository();
+		const customerAccountRepository = new InMemoryCustomerAccountRepository();
+		const repertoireRepository = new InMemoryRepertoireRepository();
+		const org = await repository.createOrganization({
+			name: "Music Festival",
+			slug: "music-fest",
+		});
+		const festival = await repository.createFestival({
+			id: "fest-1",
+			organizationId: org.id,
+			name: "Spring Festival",
+			code: "SPRING",
+			shortName: "spring",
+			startDate: "2026-05-01",
+			endDate: "2026-05-10",
+		});
+		const division = await repository.createDivision({
+			organizationId: org.id,
+			displayName: "Strings",
+			normalizedName: "strings",
+		});
+		const subtype = await repository.createRegistrationCatalogValue({
+			organizationId: org.id,
+			kind: "class_subtype",
+			displayName: "Concerto",
+			normalizedName: "concerto",
+		});
+		const cls = await repository.createFestivalClassConfiguration({
+			organizationId: org.id,
+			festivalId: festival.id,
+			displayName: "Cello Concerto",
+			classSubtypeId: subtype.id,
+			divisionId: division.id,
+			minimumAge: 10,
+			maximumAge: 18,
+			price: "30.00",
+			capacity: 0,
+			maximumPerformancePieces: 1,
+			performanceMinutes: 10,
+		});
+		const { customer } = await customerAccountRepository.createCustomerSession({
+			sessionId: "sess_123",
+			organizationId: org.id,
+			shopifyCustomerGid: "gid://shopify/Customer/1001",
+			encryptedTokens: "tokens",
+			csrfToken: CSRF_TOKEN,
+			integrationVersion: 1,
+			createdAtIso: new Date().toISOString(),
+			lastSeenAtIso: new Date().toISOString(),
+			expiresAtIso: new Date(Date.now() + 86_400_000).toISOString(),
+		});
+		const child = await customerAccountRepository.createChild({
+			organizationId: org.id,
+			parentCustomerId: customer.id,
+			displayName: "Cello Student",
+		});
+		const work = await repertoireRepository.addCatalogWork({
+			organizationId: org.id,
+			title: "Cello Concerto in D minor",
+			composerName: "Édouard Lalo",
+			classifications: ["Concerto"],
+		});
+		const { app } = await createApp({
+			env: { port: 3000 },
+			repository,
+			customerAccountRepository,
+			repertoireRepository,
+			authVerifier: {
+				verify: async () => {
+					throw new Error("Unexpected bearer verification.");
+				},
+			},
+			customerAccountService: {
+				customerSession: async () => ({
+					organizationId: org.id,
+					customerId: customer.id,
+				}),
+			} as unknown as CustomerAccountService,
+		});
+
+		const response = await app.request(
+			`/api/organizations/${org.slug}/customer/festivals/${festival.shortName}/classes/${cls.id}/waitlist`,
+			{
+				method: "POST",
+				headers: {
+					Cookie: AUTH_COOKIE,
+					"X-CSRF-Token": CSRF_TOKEN,
+					Origin: VALID_ORIGIN,
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify({
+					childId: child.id,
+					parentName: "Parent Test",
+					parentEmail: "parent@example.com",
+					parentPhone: "555-123-4567",
+					staffAccessConsent: true,
+					pieces: [
+						{
+							title: work.title,
+							composer: "Édouard Lalo",
+							movement: "II",
+							durationSeconds: 240,
+							catalogWorkId: work.id,
+						},
+					],
+				}),
+			},
+		);
+		expect({
+			status: response.status,
+			body: await response.json(),
+		}).toMatchObject({
+			status: 200,
+			body: {
+				state: "waitlist",
+				entry: { childId: child.id, festivalClassId: cls.id, status: "active" },
+				alreadyJoined: false,
+			},
+		});
+	});
+
 	it("initializes without errors and routes pass assertRouteSecurityInventory", async () => {
 		const { app } = await createApp({
 			env: { port: 3000 },
