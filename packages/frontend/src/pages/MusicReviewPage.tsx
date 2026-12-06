@@ -1,11 +1,4 @@
-import {
-	createEffect,
-	createMemo,
-	createSignal,
-	For,
-	onMount,
-	Show,
-} from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { FestivalAppController } from "../app/useFestivalAppController.js";
 import { AccessDeniedPanel } from "../components/AccessDeniedPanel.js";
 import { Button } from "../components/Button.js";
@@ -65,13 +58,19 @@ export function MusicReviewPage(props: MusicReviewPageProps) {
 
 	async function loadQueue() {
 		const slug = orgSlug();
-		if (!slug) return;
+		const user = props.app.firebaseUser();
+		if (!slug || !user || !props.app.isAdminMember()) return;
 		setLoading(true);
 		setError(null);
 		try {
-			const res = await listRepertoireReviewQueue(slug, {
-				sync: true,
-			});
+			const idToken = await user.getIdToken();
+			const res = await listRepertoireReviewQueue(
+				slug,
+				{
+					sync: true,
+				},
+				idToken,
+			);
 			setItems(res.items);
 			setSummary(res.summary);
 		} catch (err) {
@@ -85,13 +84,11 @@ export function MusicReviewPage(props: MusicReviewPageProps) {
 		}
 	}
 
-	onMount(() => {
-		void loadQueue();
-	});
-
 	createEffect(() => {
 		const slug = orgSlug();
-		if (slug) {
+		const user = props.app.firebaseUser();
+		const isAdmin = props.app.isAdminMember();
+		if (slug && user && isAdmin) {
 			void loadQueue();
 		}
 	});
