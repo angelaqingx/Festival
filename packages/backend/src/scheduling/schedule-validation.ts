@@ -1,8 +1,11 @@
 import {
 	type ClassRegistrationState,
+	createEmptySchedulePublishImpact,
 	isEnsembleClassSubtype,
 	parseFestivalLocalDateTime,
 	type ScheduleAssignmentInputRow,
+	type SchedulePublishImpact,
+	type ScheduleRemovedAssignment,
 	type ScheduleValidationIssue,
 } from "@festival/common";
 import type { ResolvedScheduleAssignment } from "./schedule-repository.js";
@@ -15,6 +18,8 @@ export interface ScheduleRegistrationSnapshot {
 		normalizedName?: string | null;
 		displayName: string;
 	} | null;
+	studentName?: string;
+	className?: string;
 }
 
 export interface ValidateScheduleAssignmentRowsInput {
@@ -274,4 +279,78 @@ export function validateScheduleAssignmentRows(
 	}
 
 	return { issues, resolved };
+}
+
+export interface ComputeSchedulePublishImpactInput {
+	activePublishedVersionNumber: number | null;
+	publishedAssignments: ReadonlyMap<
+		string,
+		{ sectionStartLocal: string; roomId: string }
+	>;
+	resolved: readonly ResolvedScheduleAssignment[];
+	registrationsById: ReadonlyMap<string, ScheduleRegistrationSnapshot>;
+	rooms: readonly { id: string; name: string }[];
+}
+
+export function computeSchedulePublishImpact(
+	input: ComputeSchedulePublishImpactInput,
+): SchedulePublishImpact {
+	if (input.activePublishedVersionNumber === null) {
+		return createEmptySchedulePublishImpact(input.resolved.length);
+	}
+
+	const resolvedByRegId = new Map<string, ResolvedScheduleAssignment>();
+	for (const item of input.resolved) {
+		if (!resolvedByRegId.has(item.classRegistrationId)) {
+			resolvedByRegId.set(item.classRegistrationId, item);
+		}
+	}
+
+	let addedCount = 0;
+	let updatedCount = 0;
+	let unchangedCount = 0;
+	for (const [registrationId, draftRow] of resolvedByRegId) {
+		const existing = input.publishedAssignments.get(registrationId);
+		if (!existing) {
+			addedCount += 1;
+		} else if (
+			existing.roomId !== draftRow.roomId ||
+			existing.sectionStartLocal !== draftRow.sectionStartLocal
+		) {
+			updatedCount += 1;
+		} else {
+			unchangedCount += 1;
+		}
+	}
+
+	const roomNameById = new Map(input.rooms.map((room) => [room.id, room.name]));
+	const removedAssignments: ScheduleRemovedAssignment[] = [];
+	for (const [registrationId, existing] of input.publishedAssignments) {
+		if (resolvedByRegId.has(registrationId)) continue;
+		const reg = input.registrationsById.get(registrationId);
+		removedAssignments.push({
+			registrationId,
+			studentName: reg?.studentName?.trim() ?? "",
+			className: reg?.className?.trim() ?? "",
+			roomName: roomNameById.get(existing.roomId) ?? existing.roomId,
+			sectionStartLocal: existing.sectionStartLocal,
+		});
+	}
+
+	removedAssignments.sort(
+		(a, b) =>
+			a.sectionStartLocal.localeCompare(b.sectionStartLocal) ||
+			a.studentName.localeCompare(b.studentName) ||
+			a.registrationId.localeCompare(b.registrationId),
+	);
+
+	return {
+		activePublishedVersionNumber: input.activePublishedVersionNumber,
+		existingAssignmentCount: input.publishedAssignments.size,
+		addedCount,
+		updatedCount,
+		unchangedCount,
+		removedCount: removedAssignments.length,
+		removedAssignments,
+	};
 }

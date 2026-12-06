@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import type {
-	ScheduleDryRunResult,
-	ScheduleVersionSummary,
-	ScheduleVersionsResponse,
+import {
+	createEmptySchedulePublishImpact,
+	type ScheduleDryRunResult,
+	type ScheduleVersionSummary,
+	type ScheduleVersionsResponse,
 } from "@festival/common";
 import { createComponent } from "solid-js";
 import {
@@ -63,6 +64,14 @@ function fireInput(node: DNode, value: string): void {
 	(node.props.onInput as (e: { currentTarget: { value: string } }) => void)({
 		currentTarget: { value },
 	});
+}
+
+function fireCheckboxChange(node: DNode, checked: boolean): void {
+	(node.props.onChange as (e: { currentTarget: { checked: boolean } }) => void)(
+		{
+			currentTarget: { checked },
+		},
+	);
 }
 
 function makeVersion(
@@ -214,6 +223,7 @@ describe("FestivalAdminSchedulingPage", () => {
 						"Ensemble registrations are excluded from Solo & Concerto scheduling.",
 				},
 			],
+			impact: createEmptySchedulePublishImpact(1),
 		};
 		apiMocks.stageAndValidateScheduleCsv = async () => ({
 			draft: makeVersion({ id: "ver-bad" }),
@@ -255,6 +265,7 @@ describe("FestivalAdminSchedulingPage", () => {
 			totalRows: 2,
 			validRowCount: 2,
 			issues: [],
+			impact: createEmptySchedulePublishImpact(2),
 		};
 		const publishedVersion = makeVersion({
 			id: "ver-2",
@@ -333,6 +344,7 @@ describe("FestivalAdminSchedulingPage", () => {
 				totalRows: 1,
 				validRowCount: 1,
 				issues: [],
+				impact: createEmptySchedulePublishImpact(1),
 			},
 		});
 		apiMocks.publishScheduleDraft = async () => {
@@ -423,6 +435,7 @@ describe("FestivalAdminSchedulingPage", () => {
 						totalRows: 250,
 						validRowCount: 250,
 						issues: [],
+						impact: createEmptySchedulePublishImpact(250),
 					}),
 					{ status: 200, headers: { "Content-Type": "application/json" } },
 				);
@@ -451,5 +464,104 @@ describe("FestivalAdminSchedulingPage", () => {
 		expect(result.draft?.id).toBe("ver-chunk");
 		expect(result.dryRun.valid).toBe(true);
 		expect(result.dryRun.totalRows).toBe(250);
+	});
+
+	it("shows removed assignments preview, requires checkbox confirmation, and sends confirmRemovedCount on publish", async () => {
+		const draft = makeVersion({ id: "ver-4", versionNumber: 4 });
+		const removalDryRun: ScheduleDryRunResult = {
+			versionId: "ver-4",
+			versionNumber: 4,
+			valid: true,
+			totalRows: 1,
+			validRowCount: 1,
+			issues: [],
+			impact: {
+				activePublishedVersionNumber: 3,
+				existingAssignmentCount: 2,
+				addedCount: 0,
+				updatedCount: 1,
+				unchangedCount: 0,
+				removedCount: 1,
+				removedAssignments: [
+					{
+						registrationId: "reg-dropped",
+						studentName: "Cara Dropped",
+						className: "Solo Baroque",
+						roomName: "Studio B",
+						sectionStartLocal: "2026-07-10 10:15",
+					},
+				],
+			},
+		};
+		const publishedVersion = makeVersion({
+			id: "ver-4",
+			versionNumber: 4,
+			status: "published",
+			assignmentCount: 1,
+		});
+
+		let publishCall: unknown[] = [];
+		apiMocks.stageAndValidateScheduleCsv = async () => ({
+			draft,
+			dryRun: removalDryRun,
+		});
+		apiMocks.publishScheduleDraft = async (...args: unknown[]) => {
+			publishCall = args;
+			return publishedVersion;
+		};
+
+		const { root, dispose } = setupAdminPage({
+			versions: [
+				makeVersion({
+					id: "ver-3",
+					versionNumber: 3,
+					status: "published",
+					assignmentCount: 2,
+				}),
+			],
+		});
+		await flush();
+
+		fireInput(
+			mustByTestId(root, "schedule-csv-textarea"),
+			"Registration ID,Section Start,Room\nreg-1,2026-07-10 09:30,Recital Hall",
+		);
+		fireClick(mustByTestId(root, "run-dry-run-btn"));
+		await flush();
+
+		const impactBox = mustByTestId(root, "dry-run-publish-impact");
+		expect(textOf(impactBox)).toContain("Publish Impact vs. v3");
+		expect(textOf(impactBox)).toContain("Removed: 1");
+
+		const warning = mustByTestId(root, "publish-removal-warning");
+		expect(textOf(warning)).toContain("remove 1 existing published assignment");
+
+		const removedTable = mustByTestId(
+			root,
+			"dry-run-removed-assignments-table",
+		);
+		expect(textOf(removedTable)).toContain("Cara Dropped (reg-dropped)");
+		expect(textOf(removedTable)).toContain("Solo Baroque");
+		expect(textOf(removedTable)).toContain("Studio B");
+
+		const publishBtn = mustByTestId(root, "publish-schedule-btn");
+		expect(publishBtn.props.disabled).toBe(true);
+
+		const checkbox = mustByTestId(root, "confirm-removals-checkbox");
+		fireCheckboxChange(checkbox, true);
+		await flush();
+		expect(publishBtn.props.disabled).toBe(false);
+
+		fireClick(publishBtn);
+		await flush();
+
+		expect(publishCall.slice(0, 4)).toEqual([
+			"tok-admin",
+			"pafe",
+			"spring-2026",
+			"ver-4",
+		]);
+		expect(publishCall[5]).toBe(1);
+		dispose();
 	});
 });

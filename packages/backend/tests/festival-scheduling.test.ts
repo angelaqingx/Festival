@@ -1194,4 +1194,191 @@ describe("Festival Scheduling API (Issue #495 Part 2)", () => {
 		expect(byIdResult.resolved).toHaveLength(1);
 		expect(byIdResult.resolved[0]?.roomId).toBe("room-2");
 	});
+
+	it("reports dry-run publish impact and enforces confirmRemovedCount guard on partial drafts", async () => {
+		const h = await createSchedulingHarness();
+
+		// Initial dry-run before any published version exists
+		const draftV1 = (await (
+			await h.adminReq("/drafts", {
+				method: "POST",
+				body: JSON.stringify({
+					sourceFilename: "v1-full.csv",
+					rows: [
+						{
+							rowNumber: 2,
+							registrationId: h.soloReg.id,
+							sectionStart: "2026-07-10 09:30",
+							room: h.roomA.name,
+						},
+						{
+							rowNumber: 3,
+							registrationId: h.soloNoAccReg.id,
+							sectionStart: "2026-07-10 10:15",
+							room: h.roomB.name,
+						},
+					],
+				}),
+			})
+		).json()) as ScheduleVersionSummary;
+
+		const dryRunV1 = (await (
+			await h.adminReq(`/drafts/${draftV1.id}/validate`, { method: "POST" })
+		).json()) as ScheduleDryRunResult;
+		expect(dryRunV1.valid).toBe(true);
+		expect(dryRunV1.impact).toEqual({
+			activePublishedVersionNumber: null,
+			existingAssignmentCount: 0,
+			addedCount: 2,
+			updatedCount: 0,
+			unchangedCount: 0,
+			removedCount: 0,
+			removedAssignments: [],
+		});
+
+		const pubV1 = await h.adminReq(`/drafts/${draftV1.id}/publish`, {
+			method: "POST",
+			body: JSON.stringify({ idempotencyKey: "pub-impact-v1" }),
+		});
+		expect(pubV1.status).toBe(200);
+
+		// Draft v2: updates soloReg, adds concertoReg, omits soloNoAccReg (1 removal)
+		const draftV2 = (await (
+			await h.adminReq("/drafts", {
+				method: "POST",
+				body: JSON.stringify({
+					sourceFilename: "v2-mixed.csv",
+					rows: [
+						{
+							rowNumber: 2,
+							registrationId: h.soloReg.id,
+							sectionStart: "2026-07-11 11:00",
+							room: h.roomB.name,
+						},
+						{
+							rowNumber: 3,
+							registrationId: h.concertoReg.id,
+							sectionStart: "2026-07-11 13:00",
+							room: h.roomA.name,
+						},
+					],
+				}),
+			})
+		).json()) as ScheduleVersionSummary;
+
+		const dryRunV2 = (await (
+			await h.adminReq(`/drafts/${draftV2.id}/validate`, { method: "POST" })
+		).json()) as ScheduleDryRunResult;
+		expect(dryRunV2.valid).toBe(true);
+		expect(dryRunV2.impact).toEqual({
+			activePublishedVersionNumber: 1,
+			existingAssignmentCount: 2,
+			addedCount: 1,
+			updatedCount: 1,
+			unchangedCount: 0,
+			removedCount: 1,
+			removedAssignments: [
+				{
+					registrationId: h.soloNoAccReg.id,
+					studentName: "Cara Unassigned",
+					className: "Solo, Baroque",
+					roomName: h.roomB.name,
+					sectionStartLocal: "2026-07-10 10:15",
+				},
+			],
+		});
+
+		// Draft v3: 1-row partial correction keeping soloReg unchanged, dropping soloNoAccReg
+		const partialDraft = (await (
+			await h.adminReq("/drafts", {
+				method: "POST",
+				body: JSON.stringify({
+					sourceFilename: "partial-correction.csv",
+					rows: [
+						{
+							rowNumber: 2,
+							registrationId: h.soloReg.id,
+							sectionStart: "2026-07-10 09:30",
+							room: h.roomA.name,
+						},
+					],
+				}),
+			})
+		).json()) as ScheduleVersionSummary;
+
+		const partialDryRun = (await (
+			await h.adminReq(`/drafts/${partialDraft.id}/validate`, {
+				method: "POST",
+			})
+		).json()) as ScheduleDryRunResult;
+		expect(partialDryRun.impact).toEqual({
+			activePublishedVersionNumber: 1,
+			existingAssignmentCount: 2,
+			addedCount: 0,
+			updatedCount: 0,
+			unchangedCount: 1,
+			removedCount: 1,
+			removedAssignments: [
+				{
+					registrationId: h.soloNoAccReg.id,
+					studentName: "Cara Unassigned",
+					className: "Solo, Baroque",
+					roomName: h.roomB.name,
+					sectionStartLocal: "2026-07-10 10:15",
+				},
+			],
+		});
+
+		// Publishing without confirmRemovedCount fails with 409 and leaves v1 active
+		const pubMissingConfirm = await h.adminReq(
+			`/drafts/${partialDraft.id}/publish`,
+			{
+				method: "POST",
+				body: JSON.stringify({ idempotencyKey: "pub-partial-missing" }),
+			},
+		);
+		expect(pubMissingConfirm.status).toBe(409);
+
+		// Publishing with mismatched confirmRemovedCount fails with 409 and leaves v1 active
+		const pubWrongConfirm = await h.adminReq(
+			`/drafts/${partialDraft.id}/publish`,
+			{
+				method: "POST",
+				body: JSON.stringify({
+					idempotencyKey: "pub-partial-wrong",
+					confirmRemovedCount: 0,
+				}),
+			},
+		);
+		expect(pubWrongConfirm.status).toBe(409);
+
+		const versionsBeforeConfirm = (await (
+			await h.adminReq("/versions", { method: "GET" })
+		).json()) as ScheduleVersionsResponse;
+		expect(versionsBeforeConfirm.activePublishedVersionId).toBe(draftV1.id);
+
+		// Publishing with matching confirmRemovedCount succeeds and supersedes v1
+		const pubConfirmed = await h.adminReq(
+			`/drafts/${partialDraft.id}/publish`,
+			{
+				method: "POST",
+				body: JSON.stringify({
+					idempotencyKey: "pub-partial-confirmed",
+					confirmRemovedCount: 1,
+				}),
+			},
+		);
+		expect(pubConfirmed.status).toBe(200);
+		expect(((await pubConfirmed.json()) as ScheduleVersionSummary).status).toBe(
+			"published",
+		);
+
+		const versionsAfterConfirm = (await (
+			await h.adminReq("/versions", { method: "GET" })
+		).json()) as ScheduleVersionsResponse;
+		expect(versionsAfterConfirm.activePublishedVersionId).toBe(partialDraft.id);
+		expect(
+			versionsAfterConfirm.versions.find((v) => v.id === draftV1.id)?.status,
+		).toBe("superseded");
+	});
 });

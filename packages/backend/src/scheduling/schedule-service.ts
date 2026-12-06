@@ -24,7 +24,10 @@ import {
 	loadValidationContextPostgres,
 	type ScheduleValidationContext,
 } from "./schedule-roster-queries.js";
-import { validateScheduleAssignmentRows } from "./schedule-validation.js";
+import {
+	computeSchedulePublishImpact,
+	validateScheduleAssignmentRows,
+} from "./schedule-validation.js";
 
 export interface ScheduleServiceDeps {
 	repository: ScheduleRepository;
@@ -195,15 +198,27 @@ export class ScheduleService {
 			versionId,
 		);
 		if (!version) throw new AppError("Schedule version not found.", 404);
-		const [rows, context] = await Promise.all([
+		const [rows, context, versions, publishedAssignments] = await Promise.all([
 			this.deps.repository.listDraftRows(
 				organizationId,
 				festival.id,
 				versionId,
 			),
 			this.loadValidationContext(organizationId, festival, timezone),
+			this.deps.repository.listVersions(organizationId, festival.id),
+			this.deps.repository.getPublishedAssignments(organizationId, festival.id),
 		]);
 		const validation = validateScheduleAssignmentRows({ rows, ...context });
+		const activePublishedVersion =
+			versions.find((item) => item.status === "published") ?? null;
+		const impact = computeSchedulePublishImpact({
+			activePublishedVersionNumber:
+				activePublishedVersion?.versionNumber ?? null,
+			publishedAssignments,
+			resolved: validation.resolved,
+			registrationsById: context.registrationsById,
+			rooms: context.rooms,
+		});
 		return {
 			versionId: version.id,
 			versionNumber: version.versionNumber,
@@ -211,6 +226,7 @@ export class ScheduleService {
 			totalRows: rows.length,
 			validRowCount: validation.resolved.length,
 			issues: validation.issues,
+			impact,
 		};
 	}
 
@@ -220,6 +236,7 @@ export class ScheduleService {
 		versionId: string,
 		actorUid: string,
 		idempotencyKey?: string | null,
+		confirmRemovedCount?: number,
 	): Promise<ScheduleVersionSummary> {
 		const [festival, timezone] = await Promise.all([
 			this.requireFestival(organizationId, festivalShortName),
@@ -231,6 +248,7 @@ export class ScheduleService {
 			versionId,
 			publishedByUid: actorUid,
 			publishIdempotencyKey: idempotencyKey ?? null,
+			confirmRemovedCount,
 			revalidate: async (rows, tx) => {
 				const context = await this.loadValidationContext(
 					organizationId,

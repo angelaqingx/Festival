@@ -1,6 +1,9 @@
 import {
+	formatPublishedSectionStart,
 	SCHEDULE_ASSIGNMENT_CSV_HEADERS,
 	type ScheduleDryRunResult,
+	type SchedulePublishImpact,
+	type ScheduleRemovedAssignment,
 	type ScheduleValidationIssue,
 	type ScheduleVersionStatus,
 	type ScheduleVersionSummary,
@@ -59,8 +62,87 @@ function DryRunIssuesTable(props: {
 	);
 }
 
+function RemovedAssignmentsTable(props: {
+	removedAssignments: readonly ScheduleRemovedAssignment[];
+	timezone?: string;
+}) {
+	const formatSlot = (sectionStartLocal: string) =>
+		props.timezone
+			? formatPublishedSectionStart(sectionStartLocal, props.timezone)
+			: sectionStartLocal;
+
+	return (
+		<div class="table-scroll" data-testid="dry-run-removed-assignments-table">
+			<table class="data-table">
+				<thead>
+					<tr>
+						<th>Student / Registration ID</th>
+						<th>Class</th>
+						<th>Previous Room</th>
+						<th>Previous Time</th>
+					</tr>
+				</thead>
+				<tbody>
+					<For each={props.removedAssignments}>
+						{(item) => (
+							<tr>
+								<td>
+									{item.studentName
+										? `${item.studentName} (${item.registrationId})`
+										: item.registrationId}
+								</td>
+								<td>{item.className || "—"}</td>
+								<td>{item.roomName}</td>
+								<td>{formatSlot(item.sectionStartLocal)}</td>
+							</tr>
+						)}
+					</For>
+				</tbody>
+			</table>
+		</div>
+	);
+}
+
+function DryRunPublishImpactSection(props: {
+	impact: SchedulePublishImpact;
+	timezone?: string;
+}) {
+	return (
+		<Show when={props.impact.activePublishedVersionNumber !== null}>
+			<div class="flow-panel" data-testid="dry-run-publish-impact">
+				<p>
+					<strong>
+						Publish Impact vs. v{props.impact.activePublishedVersionNumber}
+					</strong>{" "}
+					· Existing: {props.impact.existingAssignmentCount} · Added:{" "}
+					{props.impact.addedCount} · Updated: {props.impact.updatedCount} ·
+					Unchanged: {props.impact.unchangedCount} · Removed:{" "}
+					{props.impact.removedCount}
+				</p>
+				<Show when={props.impact.removedCount > 0}>
+					<p
+						class="banner error-banner"
+						role="alert"
+						data-testid="publish-removal-warning"
+					>
+						Publishing replaces the entire live schedule and will remove{" "}
+						{props.impact.removedCount} existing published{" "}
+						{props.impact.removedCount === 1 ? "assignment" : "assignments"}{" "}
+						(reverting those participants to &ldquo;Not yet available&rdquo;).
+					</p>
+					<RemovedAssignmentsTable
+						removedAssignments={props.impact.removedAssignments}
+						timezone={props.timezone}
+					/>
+				</Show>
+			</div>
+		</Show>
+	);
+}
+
 export function DryRunValidationReport(props: {
 	result: ScheduleDryRunResult;
+	timezone?: string;
 }) {
 	return (
 		<div class="flow-panel" data-testid="dry-run-summary">
@@ -73,6 +155,10 @@ export function DryRunValidationReport(props: {
 				Total rows: {props.result.totalRows} · Valid rows:{" "}
 				{props.result.validRowCount} · Issues: {props.result.issues.length}
 			</p>
+			<DryRunPublishImpactSection
+				impact={props.result.impact}
+				timezone={props.timezone}
+			/>
 			<Show when={props.result.issues.length > 0}>
 				<DryRunIssuesTable issues={props.result.issues} />
 			</Show>
@@ -119,6 +205,7 @@ export function EligibleRosterExportPanel(props: {
 }
 
 export function AssignmentCsvImportPanel(props: {
+	timezone?: string;
 	timezoneLabel: string;
 	csvText: string;
 	isValidating: boolean;
@@ -172,7 +259,9 @@ export function AssignmentCsvImportPanel(props: {
 				</p>
 			</Show>
 			<Show when={props.dryRun}>
-				{(result) => <DryRunValidationReport result={result()} />}
+				{(result) => (
+					<DryRunValidationReport result={result()} timezone={props.timezone} />
+				)}
 			</Show>
 		</section>
 	);
@@ -181,6 +270,9 @@ export function AssignmentCsvImportPanel(props: {
 export function PublishSchedulePanel(props: {
 	canPublish: boolean;
 	isPublishing: boolean;
+	removedCount: number;
+	confirmRemovals: boolean;
+	onConfirmRemovalsChange: (checked: boolean) => void;
 	publishStatus: string | null;
 	publishError: string | null;
 	onPublish: () => void;
@@ -192,6 +284,22 @@ export function PublishSchedulePanel(props: {
 				Publishing re-validates all staged assignments atomically and supersedes
 				any previously published schedule version.
 			</p>
+			<Show when={props.removedCount > 0}>
+				<label class="field checkbox-field">
+					<input
+						type="checkbox"
+						checked={props.confirmRemovals}
+						data-testid="confirm-removals-checkbox"
+						onChange={(e) =>
+							props.onConfirmRemovalsChange(e.currentTarget.checked)
+						}
+					/>
+					<span>
+						Confirm removal of {props.removedCount} existing published{" "}
+						{props.removedCount === 1 ? "assignment" : "assignments"}
+					</span>
+				</label>
+			</Show>
 			<div>
 				<Button
 					type="button"

@@ -1,5 +1,7 @@
 import {
 	chunkScheduleAssignmentRows,
+	createEmptySchedulePublishImpact,
+	type PublishScheduleDraftRequest,
 	parseScheduleAssignmentCsv,
 	type ScheduleAssignmentInputRow,
 	type ScheduleDryRunResult,
@@ -10,8 +12,11 @@ import {
 import { ApiError, apiPrefix } from "./client.js";
 
 export type {
+	PublishScheduleDraftRequest,
 	ScheduleAssignmentInputRow,
 	ScheduleDryRunResult,
+	SchedulePublishImpact,
+	ScheduleRemovedAssignment,
 	ScheduleValidationIssue,
 	ScheduleVersionSummary,
 	ScheduleVersionsResponse,
@@ -224,13 +229,19 @@ export function publishScheduleDraft(
 	festivalShortName: string,
 	versionId: string,
 	idempotencyKey?: string,
+	confirmRemovedCount?: number,
 ): Promise<ScheduleVersionSummary> {
 	const url = `${schedulingBasePath(slug, festivalShortName)}/drafts/${encodeURIComponent(versionId)}/publish`;
+	const payload: PublishScheduleDraftRequest = {};
+	if (idempotencyKey) payload.idempotencyKey = idempotencyKey;
+	if (typeof confirmRemovedCount === "number") {
+		payload.confirmRemovedCount = confirmRemovedCount;
+	}
 	return schedulingJsonRequest<ScheduleVersionSummary>(
 		idToken,
 		url,
 		"POST",
-		idempotencyKey ? { idempotencyKey } : {},
+		payload,
 	);
 }
 
@@ -248,6 +259,7 @@ export async function stageAndValidateScheduleCsv(
 				totalRows: 0,
 				validRowCount: 0,
 				issues: parsed.issues,
+				impact: createEmptySchedulePublishImpact(),
 			},
 		};
 	}

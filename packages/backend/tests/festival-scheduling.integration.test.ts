@@ -810,6 +810,93 @@ integrationDescribe(
 				);
 				expect(regAfter).toEqual(regBefore);
 				expect(entAfter).toEqual(entBefore);
+
+				// 6. Partial draft dropping an existing published assignment requires confirmRemovedCount
+				const partialRemovalDraft = await scheduleService.createDraft(
+					org.id,
+					festival.shortName,
+					"uid-admin",
+					{
+						sourceFilename: "v3-partial.csv",
+						rows: [
+							{
+								rowNumber: 2,
+								registrationId: unassignedReg.id,
+								sectionStart: "2026-07-12 14:00",
+								room: roomA.name,
+							},
+						],
+					},
+				);
+				const partialDryRun = await scheduleService.validateDraft(
+					org.id,
+					festival.shortName,
+					partialRemovalDraft.id,
+				);
+				expect(partialDryRun.valid).toBe(true);
+				expect(partialDryRun.impact).toEqual({
+					activePublishedVersionNumber: v2Pub.versionNumber,
+					existingAssignmentCount: 1,
+					addedCount: 1,
+					updatedCount: 0,
+					unchangedCount: 0,
+					removedCount: 1,
+					removedAssignments: [
+						{
+							registrationId: soloReg.id,
+							studentName: "Alice Solo",
+							className: "Solo Baroque",
+							roomName: roomB.name,
+							sectionStartLocal: "2026-07-12 13:15",
+						},
+					],
+				});
+
+				// Without confirmRemovedCount or with mismatched count -> 409 and v2 remains published
+				await expect(
+					scheduleService.publishDraft(
+						org.id,
+						festival.shortName,
+						partialRemovalDraft.id,
+						"uid-admin",
+						"pg-pub-v3-missing",
+					),
+				).rejects.toMatchObject({ status: 409 });
+				await expect(
+					scheduleService.publishDraft(
+						org.id,
+						festival.shortName,
+						partialRemovalDraft.id,
+						"uid-admin",
+						"pg-pub-v3-wrong",
+						0,
+					),
+				).rejects.toMatchObject({ status: 409 });
+
+				const v2StillPublished = await schedules.getVersion(
+					org.id,
+					festival.id,
+					v2Draft.id,
+				);
+				expect(v2StillPublished?.status).toBe("published");
+
+				// Matching confirmRemovedCount succeeds and supersedes v2
+				const v3Pub = await scheduleService.publishDraft(
+					org.id,
+					festival.shortName,
+					partialRemovalDraft.id,
+					"uid-admin",
+					"pg-pub-v3-confirmed",
+					1,
+				);
+				expect(v3Pub.status).toBe("published");
+				expect(v3Pub.assignmentCount).toBe(1);
+				const v2Superseded = await schedules.getVersion(
+					org.id,
+					festival.id,
+					v2Draft.id,
+				);
+				expect(v2Superseded?.status).toBe("superseded");
 			},
 		);
 	},

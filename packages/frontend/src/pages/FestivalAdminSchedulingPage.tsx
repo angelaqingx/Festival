@@ -1,8 +1,9 @@
-import type {
-	ScheduleDryRunResult,
-	ScheduleValidationIssue,
-	ScheduleVersionSummary,
-	ScheduleVersionsResponse,
+import {
+	createEmptySchedulePublishImpact,
+	type ScheduleDryRunResult,
+	type ScheduleValidationIssue,
+	type ScheduleVersionSummary,
+	type ScheduleVersionsResponse,
 } from "@festival/common";
 import {
 	createEffect,
@@ -109,6 +110,7 @@ export function FestivalAdminSchedulingPage(props: {
 	const [publishedDraftId, setPublishedDraftId] = createSignal<string | null>(
 		null,
 	);
+	const [confirmRemovals, setConfirmRemovals] = createSignal(false);
 
 	let loadRequestId = 0;
 	let routeGeneration = 0;
@@ -125,6 +127,7 @@ export function FestivalAdminSchedulingPage(props: {
 		setPublishError(null);
 		setPublishStatus(null);
 		setPublishedDraftId(null);
+		setConfirmRemovals(false);
 	}
 
 	async function loadVersions() {
@@ -221,6 +224,7 @@ export function FestivalAdminSchedulingPage(props: {
 		setPublishError(null);
 		setPublishStatus(null);
 		setPublishedDraftId(null);
+		setConfirmRemovals(false);
 		try {
 			const token = await user.getIdToken();
 			if (generation !== routeGeneration) return;
@@ -251,14 +255,22 @@ export function FestivalAdminSchedulingPage(props: {
 		}
 	}
 
+	const pendingRemovedCount = () => {
+		const result = dryRun();
+		return result?.valid ? result.impact.removedCount : 0;
+	};
+
 	const canPublish = () => {
 		const result = dryRun();
 		const draft = activeDraft();
+		const removedCount = result?.impact.removedCount ?? 0;
+		const removalsConfirmed = removedCount === 0 || confirmRemovals();
 		return Boolean(
 			result &&
 				draft &&
 				result.valid &&
 				result.validRowCount > 0 &&
+				removalsConfirmed &&
 				publishedDraftId() !== draft.id &&
 				!isPublishing() &&
 				!isValidating(),
@@ -268,7 +280,8 @@ export function FestivalAdminSchedulingPage(props: {
 	async function handlePublish() {
 		const user = props.app.firebaseUser();
 		const draft = activeDraft();
-		if (!user || !draft || !canPublish()) return;
+		const currentDryRun = dryRun();
+		if (!user || !draft || !currentDryRun || !canPublish()) return;
 		const generation = routeGeneration;
 		const { slug, festivalSlug } = props;
 		setIsPublishing(true);
@@ -283,6 +296,7 @@ export function FestivalAdminSchedulingPage(props: {
 				festivalSlug,
 				draft.id,
 				publishIdempotencyKey() ?? undefined,
+				currentDryRun.impact.removedCount,
 			);
 			if (generation !== routeGeneration) return;
 			setPublishedDraftId(draft.id);
@@ -304,6 +318,7 @@ export function FestivalAdminSchedulingPage(props: {
 								totalRows: issues.length,
 								validRowCount: 0,
 								issues,
+								impact: createEmptySchedulePublishImpact(),
 							},
 				);
 			}
@@ -364,6 +379,7 @@ export function FestivalAdminSchedulingPage(props: {
 					/>
 
 					<AssignmentCsvImportPanel
+						timezone={versionsData()?.timezone}
 						timezoneLabel={timezoneLabel()}
 						csvText={csvText()}
 						isValidating={isValidating()}
@@ -380,6 +396,9 @@ export function FestivalAdminSchedulingPage(props: {
 					<PublishSchedulePanel
 						canPublish={canPublish()}
 						isPublishing={isPublishing()}
+						removedCount={pendingRemovedCount()}
+						confirmRemovals={confirmRemovals()}
+						onConfirmRemovalsChange={setConfirmRemovals}
 						publishStatus={publishStatus()}
 						publishError={publishError()}
 						onPublish={() => void handlePublish()}

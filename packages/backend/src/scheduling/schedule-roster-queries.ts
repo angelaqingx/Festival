@@ -58,6 +58,8 @@ interface RawAvailabilitySqlRow {
 interface RawValidationRegSqlRow {
 	id: string;
 	state: ClassRegistrationState;
+	student_name: string | null;
+	class_name: string | null;
 	subtype_collaborative: boolean | null;
 	subtype_normalized_name: string | null;
 	subtype_display_name: string | null;
@@ -221,10 +223,14 @@ export async function loadValidationContextPostgres(
 	const regRows = (await db.unsafe(
 		`SELECT
 			r.id, r.state,
+			ch.display_name AS student_name,
+			fc.display_name AS class_name,
 			rcv.collaborative AS subtype_collaborative,
 			rcv.normalized_name AS subtype_normalized_name,
 			rcv.display_name AS subtype_display_name
 		FROM ${schema}.class_registrations r
+		LEFT JOIN ${schema}.festival_children ch
+			ON ch.id = r.child_id AND ch.organization_id = r.organization_id
 		LEFT JOIN ${schema}.festival_class_configurations fc
 			ON fc.id = r.festival_class_id
 			AND fc.organization_id = r.organization_id
@@ -246,6 +252,8 @@ export async function loadValidationContextPostgres(
 		registrationsById.set(row.id, {
 			id: row.id,
 			state: row.state,
+			studentName: normalizeRosterText(row.student_name),
+			className: normalizeRosterText(row.class_name),
 			subtype:
 				row.subtype_display_name !== null || row.subtype_collaborative !== null
 					? {

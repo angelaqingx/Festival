@@ -22,10 +22,11 @@ import {
 	queryVersionById,
 	type ScheduleVersionRow,
 } from "./postgres-schedule-queries.js";
-import type {
-	CreateScheduleDraftInput,
-	PublishScheduleDraftInput,
-	ScheduleRepository,
+import {
+	assertPublishRemovalsConfirmed,
+	type CreateScheduleDraftInput,
+	type PublishScheduleDraftInput,
+	type ScheduleRepository,
 } from "./schedule-repository.js";
 
 export class PostgresScheduleRepository implements ScheduleRepository {
@@ -345,6 +346,33 @@ export class PostgresScheduleRepository implements ScheduleRepository {
 			);
 
 			const resolved = await input.revalidate(draftRows, tx);
+			const existingPublishedRows = (await tx.unsafe(
+				`SELECT sa.class_registration_id
+				FROM ${schema}.schedule_assignments sa
+				INNER JOIN ${schema}.schedule_versions sv
+					ON sv.id = sa.schedule_version_id
+					AND sv.organization_id = sa.organization_id
+					AND sv.festival_id = sa.festival_id
+				WHERE sa.organization_id = $1
+					AND sa.festival_id = $2
+					AND sv.status = 'published'
+					AND sv.id <> $3`,
+				[input.organizationId, input.festivalId, target.id],
+			)) as Array<{ class_registration_id: string }>;
+			const resolvedRegIds = new Set(
+				resolved.map((item) => item.classRegistrationId),
+			);
+			let actualRemovedCount = 0;
+			for (const row of existingPublishedRows) {
+				if (!resolvedRegIds.has(row.class_registration_id)) {
+					actualRemovedCount += 1;
+				}
+			}
+			assertPublishRemovalsConfirmed(
+				actualRemovedCount,
+				input.confirmRemovedCount,
+			);
+
 			await insertAssignmentsTx(
 				tx,
 				schema,

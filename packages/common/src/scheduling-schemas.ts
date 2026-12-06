@@ -62,4 +62,11 @@ export const PublishScheduleDraftInputSchema = v.object({
 			),
 		),
 	),
+	confirmRemovedCount: v.optional(
+		v.pipe(
+			v.number("confirmRemovedCount must be a number."),
+			v.integer("confirmRemovedCount must be an integer."),
+			v.minValue(0, "confirmRemovedCount must be 0 or greater."),
+		),
+	),
 });

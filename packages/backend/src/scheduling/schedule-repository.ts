@@ -58,10 +58,23 @@ export interface PublishScheduleDraftInput {
 	versionId: string;
 	publishedByUid: string;
 	publishIdempotencyKey?: string | null;
+	confirmRemovedCount?: number;
 	revalidate: (
 		rows: readonly ScheduleAssignmentInputRow[],
 		tx?: SqlRunner,
 	) => Promise<ResolvedScheduleAssignment[]>;
+}
+
+export function assertPublishRemovalsConfirmed(
+	actualRemovedCount: number,
+	confirmRemovedCount: number | undefined,
+): void {
+	if (actualRemovedCount > 0 && confirmRemovedCount !== actualRemovedCount) {
+		throw new AppError(
+			`Publishing this draft would remove ${actualRemovedCount} existing published assignment(s). Re-run dry-run validation and confirm removals before publishing.`,
+			409,
+		);
+	}
 }
 
 export class ScheduleValidationResultError extends AppError {
@@ -424,17 +437,32 @@ export class InMemoryScheduleRepository implements ScheduleRepository {
 			});
 		}
 
-		for (const existing of this.versions.values()) {
-			if (
+		const activePublishedVersions = [...this.versions.values()].filter(
+			(existing) =>
 				existing.organizationId === input.organizationId &&
 				existing.festivalId === input.festivalId &&
 				existing.status === "published" &&
-				existing.id !== target.id
-			) {
-				existing.status = "superseded";
-				existing.supersededAt = nowIso;
-				existing.updatedAt = nowIso;
+				existing.id !== target.id,
+		);
+		let actualRemovedCount = 0;
+		for (const existing of activePublishedVersions) {
+			const existingAssignments = this.assignments.get(existing.id);
+			if (!existingAssignments) continue;
+			for (const registrationId of existingAssignments.keys()) {
+				if (!assignmentMap.has(registrationId)) {
+					actualRemovedCount += 1;
+				}
 			}
+		}
+		assertPublishRemovalsConfirmed(
+			actualRemovedCount,
+			input.confirmRemovedCount,
+		);
+
+		for (const existing of activePublishedVersions) {
+			existing.status = "superseded";
+			existing.supersededAt = nowIso;
+			existing.updatedAt = nowIso;
 		}
 
 		this.assignments.set(target.id, assignmentMap);

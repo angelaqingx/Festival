@@ -86,6 +86,38 @@ export interface ScheduleVersionSummary {
 	supersededAt: string | null;
 }
 
+export interface ScheduleRemovedAssignment {
+	registrationId: string;
+	studentName: string;
+	className: string;
+	roomName: string;
+	sectionStartLocal: string;
+}
+
+export interface SchedulePublishImpact {
+	activePublishedVersionNumber: number | null;
+	existingAssignmentCount: number;
+	addedCount: number;
+	updatedCount: number;
+	unchangedCount: number;
+	removedCount: number;
+	removedAssignments: ScheduleRemovedAssignment[];
+}
+
+export function createEmptySchedulePublishImpact(
+	addedCount = 0,
+): SchedulePublishImpact {
+	return {
+		activePublishedVersionNumber: null,
+		existingAssignmentCount: 0,
+		addedCount,
+		updatedCount: 0,
+		unchangedCount: 0,
+		removedCount: 0,
+		removedAssignments: [],
+	};
+}
+
 export interface ScheduleDryRunResult {
 	versionId: string;
 	versionNumber: number;
@@ -93,6 +125,12 @@ export interface ScheduleDryRunResult {
 	totalRows: number;
 	validRowCount: number;
 	issues: ScheduleValidationIssue[];
+	impact: SchedulePublishImpact;
+}
+
+export interface PublishScheduleDraftRequest {
+	idempotencyKey?: string | null;
+	confirmRemovedCount?: number;
 }
 
 export interface ScheduleVersionsResponse {

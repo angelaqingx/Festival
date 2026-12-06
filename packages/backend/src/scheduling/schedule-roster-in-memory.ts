@@ -281,14 +281,29 @@ export async function loadValidationContextInMemory(
 	]);
 	const classesById = new Map(classes.map((c) => [c.id, c]));
 	const subtypesById = new Map(subtypes.map((s) => [s.id, s]));
+	const childNamesByParent = new Map<string, Map<string, string>>();
 	const registrationsById = new Map<string, ScheduleRegistrationSnapshot>();
 
 	for (const reg of regs) {
+		if (deps.customers && !childNamesByParent.has(reg.parentCustomerId)) {
+			const children = await deps.customers.listChildren(
+				organizationId,
+				reg.parentCustomerId,
+			);
+			childNamesByParent.set(
+				reg.parentCustomerId,
+				new Map(children.map((c) => [c.id, c.displayName])),
+			);
+		}
 		const fc = classesById.get(reg.festivalClassId);
 		const subtype = fc ? (subtypesById.get(fc.classSubtypeId) ?? null) : null;
 		registrationsById.set(reg.id, {
 			id: reg.id,
 			state: reg.state,
+			studentName: normalizeRosterText(
+				childNamesByParent.get(reg.parentCustomerId)?.get(reg.childId),
+			),
+			className: normalizeRosterText(fc?.displayName),
 			subtype: subtype
 				? {
 						collaborative: subtype.collaborative,

@@ -162,7 +162,10 @@ function handleValidateDraft(
 function handlePublishDraft(
 	c: ApiContext,
 	scheduleService: ScheduleService | undefined,
-	payload: { idempotencyKey?: string | null },
+	payload: {
+		idempotencyKey?: string | null;
+		confirmRemovedCount?: number;
+	},
 ) {
 	return withAdminOrgJson(c, () => {
 		const service = requireScheduleService(scheduleService);
@@ -173,6 +176,7 @@ function handlePublishDraft(
 			c.req.param("versionId") ?? "",
 			tenant.identity.uid,
 			payload.idempotencyKey,
+			payload.confirmRemovedCount,
 		);
 	});
 }
