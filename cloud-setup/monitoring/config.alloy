@@ -27,19 +27,7 @@ prometheus.scrape "host_and_pg" {
     ],
   )
   scrape_interval = "60s"
-  forward_to      = [prometheus.relabel.drop_unused_pg_tables.receiver]
-}
-
-prometheus.relabel "drop_unused_pg_tables" {
-  // Drop high-cardinality per-table PG stats (~1.5k-2k unused series) to stay
-  // comfortably within Grafana Cloud Free's 10k billable series budget.
-  rule {
-    source_labels = ["__name__"]
-    regex         = "^pg_stat(io)?_user_tables_.*"
-    action        = "drop"
-  }
-
-  forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
 }
 
 discovery.docker "frontend" {
