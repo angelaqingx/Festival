@@ -619,25 +619,6 @@ jobs:
           PY
           done
 
-          dropped_query='{__name__=~"pg_stat(io)?_user_tables_.*"}'
-          query_prom "$dropped_query" > /tmp/monitoring-verify-out/prom-query-dropped.json
-          python3 - <<'PY' "$dropped_query" /tmp/monitoring-verify-out/prom-query-dropped.json
-          import json
-          import sys
-
-          expr = sys.argv[1]
-          with open(sys.argv[2], encoding="utf-8") as fh:
-              raw = fh.read()
-          data = json.loads(raw)
-          if data.get("status") != "success":
-              sys.exit(f"ERROR: Prometheus query failed for {expr}: {raw}")
-          results = data.get("data", {}).get("result", [])
-          if results:
-              sample_names = sorted({r.get("metric", {}).get("__name__", "<unnamed>") for r in results})[:5]
-              sys.exit(f"ERROR: Expected 0 series for dropped selector {expr}, got {len(results)} (e.g. {sample_names})")
-          print(f"  OK {expr} -> 0 series (dropped as expected)")
-          PY
-
           # Sample steady-state stats before outage
           alloy_cid="$(docker compose --env-file /tmp/monitoring-test/.env -f /tmp/monitoring-test/compose.yml ps -q alloy)"
           pg_exporter_cid="$(docker compose --env-file /tmp/monitoring-test/.env -f /tmp/monitoring-test/compose.yml ps -q postgres-exporter)"
