@@ -43,8 +43,11 @@ async function expectAppErrorStatus(
 async function createServiceFixture(nowRef = { current: NOW }) {
 	const orgRepo = new InMemoryOrganizationRepository();
 	const accountRepo = new InMemoryCustomerAccountRepository();
-	const commerceRepo = new InMemoryMembershipCommerceRepository();
 	const checkoutRepo = new InMemoryCheckoutRepository();
+	const commerceRepo = new InMemoryMembershipCommerceRepository(
+		orgRepo,
+		checkoutRepo,
+	);
 	const waitlistRepo = new InMemoryWaitlistRepository();
 	const availabilityRepo = new InMemoryCustomerAvailabilityRepository();
 	const keyring = ShopifySecretKeyring.fromEnvironment(
@@ -55,14 +58,10 @@ async function createServiceFixture(nowRef = { current: NOW }) {
 	const org = await orgRepo.createOrganization({
 		name: "Spring Festival",
 		slug: "spring-fest",
-		ownerUid: "admin-1",
-		ownerEmail: "admin@example.com",
-		ownerDisplayName: "Admin",
 	});
 	await orgRepo.updateRegistrationAgeConfiguration({
 		organizationId: org.id,
 		registrationAgeDate: "2026-09-01",
-		updatedByUid: "admin-1",
 	});
 	const festival = await orgRepo.createFestival({
 		id: "fest-spring-2026",
@@ -72,9 +71,8 @@ async function createServiceFixture(nowRef = { current: NOW }) {
 		code: "SP26",
 		startDate: "2026-06-10",
 		endDate: "2026-06-11",
-		isPrimary: true,
-		registrationOpenAtIso: "2026-01-01T00:00:00.000Z",
-		registrationCloseAtIso: "2026-12-31T23:59:59.000Z",
+		registrationOpensAt: "2026-01-01T00:00:00.000Z",
+		registrationClosesAt: "2026-12-31T23:59:59.000Z",
 	});
 	const division = await orgRepo.createDivision({
 		organizationId: org.id,
@@ -92,16 +90,13 @@ async function createServiceFixture(nowRef = { current: NOW }) {
 		festivalId: festival.id,
 		divisionId: division.id,
 		classSubtypeId: subtype.id,
-		code: "PNO-101",
 		displayName: "Piano Solo Age 8-12",
 		minimumAge: 8,
 		maximumAge: 12,
 		performanceMinutes: 5,
-		pieceCountMin: 1,
-		pieceCountMax: 2,
+		maximumPerformancePieces: 2,
 		capacity: 1,
 		price: "25.00",
-		currencyCode: "USD",
 		isActive: true,
 	});
 
@@ -470,9 +465,11 @@ describe("customer child rename, archive, unarchive, and caller enforcement", ()
 		await expectAppErrorStatus(
 			loadRestartResources(
 				{
+					organizations: orgRepo,
 					checkout: checkoutRepo,
 					catalog: orgRepo,
 					customers: accountRepo,
+					failureLogger: { error: () => {} },
 					now: () => NOW,
 				},
 				{
@@ -486,14 +483,18 @@ describe("customer child rename, archive, unarchive, and caller enforcement", ()
 					{
 						id: "line_1",
 						checkoutIntentId: "intent_1",
-						organizationId: org.id,
+						lineIndex: 0,
+						lineType: "class_entry",
 						offeringId: festivalClass.id,
 						festivalClassId: festivalClass.id,
 						childId: child.id,
+						shopifyProductGid: "gid://shopify/Product/1",
 						shopifyVariantGid: "gid://shopify/ProductVariant/1",
-						quantity: 1,
 						amount: "25.00",
 						currencyCode: "USD",
+						divisionId: division.id,
+						divisionNameSnapshot: division.displayName,
+						createdAtIso: NOW.toISOString(),
 					},
 				],
 			),
@@ -615,6 +616,6 @@ describe("customer child rename, archive, unarchive, and caller enforcement", ()
 			session.sessionId,
 			festival.shortName,
 		);
-		expect(regs.registrations[0]?.child.name).toBe("Elena");
+		expect(regs.registrations[0]?.child?.name).toBe("Elena");
 	});
 });

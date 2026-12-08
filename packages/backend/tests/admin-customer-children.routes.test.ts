@@ -13,9 +13,6 @@ async function setupRouteFixture(
 	const org = await repository.createOrganization({
 		name: "Spring Festival",
 		slug: "spring-fest",
-		ownerUid: "admin-1",
-		ownerEmail: "admin@example.com",
-		ownerDisplayName: "Admin",
 	});
 	const adminUser = await repository.upsertUser({
 		uid: "admin-1",
@@ -31,20 +28,30 @@ async function setupRouteFixture(
 		organizationId: org.id,
 		userId: adminUser.id,
 		role: "Admin",
+		origin: "creator",
 	});
 	await repository.createMembership({
 		organizationId: org.id,
 		userId: staffUser.id,
-		role: "Volunteer",
+		role: "Read Only",
+		origin: "invite",
 	});
 
 	const authVerifier: AuthVerifier = {
 		verify: async (token: string) => {
 			if (token === "admin-token") {
-				return { uid: "admin-1", email: "admin@example.com" };
+				return {
+					uid: "admin-1",
+					email: "admin@example.com",
+					displayName: "Admin",
+				};
 			}
 			if (token === "staff-token") {
-				return { uid: "staff-1", email: "staff@example.com" };
+				return {
+					uid: "staff-1",
+					email: "staff@example.com",
+					displayName: "Volunteer",
+				};
 			}
 			throw new AppError("Invalid token", 401);
 		},
