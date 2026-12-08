@@ -1,6 +1,6 @@
 # Festival UI style
 
-`packages/frontend/src/styles.css` is the implementation and source of truth for this visual system. This document records that system for use when adding or revising UI. It does not use Skeleton, and no `data-theme` attribute is required.
+Use this specification when adding or revising Festival UI. It defines the shared visual patterns, interaction behavior, and route-specific examples. The app implements these patterns with shared styles in `packages/frontend/src/styles.css`, parent layout styles in `parent-registration.css`, and theme overrides in `high-contrast.css`.
 
 ## Foundation
 
@@ -49,7 +49,8 @@ The UI deliberately mixes compact utility corners with softer prominent surfaces
 | Forms, navigation, ordinary rows | White/translucent surface with subtle border; normally 12px radius |
 | Product cards, alerts, compact result cards | 8px radius |
 | Buttons and compact header controls | 4px radius when carrying the `.button` class |
-| Status badges, dots, spinners, icon-only controls | Fully pill/round (`999px`) |
+| Status badges, dots, spinners, destructive icon buttons | Fully pill/round (`999px`) |
+| Neutral listing-table icon buttons | Compact square with 8px corners |
 | Modal card | 22px radius |
 
 Use `.panel` for a general padded surface (`1.4rem` padding), `.hero-panel` for a large introductory panel with a faint blue-and-gold overlay, and `.banner` for a padded message surface. Success and error banners use white text on green and terracotta gradients respectively.
@@ -61,8 +62,14 @@ Use `.panel` for a general padded surface (`1.4rem` padding), `.hero-panel` for 
 - `.secondary-button` is transparent with ink text, a subtle border, and no shadow. `compact-header-button` adds compact padding and a dark ink fill with white text.
 - Disabled buttons are gray (`#9ca3af`), retain light text, remove the shadow, and show `not-allowed` cursor behavior.
 - Inputs and selects span their container, have 12px corners, a subtle ink border, and an almost-opaque white fill. Invalid inputs use the terracotta error border and focus ring; read-only inputs use muted text on a cool gray fill.
-- Forms use `.field` with a `0.4rem` gap. Keep field errors in `--bullet-error`.
-- Use `.icon-button` only for compact destructive icon actions: transparent, round, terracotta icon/text, and a light terracotta border.
+- Forms use `.field` with a `0.4rem` gap. Keep field errors beside the affected input and use the semantic error color.
+
+### Row actions and help
+
+- Use a native button with a recognizable icon for repeated actions such as Edit. A compact pencil leaves more room for names and status in each row. Give the button a record-specific accessible name such as “Edit Ava Chen” and hide the pencil glyph from assistive technology.
+- Use a neutral `.secondary-button` for a pencil in a listing table. The membership and performer tables use a control about `2.25rem` square with 8px corners, a subtle border, dark ink, and visible keyboard focus. Reserve the round terracotta `.icon-button` for destructive actions.
+- Keep visible text for actions with distinct outcomes, including **Register**, **Join Waitlist**, and **View registration**. Keep Save and Cancel visible in forms.
+- Use the shared `HelpTooltip` for short supplementary explanations. Put its trigger immediately beside the label or status it explains. Give it a descriptive accessible name and link it to a unique `role="tooltip"` with `aria-describedby`. Support pointer, touch, keyboard, and Escape dismissal. Keep essential instructions visible in the page. When a tooltip sits inside a table, account for overflow so the text and focus ring stay visible at the table and viewport edges.
 
 ## Semantic color
 
@@ -76,9 +83,19 @@ Use `.panel` for a general padded surface (`1.4rem` padding), `.hero-panel` for 
 
 Membership cards express state with a 5px colored left border and a matching pill badge. Status dots and division badges follow the same mapping. Do not use a color alone where a textual status is already available.
 
+## High contrast
+
+The header’s **High contrast** switch applies `html.high-contrast` to the same UI. Both themes share the same layout, controls, labels, and workflows. The switch exposes its state with `aria-checked`. The app restores the choice from local storage before first paint, and the switch still works for the current page when storage is unavailable.
+
+- Use the shared tokens for foregrounds, surfaces, and borders so components follow the active theme. High contrast uses a black `--bullet-paper` canvas, dark `--bullet-panel` surfaces, white `--bullet-ink` text, light gray `--bullet-soft-ink` secondary text, and cyan `--bullet-panel-border` outlines. Use visible borders and dividers to establish structure where the light theme relies on shadows.
+- Put component-specific overrides under `html.high-contrast` in `packages/frontend/src/high-contrast.css`. Keep the early canvas and dark `color-scheme` in `packages/frontend/index.html` so the first paint matches the saved theme and native controls can use the dark appearance.
+- Use the shared semantic fills, text, and borders for neutral, success, warning, and error states. Keep the state legible in text and to assistive technology. For example, green `Age` remains “Age verification current” and red `NA` remains “Age verification needed”.
+- Keep the shared amber focus outline of 2px with a 2px offset. Ensure it stays visible around icon buttons, links, scrollable tables, and form controls. Keep selected, disabled, read-only, and invalid states distinguishable through their borders, fills, and accessible state.
+- Check table headers and row dividers, tooltips, inline errors and hints, input values, and native picker icons against their own backgrounds. For Birthdate, keep the `mm/dd/yyyy` hint readable below the field before and after selection.
+
 ## Badges
 
-A badge is a compact notice that communicates a state. Base a badge on `.division-status`: `0.3rem 0.55rem` padding, a `999px` pill radius, white text, and an `0.82rem` bold type size. Use a semantic modifier to set its background and text color for its state.
+A badge is a compact notice that communicates a state. Use the shared `.badge` class with a semantic modifier. The base class uses `0.3rem 0.55rem` padding, a `999px` pill radius, and `0.82rem` bold text. The modifier supplies its fill and text color.
 
 ```css
 .badge {
@@ -95,40 +112,79 @@ A badge is a compact notice that communicates a state. Base a badge on `.divisio
 .badge-rejected { background: var(--bullet-error); color: white; }
 ```
 
-Use the state label as the badge text (for example, “Active”, “Processing”, or “Needs review”). Keep badges reserved for concise state notices, not for navigation, primary actions, or arbitrary categorization.
+Use a concise state label such as “Active”, “Processing”, or “Needs review”. Give abbreviated badges a full accessible equivalent. Keep interactive actions in their own controls.
 
 ## Listing tables
 
-A listing table presents comparable records in columns. It is a layout pattern, not a native HTML table: build it with `div` and `span` elements (and semantic interactive controls where needed), never with the `<table>` element.
+A listing table presents comparable records in aligned columns so people can scan multiple rows consistently. The admin membership and account performer tables are examples of this shared pattern.
 
-- Embed the listing in a container with padding, a subtle rounded border, and the same translucent or transparent surface as the panel that contains it.
-- Use a grid for the header and every row. Give the header and rows matching column definitions so values remain aligned.
-- Separate data rows with a bottom divider inset slightly from each side. Do not draw vertical column separators in data rows; distinguish columns with grid gaps and aligned content.
-- Give the header a soft contrasting fill, tight top and bottom borders, and heavier, optionally darker text for scanning. Header column separators are permitted; inset them slightly from the top and bottom of the header.
-- On hover, a data row receives only a faint shadow. Its fill, border, spacing, and content must remain stable so the hover state does not shift the layout.
-- A badge column may contain one or more badges. Keep that column compact and allow badges to wrap when space is constrained.
-- Prefer icon-only controls for row actions, using an accessible name. Use a text button only when the action cannot be communicated clearly by an icon.
+- Use `div` and `span` elements with `.listing-table`, `.listing-table-header`, and `.listing-table-row`. Give the table an accessible name from its section heading with `aria-labelledby`. Use `role="row"`, `role="columnheader"`, and `role="cell"` for the grid structure, with native controls inside cells.
+- Start with a transparent surface, a 1px panel border, and 12px corners. Use the same grid template for header and data rows. The base rows use `0.7rem 1rem` padding and a `0.75rem` gap. Header labels use `0.78rem` bold uppercase text against a soft fill.
+- Use inset horizontal dividers and a faint hover shadow. Keep row spacing, fills, and alignment stable on hover. Separate columns with spacing and alignment. Keep row and cell surfaces visually continuous with the enclosing panel.
+- Let name and detail cells wrap with `min-width: 0` and `overflow-wrap: anywhere` where needed. Keep status and action columns compact. Allow badges or action groups to wrap when their labels require it.
+- Label loading, empty, and failed states explicitly. When an empty message or editor is inside the table, put it in its own row with a cell whose `aria-colspan` equals the column count and whose layout spans the full width. Use `aria-busy` while the listing loads.
+- Fit compact tables within the viewport by tightening gaps and wrapping cell text. For genuinely wide reports, contain horizontal scrolling in a labeled, keyboard-focusable wrapper and tell users how to reach offscreen columns. Keep the page itself free of horizontal scrolling and keep tooltip content and focus indicators visible.
 
 ```html
-<div class="listing-table" role="table">
+<h2 id="performers-title">Your performers</h2>
+<div class="listing-table customer-children-table" role="table" aria-labelledby="performers-title">
   <div class="listing-table-header" role="row">
     <span role="columnheader">Name</span>
-    <span role="columnheader">Status</span>
-    <span role="columnheader" aria-label="Actions"></span>
+    <span role="columnheader">Age Verification</span>
+    <span class="customer-children-edit-column" role="columnheader">Edit</span>
   </div>
   <div class="listing-table-row" role="row">
-    <span role="cell">Spring Festival</span>
-    <span class="listing-table-badges" role="cell">
-      <span class="badge badge-active">Active</span>
-    </span>
-    <span class="listing-table-actions" role="cell">
-      <button class="icon-button" type="button" aria-label="Edit Spring Festival">…</button>
-    </span>
+    <strong role="cell">Ava Chen</strong>
+    <div class="customer-child-status" role="cell">
+      <span class="badge badge-active">
+        <span aria-hidden="true">Age</span>
+        <span class="sr-only">Age verification current</span>
+      </span>
+      <!-- Render the shared age-verification HelpTooltip here. -->
+    </div>
+    <div class="customer-children-edit-column" role="cell">
+      <button class="secondary-button customer-children-edit" type="button"
+        aria-label="Edit Ava Chen" aria-expanded="false">
+        <span aria-hidden="true">✎</span>
+      </button>
+    </div>
   </div>
 </div>
 ```
 
-Keep the table background transparent or visually continuous with its enclosing container. Do not introduce alternating row colors, boxed cells, or full-height grid lines; the header and understated row dividers provide the necessary structure.
+### Native report tables
+
+Keep native `<table>` markup for existing reports and schedules such as My Registrations. Give the table an accessible name, use `<th scope="col">` for column headings, and keep Details and Hide details as text controls. Expanded details belong in the next `<tr>`, with its `<td colspan>` covering all columns. Use a table-local scroll wrapper to preserve the page width on narrow screens.
+
+## Inline forms
+
+Prefer inline forms for routine additions and edits in a listing. Inline placement keeps the trigger and record in context at different viewport widths.
+
+- Open Add directly below its button or section heading. Put a full Edit form in a full-width sibling row immediately below the selected record. Keep the selected row visible above its editor. Use one shared form and show at most one editor at a time. A compact single-field edit can stay in its own cell, as in the admin membership table.
+- Use a heading that names the action, associated labels, and a consistent form surface. The performer form uses panel fill, `1rem` padding, and `0.85rem` gaps. A standalone Add form has a subtle border and 12px corners. An Edit form uses the table width and shares its row divider and outer corners.
+- On each trigger, expose `aria-expanded` and point `aria-controls` at the visible form while it is open. Move focus to the first field without scrolling the page. When the field is outside the viewport, scroll only far enough to reveal it. If switching editors removes content above the new trigger, preserve that trigger’s viewport position where possible.
+- On Save or Cancel, collapse the editor and return focus to its trigger, including the same pencil after a rename. Update a saved row in place. Keep feedback from moving the trigger unexpectedly. If focus returns to a trigger outside the viewport, reveal it with the smallest scroll needed.
+- During a save, mark the form `aria-busy`, show progress such as “Saving…”, make inputs read-only, and disable Save, Cancel, and actions that switch that editor. If the save fails, keep the editor, entered values, and an accessible error visible. Re-enable Save and Cancel when the request settles.
+- Use a modal dialog when the task requires modal focus, such as confirming a destructive action. Keep contextual help available through the small help tooltip.
+
+### Date fields
+
+- Use a labeled native `type="date"` input so users can type a date or open the browser’s calendar picker. For Birthdate, show the literal `mm/dd/yyyy` below the field as persistent supporting text, including after selection. Link that text with `aria-describedby`. Keep the browser’s native date presentation and submit its ISO calendar date value.
+- For an existing performer with current age verification, leave Birthdate blank and optional. Put a green check to the left of the label, provide an accessible explanation of the check, and show italic `(optional)` beside the label. A blank date keeps current verification when saving name changes. Require Birthdate when adding a performer or when current verification is missing.
+- Keep inline registration age verification tied to the selected performer. Preserve that performer’s date on failure and keep other performers’ drafts intact when switching during verification. On success, clear only the submitted date if it still matches that performer’s draft.
+
+```html
+<label for="performer-birthdate">Birthdate</label>
+<input id="performer-birthdate" name="birthdate" type="date"
+  aria-describedby="performer-birthdate-format" required>
+<small id="performer-birthdate-format" class="muted">mm/dd/yyyy</small>
+```
+
+## Registration and performer examples
+
+- **Account performers (`/org/:shortname/account/children`).** Use **Name**, **Age Verification**, and **Edit**. Give Name the remaining width, Age Verification a `5rem` to `10rem` track, and Edit a centered `2.25rem` track. At `640px` and below, use a `6rem` status track and a `0.5rem` column gap. Show green `Age` for current verification and red `NA` otherwise. Use the shared success and error badge treatments in both themes, with accessible text such as “Age verification current” or “Age verification needed”. Put the help icon immediately to the right of the badge. Add opens below its button, and the pencil opens the shared form below its row. Prefill First Name, Family Name, and optional Nick Name when editing. Preserve embedded nickname quotes and leave the stored display name intact during an age-only save.
+- **Festival registration workspace (`/org/:shortname/festival/:festival/register`).** When updating class results, use the listing-table pattern for **Class**, **Status**, **Age range**, **Pieces**, **Duration**, **Price**, and **Action**. Keep the Performer, Division, and Registered Teacher selectors and their existing effect on the class results. Place eligibility explanations with the relevant class. Keep **Register**, **Join Waitlist**, and **View registration** as text and preserve the existing status-only rows and destinations. Keep age confirmation inline in the selected performer context. Performer Add and Edit belong to the account page. The class-detail and cart views retain their own workflow.
+- **My Registrations (`/org/:shortname/account/classes`).** Keep the native report scoped to one authorized role at a time. When more than one role is available, show Parent, Teacher, and Accompanist tabs for the authorized roles and indicate which is selected. Apply the Festival filter within the selected role. “All festivals” means all festivals for that role in the current organization. Parent groups use performer headings, and parent editing actions stay in the Parent view. A future performer filter belongs in the Parent view and uses stable performer IDs.
 
 ## Major components
 
@@ -150,7 +206,14 @@ Keep the table background transparent or visually continuous with its enclosing 
 
 ## Implementation rules
 
-- Add styles to `packages/frontend/src/styles.css`; reuse an existing component class and token when it fits.
+- Put shared styles in `packages/frontend/src/styles.css`, parent shell rules in `parent-registration.css`, and high-contrast overrides in `high-contrast.css`. Reuse classes and tokens where they fit.
 - Do not introduce Skeleton theme tokens, a `data-theme` dependency, a sans-serif replacement, generic utility-framework colors, or a new global radius scale.
 - Keep decoration restrained: translucent panels, fine borders, sparse shadows, and the existing blue/gold highlights are the visual signature.
 - Match component-specific radii and fills instead of relying on the global native-button default.
+
+## Review checklist
+
+- Check the normal desktop and narrow mobile layouts. Verify aligned columns, long names or status text, and access to every action without page-wide horizontal overflow.
+- Use the keyboard to open an editor mid-page, move between its controls, and Save or Cancel. Verify focus returns to the same row and the viewport moves only when necessary.
+- Check loading, empty, error, and saving states. Verify a failed save preserves the draft and that controls are available again after it settles.
+- Use the header switch to review the changed UI in both themes at desktop and mobile widths. Check badge labels, keyboard focus, help text, optional labels, and the native calendar control. Confirm the date format hint remains visible after selection. For changes to theme activation, reload in each theme and verify the saved choice and first paint.
