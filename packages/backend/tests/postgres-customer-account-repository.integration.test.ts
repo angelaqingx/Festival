@@ -119,11 +119,17 @@ integrationTest(
 			});
 
 			const validUntilIso = "2027-02-10T18:00:00.000Z";
+			const nameParts = {
+				firstName: "Clara",
+				familyName: "Schumann",
+				nickName: "",
+			};
 			const result = await accountRepo.createChildWithAgeSnapshot({
 				child: {
 					organizationId: org.id,
 					parentCustomerId: customer.id,
 					displayName: "Clara Schumann",
+					nameParts,
 				},
 				snapshot: {
 					age: 11,
@@ -134,6 +140,7 @@ integrationTest(
 			expect(result.child.organizationId).toBe(org.id);
 			expect(result.child.parentCustomerId).toBe(customer.id);
 			expect(result.child.displayName).toBe("Clara Schumann");
+			expect(result.child.nameParts).toEqual(nameParts);
 			assertIsoTimestampString(result.child.createdAtIso);
 
 			expect(result.ageSnapshot.childId).toBe(result.child.id);
@@ -165,6 +172,55 @@ integrationTest(
 			assertIsoTimestampString(active?.createdAtIso);
 			assertIsoTimestampString(active?.validUntilIso);
 			expect(active?.supersededAtIso).toBeUndefined();
+
+			const childScope = {
+				organizationId: org.id,
+				parentCustomerId: customer.id,
+				childId: result.child.id,
+				nowIso: "2026-12-07T00:00:00.000Z",
+			};
+			const editedName = {
+				displayName: 'Clara Josephine Schumann "Clärchen"',
+				nameParts: {
+					firstName: "Clara Josephine",
+					familyName: "Schumann",
+					nickName: "Clärchen",
+				},
+			};
+			await expect(
+				accountRepo.updateChildProfile({
+					...childScope,
+					parentCustomerId: "other-parent",
+					name: editedName,
+				}),
+			).resolves.toBeNull();
+			await expect(
+				accountRepo.updateChildProfile({
+					...childScope,
+					name: editedName,
+					snapshot: { age: Number.MAX_SAFE_INTEGER, validUntilIso },
+				}),
+			).rejects.toThrow();
+			expect(await accountRepo.listChildren(org.id, customer.id)).toEqual([
+				result.child,
+			]);
+			expect(
+				await accountRepo.findActiveChildAgeSnapshot(org.id, result.child.id),
+			).toEqual(replacement);
+
+			const updated = await accountRepo.updateChildProfile({
+				...childScope,
+				name: editedName,
+				snapshot: { age: 13, validUntilIso },
+			});
+			if (!updated) throw new Error("Expected the updated child.");
+			expect(updated).toMatchObject(editedName);
+			expect(await accountRepo.listChildren(org.id, customer.id)).toEqual([
+				updated,
+			]);
+			expect(
+				await accountRepo.findActiveChildAgeSnapshot(org.id, result.child.id),
+			).toMatchObject({ age: 13, validUntilIso });
 		} finally {
 			await resetPostgresFixture(schema);
 		}

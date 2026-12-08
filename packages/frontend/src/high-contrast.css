@@ -222,6 +222,14 @@ html.high-contrast
 	color: var(--bullet-soft-ink);
 }
 
+html.high-contrast .customer-children-form input {
+	background: var(--bullet-panel);
+}
+
+html.high-contrast .customer-children-form input[type="date"] {
+	color-scheme: dark;
+}
+
 html.high-contrast :is(input, textarea)::placeholder {
 	color: var(--bullet-soft-ink);
 	opacity: 1;

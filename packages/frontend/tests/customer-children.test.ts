@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { childDisplayName } from "../src/pages/CustomerChildrenPage.js";
+import {
+	childDisplayName,
+	legacyChildNameParts,
+} from "../src/pages/CustomerChildrenPage.js";
 
 describe("Customer children name entry", () => {
 	it("stores the three name fields in the existing display-name format", () => {
@@ -7,6 +10,43 @@ describe("Customer children name entry", () => {
 			'Ada Lovelace "Countess"',
 		);
 		expect(childDisplayName("Ada", "Lovelace", "   ")).toBe("Ada Lovelace");
+	});
+
+	it("prefills older names while allowing a blank family name for a mononym", () => {
+		expect(legacyChildNameParts('Ada King Lovelace "Countess"')).toEqual({
+			firstName: "Ada",
+			familyName: "King Lovelace",
+			nickName: "Countess",
+		});
+		expect(legacyChildNameParts("Cher")).toEqual({
+			firstName: "Cher",
+			familyName: "",
+			nickName: "",
+		});
+	});
+
+	it("round-trips legacy nicknames containing double quotes", () => {
+		const firstName = "Ada";
+		const familyName = "King Lovelace";
+		for (const nickName of ['A "J" B', 'Countess "C"', '"C"']) {
+			const displayName = childDisplayName(firstName, familyName, nickName);
+			expect(legacyChildNameParts(displayName)).toEqual({
+				firstName,
+				familyName,
+				nickName,
+			});
+		}
+	});
+
+	it("pairs the native calendar input with a persistent format hint", async () => {
+		const page = await Bun.file("src/pages/CustomerChildrenPage.tsx").text();
+
+		expect(page).toMatch(
+			/<input[^>]+id="performer-birthdate"[^>]+type="date"[^>]+aria-describedby="performer-birthdate-format"/,
+		);
+		expect(page).toMatch(
+			/<small id="performer-birthdate-format" class="muted">\s*mm\/dd\/yyyy\s*<\/small>/,
+		);
 	});
 
 	it("uses labeled fields and standard form gutters", async () => {

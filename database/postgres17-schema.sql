@@ -547,7 +547,8 @@ CREATE TABLE orgs.festival_children (
     organization_id text NOT NULL,
     parent_customer_id text NOT NULL,
     display_name text NOT NULL,
-    created_at timestamp with time zone NOT NULL
+    created_at timestamp with time zone NOT NULL,
+    name_parts jsonb
 );
 
 

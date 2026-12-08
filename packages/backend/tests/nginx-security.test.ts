@@ -226,6 +226,12 @@ describe("repository nginx security policy", () => {
 			expect(proxiesRoute(locations, "OPTIONS", organizationsPath)).toBe(true);
 			expect(proxiesRoute(locations, "PATCH", organizationsPath)).toBe(false);
 			expect(proxiesRoute(locations, "DELETE", organizationsPath)).toBe(false);
+			const childPath = "/api/organizations/festival/customer/children/child-1";
+			expect(proxiesRoute(locations, "PATCH", childPath)).toBe(true);
+			expect(proxiesRoute(locations, "OPTIONS", childPath)).toBe(true);
+			for (const method of ["GET", "HEAD", "POST", "PUT", "DELETE"]) {
+				expect(proxiesRoute(locations, method, childPath)).toBe(false);
+			}
 			const restartPath =
 				"/api/organizations/festival/customer/festivals/spring/registration/checkout/restart";
 			expect(proxiesRoute(locations, "GET", restartPath)).toBe(true);

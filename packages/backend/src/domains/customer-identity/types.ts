@@ -111,6 +111,18 @@ export interface CreateChildWithAgeSnapshotInput {
 	>;
 }
 
+export interface UpdateChildProfileInput {
+	organizationId: string;
+	parentCustomerId: string;
+	childId: string;
+	nowIso: string;
+	name?: {
+		displayName: string;
+		nameParts: NonNullable<FestivalChildRecord["nameParts"]>;
+	};
+	snapshot?: CreateChildWithAgeSnapshotInput["snapshot"];
+}
+
 export interface JoinedSessionCustomerIntegration {
 	session: CustomerSessionRecord;
 	customer: FestivalCustomerRecord | null;
@@ -254,6 +266,9 @@ export interface ChildProfileRepository {
 		organizationId: string,
 		parentCustomerId: string,
 	): Promise<FestivalChildRecord[]>;
+	updateChildProfile(
+		input: UpdateChildProfileInput,
+	): Promise<FestivalChildRecord | null>;
 	createChildAgeSnapshot(
 		input: Omit<
 			FestivalChildAgeSnapshot,

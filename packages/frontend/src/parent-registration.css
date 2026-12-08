@@ -408,7 +408,7 @@
 	flex-shrink: 0;
 }
 .parent-shell .parent-status,
-.parent-shell .badge {
+.parent-shell .badge:not(:where(.customer-children-table .badge)) {
 	display: inline-flex;
 	padding: 4px 7px;
 	border-radius: 3px;

@@ -1,6 +1,8 @@
 import {
 	CreateCustomerChildInputSchema,
 	RefreshCustomerChildAgeSnapshotInputSchema,
+	type UpdateCustomerChildInput,
+	UpdateCustomerChildInputSchema,
 } from "@festival/common";
 import { type Context, Hono } from "hono";
 import { getCookie } from "hono/cookie";
@@ -31,6 +33,13 @@ export const CUSTOMER_CHILDREN_ROUTE_SECURITY = [
 	defineRouteSecurity({
 		method: "POST",
 		path: "/children",
+		authenticationClass: "customer",
+		csrfRequired: true,
+		browserAllowed: true,
+	}),
+	defineRouteSecurity({
+		method: "PATCH",
+		path: "/children/:childId",
 		authenticationClass: "customer",
 		csrfRequired: true,
 		browserAllowed: true,
@@ -139,6 +148,29 @@ async function refreshChildAgeSnapshotHandler(
 	}
 }
 
+async function updateChildHandler(
+	c: ChildrenContext,
+	service: CustomerAccountService | undefined,
+	body: UpdateCustomerChildInput,
+) {
+	try {
+		assertNoBearerPrincipal(c.req.header("Authorization"));
+		const accountService = requireCustomerAccountService(service);
+		return c.json(
+			await accountService.updateChild(
+				requireOrganizationSlug(c),
+				getCookie(c, CUSTOMER_SESSION_COOKIE),
+				c.req.header("X-CSRF-Token"),
+				c.req.header("Origin"),
+				requireChildId(c),
+				body,
+			),
+		);
+	} catch (error) {
+		return toJsonError(c, error);
+	}
+}
+
 export function buildCustomerChildrenRoutes(
 	options: CustomerChildrenRoutesOptions,
 ) {
@@ -148,7 +180,7 @@ export function buildCustomerChildrenRoutes(
 		requireCustomerAccountService(customerAccountService);
 		requireOrganizationSlug(c);
 	});
-	const guardChildAgeSnapshot = preValidationGuard((c) => {
+	const guardChild = preValidationGuard((c) => {
 		assertNoBearerPrincipal(c.req.header("Authorization"));
 		requireCustomerAccountService(customerAccountService);
 		requireOrganizationSlug(c);
@@ -162,9 +194,15 @@ export function buildCustomerChildrenRoutes(
 			jsonValidator(CreateCustomerChildInputSchema),
 			(c) => createChildHandler(c, customerAccountService, c.req.valid("json")),
 		)
+		.patch(
+			"/children/:childId",
+			guardChild,
+			jsonValidator(UpdateCustomerChildInputSchema),
+			(c) => updateChildHandler(c, customerAccountService, c.req.valid("json")),
+		)
 		.post(
 			"/children/:childId/age-snapshot",
-			guardChildAgeSnapshot,
+			guardChild,
 			jsonValidator(RefreshCustomerChildAgeSnapshotInputSchema),
 			(c) =>
 				refreshChildAgeSnapshotHandler(

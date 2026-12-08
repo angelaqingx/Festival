@@ -9,6 +9,7 @@ import {
 	PostgresCustomerIntegrationRepository,
 	PostgresCustomerProfileRepository,
 	PostgresCustomerSessionRepository,
+	type UpdateChildProfileInput,
 } from "../domains/customer-identity/index.js";
 import { initializePostgresSchema } from "../repo/postgres-schema.js";
 import type {
@@ -185,6 +186,9 @@ export class PostgresCustomerAccountRepository
 	}
 	listChildren(organizationId: string, parentCustomerId: string) {
 		return this.children.listChildren(organizationId, parentCustomerId);
+	}
+	updateChildProfile(input: UpdateChildProfileInput) {
+		return this.children.updateChildProfile(input);
 	}
 	createChildAgeSnapshot(
 		input: Omit<
