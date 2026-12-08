@@ -30,4 +30,5 @@ export type {
 	CustomerStaffAccessConsentRecord,
 	FestivalCustomerRecord,
 	JoinedSessionCustomerIntegration,
+	UpdateChildProfileInput,
 } from "./types.js";

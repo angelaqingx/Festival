@@ -103,6 +103,9 @@ describe("domains/customer-identity", () => {
 						.map((id) => children.get(id))
 						.filter((c) => Boolean(c)) as FestivalChildRecord[],
 				listChildren: async () => [...children.values()],
+				updateChildProfile: async () => {
+					throw new Error("Unexpected child profile update.");
+				},
 				createChildAgeSnapshot: async (input) => {
 					const snap: FestivalChildAgeSnapshot = {
 						...input,

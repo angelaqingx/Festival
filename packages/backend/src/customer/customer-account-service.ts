@@ -193,6 +193,9 @@ export class CustomerAccountService {
 	createChild = (
 		...args: Parameters<CustomerChildProfileService["createChild"]>
 	) => this.children.createChild(...args);
+	updateChild = (
+		...args: Parameters<CustomerChildProfileService["updateChild"]>
+	) => this.children.updateChild(...args);
 	refreshChildAgeSnapshot = (
 		...args: Parameters<CustomerChildProfileService["refreshChildAgeSnapshot"]>
 	) => this.children.refreshChildAgeSnapshot(...args);

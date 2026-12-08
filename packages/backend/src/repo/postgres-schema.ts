@@ -255,6 +255,7 @@ export function buildCanonicalPostgresSchemaSql(schema: string): string {
 		CREATE TABLE IF NOT EXISTS ${safeSchema}.festival_children (
 			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, parent_customer_id TEXT NOT NULL,
 			display_name TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL,
+			name_parts JSONB,
 			UNIQUE (id, organization_id), UNIQUE (id, organization_id, parent_customer_id),
 			FOREIGN KEY (organization_id) REFERENCES ${safeSchema}.organizations (id) ON DELETE CASCADE,
 			FOREIGN KEY (parent_customer_id, organization_id) REFERENCES ${safeSchema}.festival_customers (id, organization_id) ON DELETE CASCADE

@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type {
-	FestivalChildAgeSnapshot,
-	FestivalChildRecord,
+import {
+	AppError,
+	type FestivalChildAgeSnapshot,
+	type FestivalChildRecord,
 } from "@festival/common";
+import type { UpdateChildProfileInput } from "../domains/customer-identity/index.js";
 import type {
 	ApplyCustomerProfileInput,
 	CustomerAccountIntegrationRecord,
@@ -378,15 +380,7 @@ export class InMemoryCustomerAccountRepository
 				this.sessions.set(id, { ...session, revokedAtIso: at });
 	}
 	async createChild(input: Omit<FestivalChildRecord, "id" | "createdAtIso">) {
-		if (
-			[...this.children.values()].some(
-				(child) =>
-					child.organizationId === input.organizationId &&
-					child.parentCustomerId === input.parentCustomerId &&
-					child.displayName.toLowerCase() === input.displayName.toLowerCase(),
-			)
-		)
-			throw new Error("Child display name is already registered.");
+		this.requireUniqueChildName(input);
 		const child = {
 			...input,
 			id: randomUUID(),
@@ -394,6 +388,24 @@ export class InMemoryCustomerAccountRepository
 		};
 		this.children.set(child.id, child);
 		return child;
+	}
+	private requireUniqueChildName(
+		input: Pick<
+			FestivalChildRecord,
+			"organizationId" | "parentCustomerId" | "displayName"
+		>,
+		excludeChildId?: string,
+	) {
+		if (
+			[...this.children.values()].some(
+				(child) =>
+					child.id !== excludeChildId &&
+					child.organizationId === input.organizationId &&
+					child.parentCustomerId === input.parentCustomerId &&
+					child.displayName.toLowerCase() === input.displayName.toLowerCase(),
+			)
+		)
+			throw new AppError("Child display name is already registered.", 409);
 	}
 	async findChild(
 		organizationId: string,
@@ -434,6 +446,14 @@ export class InMemoryCustomerAccountRepository
 			"id" | "createdAtIso" | "supersededAtIso"
 		> & { createdAtIso?: string },
 	) {
+		return this.replaceAgeSnapshot(input);
+	}
+	private replaceAgeSnapshot(
+		input: Omit<
+			FestivalChildAgeSnapshot,
+			"id" | "createdAtIso" | "supersededAtIso"
+		> & { createdAtIso?: string },
+	) {
 		const now = input.createdAtIso ?? new Date().toISOString();
 		for (const snapshot of this.childAgeSnapshots.values())
 			if (
@@ -455,6 +475,41 @@ export class InMemoryCustomerAccountRepository
 		};
 		this.childAgeSnapshots.set(snapshot.id, snapshot);
 		return snapshot;
+	}
+	async updateChildProfile(input: UpdateChildProfileInput) {
+		const {
+			organizationId,
+			parentCustomerId,
+			childId,
+			nowIso,
+			name,
+			snapshot,
+		} = input;
+		const child = this.children.get(childId);
+		if (
+			child?.organizationId !== organizationId ||
+			child.parentCustomerId !== parentCustomerId
+		) {
+			return null;
+		}
+		if (
+			!snapshot &&
+			![...this.childAgeSnapshots.values()].some(
+				(ageSnapshot) =>
+					ageSnapshot.organizationId === organizationId &&
+					ageSnapshot.childId === childId &&
+					!ageSnapshot.supersededAtIso &&
+					new Date(ageSnapshot.validUntilIso) > new Date(nowIso),
+			)
+		) {
+			throw new AppError("Birthdate is required to verify age.", 400);
+		}
+		const updated = { ...child, ...name };
+		if (name) this.requireUniqueChildName(updated, childId);
+		if (snapshot)
+			this.replaceAgeSnapshot({ organizationId, childId, ...snapshot });
+		if (name) this.children.set(childId, updated);
+		return updated;
 	}
 	async findActiveChildAgeSnapshot(organizationId: string, childId: string) {
 		return (

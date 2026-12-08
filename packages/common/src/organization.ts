@@ -1,3 +1,5 @@
+import type { CustomerChildNameParts } from "./customer.js";
+
 export const ORGANIZATION_ROLES = [
 	"Admin",
 	"Division Chair",
@@ -144,6 +146,7 @@ export interface FestivalChildRecord {
 	organizationId: string;
 	parentCustomerId: string;
 	displayName: string;
+	nameParts?: CustomerChildNameParts;
 	createdAtIso: string;
 }
 
