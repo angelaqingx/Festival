@@ -137,6 +137,12 @@ export const CustomerChildrenPage = lazyPage(() =>
 		default: module.CustomerChildrenPage,
 	})),
 );
+export const FestivalRoomAssignmentsPage = lazyPage(() =>
+	import("../pages/FestivalRoomAssignmentsPage.js").then((module) => ({
+		default: module.FestivalRoomAssignmentsPage,
+	})),
+);
+
 export const FestivalAdminClassesPage = lazyPage(() =>
 	import("../pages/FestivalAdminClassesPage.js").then((module) => ({
 		default: module.FestivalAdminClassesPage,
@@ -232,6 +238,7 @@ export const routePages = {
 	"festival-volunteers": FestivalVolunteersPage,
 	"festival-admin": FestivalAdminDashboardPage,
 	"festival-admin-classes": FestivalAdminClassesPage,
+	"festival-admin-room-assignments": FestivalRoomAssignmentsPage,
 	"festival-admin-scheduling": FestivalAdminSchedulingPage,
 	"festival-registrar-lookup": RegistrarLookupPage,
 	"org-membership": MembershipPage,

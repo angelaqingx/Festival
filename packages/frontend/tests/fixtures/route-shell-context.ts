@@ -110,6 +110,7 @@ const pageNames = [
 	"FestivalAdminSchedulingPage",
 	"FestivalClassRegistrationPage",
 	"FestivalLandingPage",
+	"FestivalRoomAssignmentsPage",
 	"FestivalVolunteersPage",
 	"InviteLandingPage",
 	"LegacyCustomerAccountRedirect",

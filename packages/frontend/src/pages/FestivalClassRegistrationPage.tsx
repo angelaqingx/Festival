@@ -5,9 +5,9 @@ import { useCustomerIdentity } from "../domains/customer/CustomerIdentityContext
 import {
 	FestivalRegistrationCartSection,
 	FestivalRegistrationClassView,
-	FestivalRegistrationWaitlistPanel,
 	FestivalRegistrationWorkspaceView,
 } from "../domains/registration/FestivalRegistrationForm.js";
+import { FestivalRegistrationWaitlistPanel } from "../domains/registration/FestivalRegistrationWaitlistPanel.js";
 import {
 	type FestivalClassRegistrationPageProps,
 	type FestivalRegistrationPageState,
@@ -15,31 +15,51 @@ import {
 } from "../domains/registration/useFestivalRegistrationPage.js";
 import { customerFestivalRegistrationSignInPath } from "../lib/api.js";
 import { readSafeResource } from "../lib/readSafeResource.js";
+import { buildFestivalCartPath } from "../lib/routes.js";
 
 function RegistrationPageHeading(props: {
 	state: FestivalRegistrationPageState;
+	onViewCart: () => void;
 }) {
 	const { state } = props;
 	const view = state.view;
 	return (
-		<header class="parent-page-heading">
-			<p class="parent-eyebrow">
-				{readSafeResource(state.festival)?.festival.name ?? "Festival"}
-			</p>
-			<h1>
-				{view() === "cart"
-					? "Your cart"
-					: view() === "class"
-						? (state.selectedClass()?.displayName ?? "Class registration")
-						: "Registration"}
-			</h1>
-			<p class="muted">
-				{view() === "cart"
-					? "Review your family's registrations before checkout."
-					: view() === "class"
-						? `${state.selectedChild()?.displayName ?? "Performer"} · ${state.selectedDivisionName()} · ${state.selectedTeacher()?.name ?? "Registered teacher"}`
-						: "Choose a performer, then find their next class."}
-			</p>
+		<header class="parent-page-heading registration-page-heading">
+			<div>
+				<p class="parent-eyebrow">
+					{readSafeResource(state.festival)?.festival.name ?? "Festival"}
+				</p>
+				<h1>
+					{view() === "cart"
+						? "Your cart"
+						: view() === "class"
+							? (state.selectedClass()?.displayName ?? "Class registration")
+							: "Registration"}
+				</h1>
+				<p class="muted">
+					{view() === "cart"
+						? "Review your family's registrations before checkout."
+						: view() === "class"
+							? `${state.selectedChild()?.displayName ?? "Performer"} · ${state.selectedDivisionName()} · ${state.selectedTeacher()?.name ?? "Registered teacher"}`
+							: "Choose a performer, then find their next class."}
+				</p>
+			</div>
+			<Show
+				when={
+					view() === "workspace" &&
+					state.cart.itemCount() > 0 &&
+					!state.cart.checkoutSubmission() &&
+					!state.isRegistrationBlocked()
+				}
+			>
+				<Button
+					type="button"
+					class="registration-primary-action"
+					onClick={props.onViewCart}
+				>
+					View Cart
+				</Button>
+			</Show>
 		</header>
 	);
 }
@@ -94,7 +114,14 @@ export function FestivalClassRegistrationPage(
 					/>
 				}
 			>
-				<RegistrationPageHeading state={state} />
+				<RegistrationPageHeading
+					state={state}
+					onViewCart={() =>
+						props.app.navigate(
+							buildFestivalCartPath(props.slug, props.festivalSlug),
+						)
+					}
+				/>
 				<PendingClassCheckoutPanel
 					pending={state.pendingCheckout}
 					slug={props.slug}

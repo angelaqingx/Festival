@@ -10,6 +10,11 @@ export type AppRoute =
 	| { kind: "festival-public"; slug: string; festivalSlug: string }
 	| { kind: "festival-admin"; slug: string; festivalSlug: string }
 	| { kind: "festival-admin-classes"; slug: string; festivalSlug: string }
+	| {
+			kind: "festival-admin-room-assignments";
+			slug: string;
+			festivalSlug: string;
+	  }
 	| { kind: "festival-admin-scheduling"; slug: string; festivalSlug: string }
 	| { kind: "festival-registrar-lookup"; slug: string; festivalSlug: string }
 	| { kind: "festival-volunteers"; slug: string; festivalSlug: string }
@@ -89,6 +94,13 @@ export function buildFestivalAdminClassesPath(
 	festivalSlug: string,
 ): string {
 	return `${buildFestivalAdminPath(slug, festivalSlug)}/classes`;
+}
+
+export function buildFestivalAdminRoomAssignmentsPath(
+	slug: string,
+	festivalSlug: string,
+): string {
+	return `${buildFestivalAdminPath(slug, festivalSlug)}/room-assignments`;
 }
 
 export function buildFestivalAdminSchedulingPath(

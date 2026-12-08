@@ -64,7 +64,7 @@ export class WaitlistService {
 	async joinWaitlist(
 		input: JoinWaitlistInputParams,
 	): Promise<JoinWaitlistResult> {
-		return executeJoinWaitlist(this.deps, input);
+		return this.mutate(() => executeJoinWaitlist(this.deps, input));
 	}
 
 	async withdrawWaitlist(
@@ -86,7 +86,13 @@ export class WaitlistService {
 			actorType,
 			actorId,
 		);
-		return executeWithdrawWaitlist(this.deps, params);
+		return this.mutate(() => executeWithdrawWaitlist(this.deps, params));
+	}
+
+	private mutate<T>(operation: () => Promise<T>): Promise<T> {
+		return this.deps.withMutationLock
+			? this.deps.withMutationLock(operation)
+			: operation();
 	}
 
 	async listParentWaitlistEntries(

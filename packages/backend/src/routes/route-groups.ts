@@ -5,6 +5,10 @@ import {
 	buildAdminConcertoRepertoireRoutes,
 } from "./admin-org/admin-concerto-repertoire.routes.js";
 import {
+	ADMIN_DAILY_ROOM_ASSIGNMENT_ROUTE_SECURITY,
+	buildAdminDailyRoomAssignmentRoutes,
+} from "./admin-org/admin-daily-room-assignment.routes.js";
+import {
 	ADMIN_FESTIVAL_CATALOG_ROUTE_SECURITY,
 	buildAdminFestivalCatalogRoutes,
 } from "./admin-org/admin-festival-catalog.routes.js";
@@ -166,6 +170,7 @@ export const CATALOG_GROUP_ROUTE_SECURITY = [
 	...withRouteSecurity("/organizations/:slug", CATALOG_ROUTE_SECURITY),
 	...withRouteSecurity("/organizations/:slug", ORG_INFO_PUBLIC_ROUTE_SECURITY),
 	...ADMIN_FESTIVAL_CATALOG_ROUTE_SECURITY,
+	...ADMIN_DAILY_ROOM_ASSIGNMENT_ROUTE_SECURITY,
 	...ADMIN_REGISTRATION_CATALOG_ROUTE_SECURITY,
 	...ADMIN_CONCERTO_REPERTOIRE_ROUTE_SECURITY,
 	...withRouteSecurity(
@@ -196,6 +201,13 @@ export function buildCatalogGroupRoutes(options: ApiRouterOptions) {
 		.route(
 			"/",
 			buildAdminFestivalCatalogRoutes({ organizationService, authVerifier }),
+		)
+		.route(
+			"/",
+			buildAdminDailyRoomAssignmentRoutes({
+				organizationService,
+				authVerifier,
+			}),
 		)
 		.route(
 			"/",

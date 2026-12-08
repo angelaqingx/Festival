@@ -6,6 +6,7 @@ import {
 	evaluateClassCapacityStatus,
 	type FestivalClassConfiguration,
 	type FestivalClassWaitlistEntry,
+	isPlacedEntitlement,
 	type RegistrationCatalogValue,
 	type RepertoirePiece,
 	validateJoinWaitlistInput,
@@ -47,9 +48,7 @@ async function childHasActiveEntitlement(
 				childId,
 			},
 		);
-		return entitlements.some(
-			(e) => e.status !== "cancelled" && e.status !== "revoked",
-		);
+		return entitlements.some((e) => isPlacedEntitlement(e.status));
 	}
 	return false;
 }
@@ -144,6 +143,33 @@ async function resolveWaitlistTeacher(
 	);
 }
 
+async function resolveWaitlistAccompanist(
+	deps: WaitlistServiceDependencies,
+	organizationId: string,
+	selection: string | null,
+) {
+	if (!selection) return null;
+	const grant =
+		(await deps.orgRepo.findCurrentAccompanistMembershipGrant({
+			organizationId,
+			customerId: selection,
+		})) ??
+		(
+			await deps.orgRepo.listAccompanistMembershipGrants({
+				organizationId,
+				currentOnly: true,
+			})
+		).find((candidate) => candidate.id === selection);
+	if (!grant) {
+		throw new AppError(
+			"Selected accompanist does not hold a current accompanist membership.",
+			400,
+			"waitlist_accompanist_required",
+		);
+	}
+	return grant;
+}
+
 async function buildWaitlistDetails(
 	deps: WaitlistServiceDependencies,
 	input: JoinWaitlistInputParams,
@@ -153,16 +179,23 @@ async function buildWaitlistDetails(
 	validatedTeacher: ValidatedTeacherSelection | null,
 	nowIso: string,
 ): Promise<ClassRegistrationDetailsInput | undefined> {
-	const teacherMembershipId = validatedTeacher?.membershipId ?? "";
-	const accompanistMembershipId = input.accompanistMembershipId?.trim() || null;
+	if (!deps.classRegistrations) return undefined;
+	const accompanistSelection = input.accompanistMembershipId?.trim() || null;
 	const instrumentId = input.instrumentId?.trim() || null;
-	const hasAnyDetails = Boolean(
-		teacherMembershipId ||
-			accompanistMembershipId ||
-			instrumentId ||
-			pieces !== undefined,
+	if (!validatedTeacher) {
+		if (!accompanistSelection && !instrumentId && pieces === undefined)
+			return undefined;
+		throw new AppError(
+			"Select an active teacher to save waitlist performance details.",
+			400,
+			"waitlist_teacher_required",
+		);
+	}
+	const accompanist = await resolveWaitlistAccompanist(
+		deps,
+		input.organizationId,
+		accompanistSelection,
 	);
-	if (!hasAnyDetails) return undefined;
 	const repertoire = pieces ?? [];
 	const instrument = await resolveInstrumentSnapshot(
 		deps,
@@ -188,25 +221,19 @@ async function buildWaitlistDetails(
 		},
 		division: { id: classConfig.divisionId, name: null },
 		instrument,
-		teacher: validatedTeacher
+		teacher: validatedTeacher,
+		accompanist: accompanist
 			? {
-					customerId: validatedTeacher.customerId,
-					membershipId: validatedTeacher.membershipId,
-					name: validatedTeacher.name,
+					customerId: accompanist.customerId,
+					membershipId: accompanist.id,
+					name: accompanist.contact.name,
 				}
-			: {
-					customerId: "",
-					membershipId: "",
-					name: null,
-				},
-		accompanist: accompanistMembershipId
-			? { customerId: "", membershipId: accompanistMembershipId, name: null }
 			: null,
 		repertoire,
 	};
 	return {
-		teacherMembershipId,
-		accompanistMembershipId,
+		teacherMembershipId: validatedTeacher.membershipId,
+		accompanistMembershipId: accompanist?.id ?? null,
 		repertoireJson: repertoire,
 		registrationSnapshot,
 	};
@@ -218,7 +245,10 @@ async function persistCanonicalWaitlistRegistration(
 	classConfig: FestivalClassConfiguration,
 	childId: string,
 	details: ClassRegistrationDetailsInput | undefined,
-): Promise<ClassRegistrationRecord | null> {
+): Promise<{
+	registration: ClassRegistrationRecord;
+	alreadyJoined: boolean;
+} | null> {
 	const regPort = deps.classRegistrations;
 	if (!regPort) return null;
 	const actor = {
@@ -226,38 +256,56 @@ async function persistCanonicalWaitlistRegistration(
 		actorId: input.parentCustomerId,
 	};
 	const draftRegistrationId = input.registrationId?.trim();
-	if (draftRegistrationId) {
-		const submitted = await regPort.submitDraftToWaitlist({
-			organizationId: input.organizationId,
-			registrationId: draftRegistrationId,
-			actor,
-			...(details ? { details } : {}),
-		});
-		return submitted.registration;
-	}
-	const existing = await regPort.findActiveByChildAndClass(
-		input.organizationId,
-		classConfig.festivalId,
-		classConfig.id,
-		childId,
-	);
+	const findScopedRegistration = () =>
+		regPort.findActiveByChildAndClass(
+			input.organizationId,
+			classConfig.festivalId,
+			classConfig.id,
+			childId,
+		);
+	const isAlreadyJoined = (
+		record: ClassRegistrationRecord | null,
+	): record is ClassRegistrationRecord =>
+		record?.parentCustomerId === input.parentCustomerId &&
+		(!draftRegistrationId || record.id === draftRegistrationId) &&
+		(record.state === "waitlist" ||
+			record.state === "available_for_registration");
+	const existing = await findScopedRegistration();
 	if (
-		existing &&
-		existing.state === "waitlist" &&
-		existing.parentCustomerId === input.parentCustomerId
+		draftRegistrationId &&
+		(existing?.id !== draftRegistrationId ||
+			existing.parentCustomerId !== input.parentCustomerId)
 	) {
-		return existing;
+		throw new AppError("Class registration not found.", 404);
 	}
-	const created = await regPort.createWaitlistRegistration({
-		organizationId: input.organizationId,
-		festivalId: classConfig.festivalId,
-		festivalClassId: classConfig.id,
-		parentCustomerId: input.parentCustomerId,
-		childId,
-		actor,
-		...(details ? { details } : {}),
-	});
-	return created.registration;
+	if (isAlreadyJoined(existing))
+		return { registration: existing, alreadyJoined: true };
+	try {
+		const joined = draftRegistrationId
+			? await regPort.submitDraftToWaitlist({
+					organizationId: input.organizationId,
+					registrationId: draftRegistrationId,
+					actor,
+					details,
+				})
+			: await regPort.createWaitlistRegistration({
+					organizationId: input.organizationId,
+					festivalId: classConfig.festivalId,
+					festivalClassId: classConfig.id,
+					parentCustomerId: input.parentCustomerId,
+					childId,
+					actor,
+					details,
+				});
+		return { registration: joined.registration, alreadyJoined: false };
+	} catch (error) {
+		if (error instanceof AppError && error.status === 409) {
+			const concurrent = await findScopedRegistration();
+			if (isAlreadyJoined(concurrent))
+				return { registration: concurrent, alreadyJoined: true };
+		}
+		throw error;
+	}
 }
 
 export async function executeJoinWaitlist(
@@ -310,6 +358,15 @@ export async function executeJoinWaitlist(
 				})
 			: undefined;
 	const nowIso = new Date().toISOString();
+	const details = await buildWaitlistDetails(
+		deps,
+		input,
+		classConfig,
+		subtype,
+		canonicalPieces,
+		validatedTeacher,
+		nowIso,
+	);
 	await deps.customerRepo.applyCustomerProfile({
 		organizationId: input.organizationId,
 		customerId: input.parentCustomerId,
@@ -327,15 +384,6 @@ export async function executeJoinWaitlist(
 		privacyNoticeVersion: CUSTOMER_STAFF_ACCESS_PRIVACY_NOTICE_VERSION,
 		consentedAtIso: nowIso,
 	});
-	const details = await buildWaitlistDetails(
-		deps,
-		input,
-		classConfig,
-		subtype,
-		canonicalPieces,
-		validatedTeacher,
-		nowIso,
-	);
 	const canonicalRegistration = await persistCanonicalWaitlistRegistration(
 		deps,
 		input,
@@ -343,13 +391,31 @@ export async function executeJoinWaitlist(
 		validated.childId,
 		details,
 	);
-	const result = await deps.waitlistRepo.createOrReactivateEntry({
-		organizationId: input.organizationId,
-		festivalId: classConfig.festivalId,
-		festivalClassId: classConfig.id,
-		parentCustomerId: input.parentCustomerId,
-		childId: validated.childId,
-	});
+	const canonicalEntry =
+		canonicalRegistration &&
+		(await deps.waitlistRepo.findEntryById?.(
+			input.organizationId,
+			canonicalRegistration.registration.id,
+		));
+	if (canonicalEntry?.status === "withdrawn") {
+		throw new AppError(
+			"Waitlist entry was withdrawn before joining completed.",
+			409,
+		);
+	}
+	// PostgreSQL projects the same row. Only a separate waitlist store needs a write.
+	const result = canonicalEntry
+		? {
+				entry: canonicalEntry,
+				alreadyJoined: canonicalRegistration.alreadyJoined,
+			}
+		: await deps.waitlistRepo.createOrReactivateEntry({
+				organizationId: input.organizationId,
+				festivalId: classConfig.festivalId,
+				festivalClassId: classConfig.id,
+				parentCustomerId: input.parentCustomerId,
+				childId: validated.childId,
+			});
 	return {
 		entry: {
 			...result.entry,
@@ -358,7 +424,7 @@ export async function executeJoinWaitlist(
 			parentPhone: validated.parentPhone,
 		},
 		alreadyJoined: result.alreadyJoined,
-		registrationId: canonicalRegistration?.id ?? result.entry.id,
+		registrationId: canonicalRegistration?.registration.id ?? result.entry.id,
 		state: "waitlist",
 	};
 }

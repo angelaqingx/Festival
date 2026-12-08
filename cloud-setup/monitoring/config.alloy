@@ -26,7 +26,7 @@ prometheus.scrape "host_and_pg" {
       },
     ],
   )
-  scrape_interval = "30s"
+  scrape_interval = "60s"
   forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
 }
 
@@ -161,7 +161,7 @@ prometheus.exporter.self "alloy_self" {}
 
 prometheus.scrape "alloy_http_metrics" {
   targets         = prometheus.exporter.self.alloy_self.targets
-  scrape_interval = "30s"
+  scrape_interval = "60s"
   forward_to      = [prometheus.relabel.only_festival_http.receiver]
 }
 
