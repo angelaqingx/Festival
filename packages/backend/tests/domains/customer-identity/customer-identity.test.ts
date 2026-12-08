@@ -103,7 +103,9 @@ describe("domains/customer-identity", () => {
 						.map((id) => children.get(id))
 						.filter((c) => Boolean(c)) as FestivalChildRecord[],
 				listChildren: async () => [...children.values()],
-				updateChildDisplayName: async () => null,
+				updateChildProfile: async () => {
+					throw new Error("Unexpected child profile update.");
+				},
 				archiveChild: async () => null,
 				unarchiveChild: async () => null,
 				getChildArchiveBlockers: async () => ({

@@ -1,3 +1,4 @@
+export { assertCanArchiveChild } from "./child-archive-blockers.js";
 export { PostgresChildProfileRepository } from "./child-profile-repository.js";
 export { CustomerChildProfileService } from "./customer-child-profile-service.js";
 export { PostgresCustomerIntegrationRepository } from "./customer-integration-repository.js";
@@ -32,4 +33,5 @@ export type {
 	FestivalCustomerRecord,
 	JoinedSessionCustomerIntegration,
 	ListChildrenOptions,
+	UpdateChildProfileInput,
 } from "./types.js";

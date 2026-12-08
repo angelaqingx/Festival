@@ -11,6 +11,7 @@ import {
 	assertParentOwnership,
 	insertTransitionTx,
 	isPgUniqueViolation,
+	lockActivePerformersTx,
 	lockClassRegistrationTx,
 	upsertRegistrationDetailsTx,
 } from "./postgres-class-registration-tx-helpers.js";
@@ -31,6 +32,16 @@ export async function createWaitlistRegistrationTx(
 ): Promise<ClassRegistrationMutationResult> {
 	assertValidClassRegistrationTransition(null, "waitlist");
 	assertParentOwnership(input.actor, input.parentCustomerId);
+	await lockActivePerformersTx(
+		tx,
+		schema,
+		{
+			organizationId: input.organizationId,
+			parentCustomerId: input.parentCustomerId,
+			childIds: [input.childId],
+		},
+		"waitlist",
+	);
 	const registrationId = randomUUID();
 	let rows: ClassRegistrationRow[];
 	try {

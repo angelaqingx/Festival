@@ -127,11 +127,14 @@ describe("admin customer performers UI wiring", () => {
 		expect(page).toContain("Archived Performers");
 		expect(page).toContain("Confirm Archive");
 		expect(page).toContain("Restore");
-		expect(page).toContain("non-destructive");
+		expect(page).toMatch(/Registration and order history stays\s+available\./);
+		expect(page).toContain('class="listing-table admin-performer-table"');
+		expect(page).toContain("aria-colspan={4}");
+		expect(page).toContain("HelpTooltip");
 		expect(page).toMatch(/aria-label=\{`Archive \$\{child\.displayName\}`\}/);
 		expect(page).toMatch(/aria-label=\{`Restore \$\{child\.displayName\}`\}/);
 		expect(page).toContain(
-			"Cannot archive while performer has active waitlist entries or pending checkouts.",
+			"Archive is available after active waitlist entries and pending checkouts clear.",
 		);
 		expect(page).toContain(
 			"const isActionBusy = () => controller.actionChildId() !== null",
@@ -437,7 +440,7 @@ describe("createAdminCustomerPerformersController", () => {
 		});
 	});
 
-	it("prevents concurrent confirmArchive and restoreChild calls while actionChildId is set", async () => {
+	it("prevents concurrent mutations, searches, and customer loads while an action is pending", async () => {
 		const activeChild = makeChild({ id: "child-1", displayName: "Ada" });
 		const archivedChild = makeChild({
 			id: "child-2",
@@ -445,12 +448,16 @@ describe("createAdminCustomerPerformersController", () => {
 			archivedAt: "2026-02-01T00:00:00.000Z",
 		});
 		const archivePending = deferred<Response>();
+		const restorePending = deferred<Response>();
 		let archiveCount = 0;
 		let restoreCount = 0;
+		let listCount = 0;
+		let searchCount = 0;
 
 		globalThis.fetch = ((input: RequestInfo | URL) => {
 			const url = typeof input === "string" ? input : input.toString();
 			if (url.endsWith("/children")) {
+				listCount += 1;
 				return Promise.resolve(
 					jsonResponse({
 						customer: { customerId: "cust-1", name: "Parent", email: null },
@@ -464,9 +471,11 @@ describe("createAdminCustomerPerformersController", () => {
 			}
 			if (url.endsWith("/children/child-2/unarchive")) {
 				restoreCount += 1;
-				return Promise.resolve(
-					jsonResponse({ child: { ...archivedChild, archivedAt: null } }),
-				);
+				return restorePending.promise;
+			}
+			if (url.includes("/admin/customers?query=")) {
+				searchCount += 1;
+				return Promise.resolve(jsonResponse({ customers: [] }));
 			}
 			return Promise.resolve(new Response("Not found", { status: 404 }));
 		}) as typeof fetch;
@@ -477,11 +486,21 @@ describe("createAdminCustomerPerformersController", () => {
 			const firstArchive = ctrl.confirmArchive("child-1");
 			expect(ctrl.actionChildId()).toBe("child-1");
 
-			// Concurrent archive and restore calls must be ignored while busy.
 			await ctrl.confirmArchive("child-1");
 			await ctrl.restoreChild("child-2");
 			expect(archiveCount).toBe(1);
 			expect(restoreCount).toBe(0);
+
+			const attemptReload = async () => {
+				ctrl.setSearchQuery("another parent");
+				await ctrl.searchCustomers();
+				await ctrl.selectCustomer(makeCustomer("cust-2"));
+				await ctrl.loadCustomerChildren("cust-1");
+				expect(ctrl.selectedCustomer()?.customerId).toBe("cust-1");
+				expect(listCount).toBe(1);
+				expect(searchCount).toBe(0);
+			};
+			await attemptReload();
 
 			archivePending.resolve(
 				jsonResponse({
@@ -490,6 +509,21 @@ describe("createAdminCustomerPerformersController", () => {
 			);
 			await firstArchive;
 			expect(ctrl.actionChildId()).toBeNull();
+			expect(ctrl.archivedPerformers()).toHaveLength(2);
+
+			const firstRestore = ctrl.restoreChild("child-2");
+			expect(ctrl.actionChildId()).toBe("child-2");
+			await attemptReload();
+			restorePending.resolve(
+				jsonResponse({ child: { ...archivedChild, archivedAt: null } }),
+			);
+			await firstRestore;
+			expect(ctrl.activePerformers().map((child) => child.id)).toEqual([
+				"child-2",
+			]);
+			await ctrl.searchCustomers();
+			expect(searchCount).toBe(1);
+			expect(ctrl.selectedCustomer()).toBeNull();
 		});
 	});
 });

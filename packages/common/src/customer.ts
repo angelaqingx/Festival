@@ -6,10 +6,20 @@ import {
 } from "./customer-account.js";
 import { calendarDateSchema, nonEmptyText } from "./schema-utils.js";
 
+export const CustomerChildNamePartsSchema = v.object({
+	firstName: nonEmptyText("First name", 200),
+	familyName: nonEmptyText("Family name", 200),
+	nickName: v.pipe(v.string(), v.trim(), v.maxLength(200)),
+});
+export type CustomerChildNameParts = v.InferOutput<
+	typeof CustomerChildNamePartsSchema
+>;
+
 export const CustomerChildDtoSchema = v.object({
 	id: v.string(),
 	displayName: v.string(),
 	name: v.optional(v.string()),
+	nameParts: v.optional(CustomerChildNamePartsSchema),
 	hasCurrentValidAgeSnapshot: v.boolean(),
 });
 export type CustomerChildDto = v.InferOutput<typeof CustomerChildDtoSchema>;
@@ -17,11 +27,16 @@ export type CustomerChildDto = v.InferOutput<typeof CustomerChildDtoSchema>;
 export const CreateCustomerChildInputSchema = v.object({
 	displayName: nonEmptyText("Display name", 200),
 	birthday: calendarDateSchema,
+	nameParts: v.optional(CustomerChildNamePartsSchema),
 });
 
-export const UpdateCustomerChildInputSchema = v.object({
-	displayName: nonEmptyText("Display name", 120),
+export const UpdateCustomerChildInputSchema = v.strictObject({
+	nameParts: v.optional(CustomerChildNamePartsSchema),
+	birthday: v.optional(calendarDateSchema),
 });
+export type UpdateCustomerChildInput = v.InferOutput<
+	typeof UpdateCustomerChildInputSchema
+>;
 
 export const RefreshCustomerChildAgeSnapshotInputSchema = v.object({
 	birthday: calendarDateSchema,

@@ -1,6 +1,7 @@
 import {
 	CreateCustomerChildInputSchema,
 	RefreshCustomerChildAgeSnapshotInputSchema,
+	type UpdateCustomerChildInput,
 	UpdateCustomerChildInputSchema,
 } from "@festival/common";
 import { type Context, Hono } from "hono";
@@ -124,29 +125,6 @@ async function createChildHandler(
 	}
 }
 
-async function updateChildDisplayNameHandler(
-	c: ChildrenContext,
-	service: CustomerAccountService | undefined,
-	body: unknown,
-) {
-	try {
-		assertNoBearerPrincipal(c.req.header("Authorization"));
-		const accountService = requireCustomerAccountService(service);
-		return c.json(
-			await accountService.updateChildDisplayName(
-				requireOrganizationSlug(c),
-				getCookie(c, CUSTOMER_SESSION_COOKIE),
-				c.req.header("X-CSRF-Token"),
-				c.req.header("Origin"),
-				requireChildId(c),
-				body,
-			),
-		);
-	} catch (error) {
-		return toJsonError(c, error);
-	}
-}
-
 async function refreshChildAgeSnapshotHandler(
 	c: ChildrenContext,
 	service: CustomerAccountService | undefined,
@@ -170,6 +148,29 @@ async function refreshChildAgeSnapshotHandler(
 	}
 }
 
+async function updateChildHandler(
+	c: ChildrenContext,
+	service: CustomerAccountService | undefined,
+	body: UpdateCustomerChildInput,
+) {
+	try {
+		assertNoBearerPrincipal(c.req.header("Authorization"));
+		const accountService = requireCustomerAccountService(service);
+		return c.json(
+			await accountService.updateChild(
+				requireOrganizationSlug(c),
+				getCookie(c, CUSTOMER_SESSION_COOKIE),
+				c.req.header("X-CSRF-Token"),
+				c.req.header("Origin"),
+				requireChildId(c),
+				body,
+			),
+		);
+	} catch (error) {
+		return toJsonError(c, error);
+	}
+}
+
 export function buildCustomerChildrenRoutes(
 	options: CustomerChildrenRoutesOptions,
 ) {
@@ -179,7 +180,7 @@ export function buildCustomerChildrenRoutes(
 		requireCustomerAccountService(customerAccountService);
 		requireOrganizationSlug(c);
 	});
-	const guardChildAgeSnapshot = preValidationGuard((c) => {
+	const guardChild = preValidationGuard((c) => {
 		assertNoBearerPrincipal(c.req.header("Authorization"));
 		requireCustomerAccountService(customerAccountService);
 		requireOrganizationSlug(c);
@@ -195,18 +196,13 @@ export function buildCustomerChildrenRoutes(
 		)
 		.patch(
 			"/children/:childId",
-			guardChildAgeSnapshot,
+			guardChild,
 			jsonValidator(UpdateCustomerChildInputSchema),
-			(c) =>
-				updateChildDisplayNameHandler(
-					c,
-					customerAccountService,
-					c.req.valid("json"),
-				),
+			(c) => updateChildHandler(c, customerAccountService, c.req.valid("json")),
 		)
 		.post(
 			"/children/:childId/age-snapshot",
-			guardChildAgeSnapshot,
+			guardChild,
 			jsonValidator(RefreshCustomerChildAgeSnapshotInputSchema),
 			(c) =>
 				refreshChildAgeSnapshotHandler(

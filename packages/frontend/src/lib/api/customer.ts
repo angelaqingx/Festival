@@ -1,6 +1,7 @@
 import type {
 	CustomerAccountSettingsResponse,
 	CustomerChildDto,
+	CustomerChildNameParts,
 	CustomerFestivalAvailabilityResponse,
 	CustomerMembershipStatusResponse,
 	CustomerOrdersResponse,
@@ -125,7 +126,11 @@ export function getCustomerChildren(slug: string) {
 export function createCustomerChild(
 	slug: string,
 	csrfToken: string,
-	input: { displayName: string; birthday: string },
+	input: {
+		displayName: string;
+		nameParts?: CustomerChildNameParts;
+		birthday: string;
+	},
 ) {
 	const param = { slug: encodeURIComponent(slug) };
 	const endpoint = customerRpcClient({ csrfToken }).organizations[":slug"]
@@ -140,7 +145,7 @@ export function updateCustomerChild(
 	slug: string,
 	childId: string,
 	csrfToken: string,
-	payload: { displayName: string },
+	input: { nameParts?: CustomerChildNameParts; birthday?: string },
 ) {
 	const param = {
 		slug: encodeURIComponent(slug),
@@ -149,7 +154,7 @@ export function updateCustomerChild(
 	const endpoint = customerRpcClient({ csrfToken }).organizations[":slug"]
 		.customer.children[":childId"];
 	return rpcCall<{ child: CustomerChildDto }>(
-		endpoint.$patch({ param, json: payload }),
+		endpoint.$patch({ param, json: input }),
 		endpoint.$path({ param }),
 	);
 }

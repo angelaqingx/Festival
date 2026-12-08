@@ -120,11 +120,17 @@ integrationTest(
 			});
 
 			const validUntilIso = "2027-02-10T18:00:00.000Z";
+			const nameParts = {
+				firstName: "Clara",
+				familyName: "Schumann",
+				nickName: "",
+			};
 			const result = await accountRepo.createChildWithAgeSnapshot({
 				child: {
 					organizationId: org.id,
 					parentCustomerId: customer.id,
 					displayName: "Clara Schumann",
+					nameParts,
 				},
 				snapshot: {
 					age: 11,
@@ -135,6 +141,7 @@ integrationTest(
 			expect(result.child.organizationId).toBe(org.id);
 			expect(result.child.parentCustomerId).toBe(customer.id);
 			expect(result.child.displayName).toBe("Clara Schumann");
+			expect(result.child.nameParts).toEqual(nameParts);
 			assertIsoTimestampString(result.child.createdAtIso);
 
 			expect(result.ageSnapshot.childId).toBe(result.child.id);
@@ -166,6 +173,55 @@ integrationTest(
 			assertIsoTimestampString(active?.createdAtIso);
 			assertIsoTimestampString(active?.validUntilIso);
 			expect(active?.supersededAtIso).toBeUndefined();
+
+			const childScope = {
+				organizationId: org.id,
+				parentCustomerId: customer.id,
+				childId: result.child.id,
+				nowIso: "2026-12-07T00:00:00.000Z",
+			};
+			const editedName = {
+				displayName: 'Clara Josephine Schumann "Clärchen"',
+				nameParts: {
+					firstName: "Clara Josephine",
+					familyName: "Schumann",
+					nickName: "Clärchen",
+				},
+			};
+			await expect(
+				accountRepo.updateChildProfile({
+					...childScope,
+					parentCustomerId: "other-parent",
+					name: editedName,
+				}),
+			).resolves.toBeNull();
+			await expect(
+				accountRepo.updateChildProfile({
+					...childScope,
+					name: editedName,
+					snapshot: { age: Number.MAX_SAFE_INTEGER, validUntilIso },
+				}),
+			).rejects.toThrow();
+			expect(await accountRepo.listChildren(org.id, customer.id)).toEqual([
+				result.child,
+			]);
+			expect(
+				await accountRepo.findActiveChildAgeSnapshot(org.id, result.child.id),
+			).toEqual(replacement);
+
+			const updated = await accountRepo.updateChildProfile({
+				...childScope,
+				name: editedName,
+				snapshot: { age: 13, validUntilIso },
+			});
+			if (!updated) throw new Error("Expected the updated child.");
+			expect(updated).toMatchObject(editedName);
+			expect(await accountRepo.listChildren(org.id, customer.id)).toEqual([
+				updated,
+			]);
+			expect(
+				await accountRepo.findActiveChildAgeSnapshot(org.id, result.child.id),
+			).toMatchObject({ age: 13, validUntilIso });
 		} finally {
 			await resetPostgresFixture(schema);
 		}
@@ -432,15 +488,43 @@ integrationTest(
 				"2026-11-15T12:00:00.000Z",
 			);
 
-			// Renaming an archived child is a no-op (returns null)
-			expect(
-				await repo.updateChildDisplayName(
-					org.id,
+			const childScope = {
+				organizationId: org.id,
+				parentCustomerId: customer.id,
+				nowIso,
+			};
+			const snapshot = { age: 10, validUntilIso: "2027-01-01T00:00:00.000Z" };
+			await expect(
+				repo.updateChildProfile({
+					...childScope,
+					childId: originalPerrie.id,
+					name: {
+						displayName: "Perrie Renamed",
+						nameParts: {
+							firstName: "Perrie",
+							familyName: "Renamed",
+							nickName: "",
+						},
+					},
+					snapshot,
+				}),
+			).rejects.toMatchObject({
+				status: 409,
+				message: "Archived performer profiles cannot be edited.",
+			});
+			await expect(
+				repo.createChildAgeSnapshot(
+					{
+						organizationId: org.id,
+						childId: originalPerrie.id,
+						...snapshot,
+					},
 					customer.id,
-					originalPerrie.id,
-					"Perrie Renamed",
 				),
-			).toBeNull();
+			).rejects.toMatchObject({ status: 409 });
+			expect(
+				await repo.listChildAgeSnapshots(org.id, originalPerrie.id),
+			).toHaveLength(0);
 
 			// Archiving "Perrie" allows creating a new active child named "Perrie"
 			const newPerrie = await repo.createChild({
@@ -471,12 +555,19 @@ integrationTest(
 			});
 			let renameErr: unknown;
 			try {
-				await repo.updateChildDisplayName(
-					org.id,
-					customer.id,
-					otherChild.id,
-					"perrie",
-				);
+				await repo.updateChildProfile({
+					...childScope,
+					childId: otherChild.id,
+					name: {
+						displayName: "perrie",
+						nameParts: {
+							firstName: "Perrie",
+							familyName: "Short",
+							nickName: "",
+						},
+					},
+					snapshot,
+				});
 			} catch (err) {
 				renameErr = err;
 			}
@@ -487,13 +578,17 @@ integrationTest(
 			);
 
 			// Renaming to a non-colliding name succeeds
-			const renamed = await repo.updateChildDisplayName(
-				org.id,
-				customer.id,
-				otherChild.id,
-				"Maya Lin",
-			);
-			expect(renamed?.displayName).toBe("Maya Lin");
+			const nameParts = { firstName: "Maya", familyName: "Lin", nickName: "" };
+			const renamed = await repo.updateChildProfile({
+				...childScope,
+				childId: otherChild.id,
+				name: { displayName: "Maya Lin", nameParts },
+				snapshot,
+			});
+			expect(renamed).toMatchObject({ displayName: "Maya Lin", nameParts });
+			expect(
+				await repo.findChild(org.id, customer.id, otherChild.id),
+			).toMatchObject({ nameParts });
 		} finally {
 			await resetPostgresFixture(schema);
 		}
@@ -547,12 +642,16 @@ integrationTest(
 					('cls-b1', '${org.id}', 'fest-b1', 'Class 1', 'sub-b1', 'div-b1', 5, 18, '50.00', 2, 10, 20, 'gid://shopify/Product/1', 'gid://shopify/ProductVariant/1'),
 					('cls-b2', '${org.id}', 'fest-b1', 'Class 2', 'sub-b1', 'div-b1', 5, 18, '50.00', 2, 10, 20, 'gid://shopify/Product/2', 'gid://shopify/ProductVariant/2');
 
-				-- Waitlist: 1 active + 1 withdrawn for childA; 0 active for childB
-				INSERT INTO ${schema}.festival_class_waitlist_entries (organization_id, festival_id, festival_class_id, parent_customer_id, child_id, status)
+				INSERT INTO ${schema}.class_registrations (id, organization_id, festival_id, festival_class_id, parent_customer_id, child_id, state)
 				VALUES
-					('${org.id}', 'fest-b1', 'cls-b1', '${customer.id}', '${childA.id}', 'active'),
-					('${org.id}', 'fest-b1', 'cls-b2', '${customer.id}', '${childA.id}', 'withdrawn'),
-					('${org.id}', 'fest-b1', 'cls-b1', '${customer.id}', '${childB.id}', 'withdrawn');
+					('waitlisted', '${org.id}', 'fest-b1', 'cls-b1', '${customer.id}', '${childA.id}', 'waitlist'),
+					('withdrawn', '${org.id}', 'fest-b1', 'cls-b2', '${customer.id}', '${childA.id}', 'withdrawn'),
+					('offered', '${org.id}', 'fest-b1', 'cls-b1', '${customer.id}', '${childB.id}', 'available_for_registration'),
+					('confirmed', '${org.id}', 'fest-b1', 'cls-b2', '${customer.id}', '${childB.id}', 'registered');
+
+				-- A stale legacy row must not count as a current waitlist.
+				INSERT INTO ${schema}.festival_class_waitlist_entries (organization_id, festival_id, festival_class_id, parent_customer_id, child_id, status)
+				VALUES ('${org.id}', 'fest-b1', 'cls-b2', '${customer.id}', '${childA.id}', 'active');
 
 				-- Pending single-line intent (header child_id = childA, status = 'ready', expires in future)
 				INSERT INTO ${schema}.checkout_intents (id, correlation_id, organization_id, customer_id, session_id, idempotency_key, intent_type, festival_class_id, child_id, shopify_product_gid, shopify_variant_gid, amount, currency_code, status, expires_at)
@@ -562,10 +661,19 @@ integrationTest(
 					('intent-multi', 'corr-multi', '${org.id}', '${customer.id}', 'sess-blocker-1', 'idem-multi', 'class_entry', 'cls-b1', '${childA.id}', 'gid://shopify/Product/1', 'gid://shopify/ProductVariant/1', '100.00', 'USD', 'checkout_started', NOW() + INTERVAL '1 hour'),
 					-- Expired intent (status = 'creating' but expires_at in past) -> must be ignored
 					('intent-expired-time', 'corr-exp-time', '${org.id}', '${customer.id}', 'sess-blocker-1', 'idem-exp-time', 'class_entry', 'cls-b1', '${childA.id}', 'gid://shopify/Product/1', 'gid://shopify/ProductVariant/1', '50.00', 'USD', 'creating', NOW() - INTERVAL '1 hour'),
-					-- Expired status -> must be ignored
+					-- An issued cart remains unresolved after expiration.
 					('intent-expired-status', 'corr-exp-status', '${org.id}', '${customer.id}', 'sess-blocker-1', 'idem-exp-status', 'class_entry', 'cls-b1', '${childA.id}', 'gid://shopify/Product/1', 'gid://shopify/ProductVariant/1', '50.00', 'USD', 'expired', NOW() + INTERVAL '1 hour'),
+					-- A paid order awaiting manual review blocks archive even without a locally attached cart.
+					('intent-review-prepared', 'corr-review-prepared', '${org.id}', '${customer.id}', 'sess-blocker-1', 'idem-review-prepared', 'class_entry', 'cls-b1', '${childB.id}', 'gid://shopify/Product/1', 'gid://shopify/ProductVariant/1', '50.00', 'USD', 'needs_review', NOW() - INTERVAL '1 hour'),
+					('intent-review-legacy', 'corr-review-legacy', '${org.id}', '${customer.id}', 'sess-blocker-1', 'idem-review-legacy', 'class_entry', 'cls-b1', '${childB.id}', 'gid://shopify/Product/1', 'gid://shopify/ProductVariant/1', '50.00', 'USD', 'needs_review', NOW() - INTERVAL '1 hour'),
 					-- Approved status -> must be ignored
 					('intent-approved', 'corr-approved', '${org.id}', '${customer.id}', 'sess-blocker-1', 'idem-approved', 'class_entry', 'cls-b1', '${childA.id}', 'gid://shopify/Product/1', 'gid://shopify/ProductVariant/1', '50.00', 'USD', 'approved', NOW() + INTERVAL '1 hour');
+
+				INSERT INTO ${schema}.class_checkout_executions
+					(intent_id, organization_id, customer_id, fingerprint, request_snapshot, state, checkpoint, recovery_reference, result_code)
+				VALUES
+					('intent-expired-status', '${org.id}', '${customer.id}', 'fingerprint', '{}'::jsonb, 'ready', 'attached', 'archive-checkout-recovery', NULL),
+					('intent-review-prepared', '${org.id}', '${customer.id}', 'fingerprint', '{}'::jsonb, 'recovery_required', 'prepared', 'archive-checkout-review', 'paid_order_requires_review');
 
 				INSERT INTO ${schema}.checkout_intent_lines (id, checkout_intent_id, line_index, line_type, festival_class_id, child_id, shopify_product_gid, shopify_variant_gid, amount, currency_code)
 				VALUES
@@ -581,19 +689,78 @@ integrationTest(
 			);
 			expect(blockers.get(childA.id)).toEqual({
 				activeWaitlistCount: 1,
-				pendingCheckoutCount: 2,
+				pendingCheckoutCount: 3,
 			});
 			expect(blockers.get(childB.id)).toEqual({
-				activeWaitlistCount: 0,
-				pendingCheckoutCount: 1,
+				activeWaitlistCount: 1,
+				pendingCheckoutCount: 3,
 			});
 
 			expect(
 				await repo.getChildArchiveBlockers(org.id, customer.id, childA.id),
 			).toEqual({
 				activeWaitlistCount: 1,
-				pendingCheckoutCount: 2,
+				pendingCheckoutCount: 3,
 			});
+			await expect(
+				repo.archiveChild(org.id, customer.id, childA.id, nowIso),
+			).rejects.toMatchObject({
+				status: 409,
+				message:
+					"Cannot archive performer profile because it has 1 active waitlist entry and 3 pending checkouts.",
+			});
+			await expect(
+				repo.archiveChild(org.id, customer.id, childB.id, nowIso),
+			).rejects.toMatchObject({
+				status: 409,
+				message:
+					"Cannot archive performer profile because it has 1 active waitlist entry and 3 pending checkouts.",
+			});
+
+			const childC = await repo.createChild({
+				organizationId: org.id,
+				parentCustomerId: customer.id,
+				displayName: "Child C",
+			});
+			let archiveResult: Promise<unknown> | undefined;
+			await sql.begin(async (tx) => {
+				const [{ pid }] = await tx.unsafe("SELECT pg_backend_pid() AS pid");
+				await tx.unsafe(
+					`SELECT id FROM ${schema}.festival_children
+					WHERE organization_id = $1 AND parent_customer_id = $2 AND id = $3 FOR SHARE`,
+					[org.id, customer.id, childC.id],
+				);
+				archiveResult = repo
+					.archiveChild(org.id, customer.id, childC.id, nowIso)
+					.catch((error) => error);
+				let waiting = false;
+				for (let attempt = 0; attempt < 100; attempt += 1) {
+					const blocked = await sql.unsafe(
+						"SELECT pid FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))",
+						[pid],
+					);
+					if (blocked.length) {
+						waiting = true;
+						break;
+					}
+					await Bun.sleep(10);
+				}
+				expect(waiting).toBe(true);
+				await tx.unsafe(
+					`INSERT INTO ${schema}.class_registrations
+						(id, organization_id, festival_id, festival_class_id, parent_customer_id, child_id, state)
+					VALUES ('writer-first', $1, 'fest-b1', 'cls-b1', $2, $3, 'waitlist')`,
+					[org.id, customer.id, childC.id],
+				);
+			});
+			expect(await archiveResult).toMatchObject({
+				status: 409,
+				message:
+					"Cannot archive performer profile because it has 1 active waitlist entry.",
+			});
+			expect(
+				(await repo.findChild(org.id, customer.id, childC.id))?.archivedAt,
+			).toBeNull();
 		} finally {
 			await resetPostgresFixture(schema);
 		}

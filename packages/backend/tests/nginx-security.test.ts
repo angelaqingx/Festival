@@ -226,6 +226,25 @@ describe("repository nginx security policy", () => {
 			expect(proxiesRoute(locations, "OPTIONS", organizationsPath)).toBe(true);
 			expect(proxiesRoute(locations, "PATCH", organizationsPath)).toBe(false);
 			expect(proxiesRoute(locations, "DELETE", organizationsPath)).toBe(false);
+			const childPath = "/api/organizations/festival/customer/children/child-1";
+			expect(proxiesRoute(locations, "PATCH", childPath)).toBe(true);
+			expect(proxiesRoute(locations, "OPTIONS", childPath)).toBe(true);
+			for (const method of ["GET", "HEAD", "POST", "PUT", "DELETE"]) {
+				expect(proxiesRoute(locations, method, childPath)).toBe(false);
+			}
+			const adminChildrenPath =
+				"/api/organizations/festival/admin/customers/customer-1/children";
+			expect(proxiesRoute(locations, "GET", adminChildrenPath)).toBe(true);
+			expect(proxiesRoute(locations, "POST", adminChildrenPath)).toBe(false);
+			for (const action of ["archive", "unarchive"]) {
+				const adminActionPath = `${adminChildrenPath}/child-1/${action}`;
+				expect(proxiesRoute(locations, "POST", adminActionPath)).toBe(true);
+				expect(proxiesRoute(locations, "OPTIONS", adminActionPath)).toBe(true);
+				expect(proxiesRoute(locations, "GET", adminActionPath)).toBe(false);
+				expect(proxiesRoute(locations, "POST", `${childPath}/${action}`)).toBe(
+					false,
+				);
+			}
 			const restartPath =
 				"/api/organizations/festival/customer/festivals/spring/registration/checkout/restart";
 			expect(proxiesRoute(locations, "GET", restartPath)).toBe(true);

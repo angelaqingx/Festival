@@ -75,6 +75,7 @@ export interface ChildRow {
 	organization_id: string;
 	parent_customer_id: string;
 	display_name: string;
+	name_parts: FestivalChildRecord["nameParts"] | null;
 	created_at: PgTimestamp;
 	archived_at: PgTimestamp | null;
 }
@@ -149,6 +150,7 @@ export interface ChildWithAgeSnapshotCteRow {
 	child_organization_id: string;
 	child_parent_customer_id: string;
 	child_display_name: string;
+	child_name_parts: ChildRow["name_parts"];
 	child_created_at: PgTimestamp;
 	child_archived_at: PgTimestamp | null;
 	snapshot_id: string;
@@ -253,6 +255,7 @@ export function childRowToRecord(row: ChildRow): FestivalChildRecord {
 		organizationId: row.organization_id,
 		parentCustomerId: row.parent_customer_id,
 		displayName: row.display_name,
+		...(row.name_parts ? { nameParts: row.name_parts } : {}),
 		createdAtIso: toIsoString(row.created_at),
 		archivedAt: toNullableIsoString(row.archived_at),
 	};

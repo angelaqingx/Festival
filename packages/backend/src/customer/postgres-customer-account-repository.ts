@@ -9,6 +9,7 @@ import {
 	PostgresCustomerIntegrationRepository,
 	PostgresCustomerProfileRepository,
 	PostgresCustomerSessionRepository,
+	type UpdateChildProfileInput,
 } from "../domains/customer-identity/index.js";
 import { initializePostgresSchema } from "../repo/postgres-schema.js";
 import type {
@@ -195,18 +196,8 @@ export class PostgresCustomerAccountRepository
 			options,
 		);
 	}
-	updateChildDisplayName(
-		organizationId: string,
-		parentCustomerId: string,
-		childId: string,
-		displayName: string,
-	) {
-		return this.children.updateChildDisplayName(
-			organizationId,
-			parentCustomerId,
-			childId,
-			displayName,
-		);
+	updateChildProfile(input: UpdateChildProfileInput) {
+		return this.children.updateChildProfile(input);
 	}
 	archiveChild(
 		organizationId: string,
@@ -259,8 +250,9 @@ export class PostgresCustomerAccountRepository
 			FestivalChildAgeSnapshot,
 			"id" | "createdAtIso" | "supersededAtIso"
 		> & { createdAtIso?: string },
+		parentCustomerId?: string,
 	) {
-		return this.children.createChildAgeSnapshot(input);
+		return this.children.createChildAgeSnapshot(input, parentCustomerId);
 	}
 	findActiveChildAgeSnapshot(organizationId: string, childId: string) {
 		return this.children.findActiveChildAgeSnapshot(organizationId, childId);

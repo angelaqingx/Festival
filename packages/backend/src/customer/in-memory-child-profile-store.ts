@@ -4,6 +4,10 @@ import {
 	type FestivalChildAgeSnapshot,
 	type FestivalChildRecord,
 } from "@festival/common";
+import {
+	assertCanArchiveChild,
+	type UpdateChildProfileInput,
+} from "../domains/customer-identity/index.js";
 import type {
 	ChildArchiveBlockers,
 	ListChildrenOptions,
@@ -68,13 +72,21 @@ export class InMemoryChildProfileStore {
 			...input,
 			id: randomUUID(),
 			createdAtIso: new Date().toISOString(),
-			archivedAt: input.archivedAt ?? null,
+			archivedAt: null,
 		};
 		this.children.set(child.id, child);
 		return child;
 	}
 
 	async findChild(
+		organizationId: string,
+		parentCustomerId: string,
+		childId: string,
+	) {
+		return this.findScopedChild(organizationId, parentCustomerId, childId);
+	}
+
+	private findScopedChild(
 		organizationId: string,
 		parentCustomerId: string,
 		childId: string,
@@ -115,30 +127,51 @@ export class InMemoryChildProfileStore {
 		);
 	}
 
-	async updateChildDisplayName(
-		organizationId: string,
-		parentCustomerId: string,
-		childId: string,
-		displayName: string,
-	): Promise<FestivalChildRecord | null> {
-		const existing = await this.findChild(
+	async updateChildProfile(input: UpdateChildProfileInput) {
+		const {
+			organizationId,
+			parentCustomerId,
+			childId,
+			nowIso,
+			name,
+			snapshot,
+		} = input;
+		const child = this.findScopedChild(
 			organizationId,
 			parentCustomerId,
 			childId,
 		);
-		if (!existing || existing.archivedAt) return null;
+		if (!child) return null;
+		if (child.archivedAt != null) {
+			throw new AppError("Archived performer profiles cannot be edited.", 409);
+		}
 		if (
+			!snapshot &&
+			![...this.childAgeSnapshots.values()].some(
+				(ageSnapshot) =>
+					ageSnapshot.organizationId === organizationId &&
+					ageSnapshot.childId === childId &&
+					!ageSnapshot.supersededAtIso &&
+					new Date(ageSnapshot.validUntilIso) > new Date(nowIso),
+			)
+		) {
+			throw new AppError("Birthdate is required to verify age.", 400);
+		}
+		if (
+			name &&
 			this.hasActiveDisplayNameCollision(
 				organizationId,
 				parentCustomerId,
-				displayName,
+				name.displayName,
 				childId,
 			)
 		) {
 			throw new AppError(DUPLICATE_CHILD_NAME_MESSAGE, 409);
 		}
-		const updated: FestivalChildRecord = { ...existing, displayName };
-		this.children.set(childId, updated);
+		const updated = { ...child, ...name };
+		if (snapshot)
+			this.replaceAgeSnapshot({ organizationId, childId, ...snapshot });
+		if (name) this.children.set(childId, updated);
 		return updated;
 	}
 
@@ -148,15 +181,21 @@ export class InMemoryChildProfileStore {
 		childId: string,
 		archivedAt: string,
 	): Promise<FestivalChildRecord | null> {
-		const existing = await this.findChild(
+		const existing = this.findScopedChild(
 			organizationId,
 			parentCustomerId,
 			childId,
 		);
 		if (!existing) return null;
+		if (existing.archivedAt != null) return existing;
+		assertCanArchiveChild(
+			this.archiveBlockers.get(
+				this.blockerKey(organizationId, parentCustomerId, childId),
+			),
+		);
 		const updated: FestivalChildRecord = {
 			...existing,
-			archivedAt: existing.archivedAt ?? archivedAt,
+			archivedAt,
 		};
 		this.children.set(childId, updated);
 		return updated;
@@ -167,7 +206,7 @@ export class InMemoryChildProfileStore {
 		parentCustomerId: string,
 		childId: string,
 	): Promise<FestivalChildRecord | null> {
-		const existing = await this.findChild(
+		const existing = this.findScopedChild(
 			organizationId,
 			parentCustomerId,
 			childId,
@@ -223,6 +262,30 @@ export class InMemoryChildProfileStore {
 	}
 
 	async createChildAgeSnapshot(
+		input: Omit<
+			FestivalChildAgeSnapshot,
+			"id" | "createdAtIso" | "supersededAtIso"
+		> & { createdAtIso?: string },
+		parentCustomerId?: string,
+	) {
+		if (parentCustomerId !== undefined) {
+			const child = this.findScopedChild(
+				input.organizationId,
+				parentCustomerId,
+				input.childId,
+			);
+			if (!child) throw new AppError("Child not found.", 404);
+			if (child.archivedAt != null) {
+				throw new AppError(
+					"Archived performer profiles cannot be updated.",
+					409,
+				);
+			}
+		}
+		return this.replaceAgeSnapshot(input);
+	}
+
+	private replaceAgeSnapshot(
 		input: Omit<
 			FestivalChildAgeSnapshot,
 			"id" | "createdAtIso" | "supersededAtIso"

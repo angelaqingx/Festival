@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { AppError } from "@festival/common";
+import {
+	AppError,
+	CUSTOMER_STAFF_ACCESS_PRIVACY_NOTICE_VERSION,
+} from "@festival/common";
+import { Hono } from "hono";
 import { InMemoryCheckoutRepository } from "../src/checkout/checkout-repository.js";
 import { InMemoryMembershipCommerceRepository } from "../src/commerce/membership-commerce-repository.js";
 import { CustomerAccountService } from "../src/customer/customer-account-service.js";
@@ -12,6 +16,7 @@ import { ClassEligibilityService } from "../src/domains/class-checkout/class-eli
 import { requireCustomerChildAge } from "../src/domains/class-checkout/customer-registration-port-queries.js";
 import { WaitlistService as DomainWaitlistService } from "../src/domains/class-checkout/waitlist-service.js";
 import { InMemoryOrganizationRepository } from "../src/repo/in-memory-organization-repository.js";
+import { buildAdminCustomerChildrenRoutes } from "../src/routes/admin-shopify/admin-customer-children.routes.js";
 import {
 	SHOPIFY_CUSTOMER_CLIENT_SECRET_PURPOSE,
 	SHOPIFY_CUSTOMER_TOKENS_PURPOSE,
@@ -170,10 +175,10 @@ async function createServiceFixture(nowRef = { current: NOW }) {
 }
 
 describe("customer child rename, archive, unarchive, and caller enforcement", () => {
-	it("renames active child preserving hasCurrentValidAgeSnapshot and validates length/duplicates/archived", async () => {
+	it("retains structured names and enforces verification and archive guards on edits", async () => {
 		const { org, session, accountRepo, accountService } =
 			await createServiceFixture();
-		const created = await accountService.createChild(
+		const { child } = await accountService.createChild(
 			org.slug,
 			session.sessionId,
 			session.csrfToken,
@@ -185,83 +190,134 @@ describe("customer child rename, archive, unarchive, and caller enforcement", ()
 			session.sessionId,
 			session.csrfToken,
 			ORIGIN,
-			{ displayName: "Bob", birthday: "2015-05-10" },
+			{ displayName: "Bob B", birthday: "2015-05-10" },
 		);
-
-		const renamed = await accountService.updateChildDisplayName(
-			org.slug,
-			session.sessionId,
-			session.csrfToken,
-			ORIGIN,
-			created.child.id,
-			{ displayName: "  Alice B  " },
-		);
-		expect(renamed.child.displayName).toBe("Alice B");
-		expect(renamed.child.hasCurrentValidAgeSnapshot).toBe(true);
-
-		// Expired snapshot -> hasCurrentValidAgeSnapshot is false
+		const update = (
+			input: Parameters<CustomerAccountService["updateChild"]>[5],
+		) =>
+			accountService.updateChild(
+				org.slug,
+				session.sessionId,
+				session.csrfToken,
+				ORIGIN,
+				child.id,
+				input,
+			);
+		const nameParts = {
+			firstName: "Alice Mae",
+			familyName: "B",
+			nickName: "Ace",
+		};
+		expect((await update({ nameParts })).child).toMatchObject({
+			displayName: 'Alice Mae B "Ace"',
+			nameParts,
+			hasCurrentValidAgeSnapshot: true,
+		});
 		await accountRepo.createChildAgeSnapshot({
 			organizationId: org.id,
-			childId: created.child.id,
+			childId: child.id,
 			age: 10,
 			validUntilIso: "2026-05-01T00:00:00.000Z",
 		});
-		const renamedExpired = await accountService.updateChildDisplayName(
-			org.slug,
-			session.sessionId,
-			session.csrfToken,
-			ORIGIN,
-			created.child.id,
-			{ displayName: "Alice C" },
-		);
-		expect(renamedExpired.child.hasCurrentValidAgeSnapshot).toBe(false);
-
-		// Max length validation (120)
+		await expectAppErrorStatus(update({ nameParts }), 400, "Birthdate");
 		await expectAppErrorStatus(
-			accountService.updateChildDisplayName(
-				org.slug,
-				session.sessionId,
-				session.csrfToken,
-				ORIGIN,
-				created.child.id,
-				{ displayName: "x".repeat(121) },
-			),
+			update({
+				nameParts: { ...nameParts, firstName: "x".repeat(200) },
+				birthday: "2016-05-10",
+			}),
 			400,
-			"120",
+			"200",
 		);
-
-		// Duplicate name -> 409
 		await expectAppErrorStatus(
-			accountService.updateChildDisplayName(
-				org.slug,
-				session.sessionId,
-				session.csrfToken,
-				ORIGIN,
-				created.child.id,
-				{ displayName: "bob" },
-			),
+			update({
+				nameParts: { firstName: "bob", familyName: "b", nickName: "" },
+				birthday: "2016-05-10",
+			}),
 			409,
 		);
-
-		// Archived child -> 409
+		expect(
+			(await update({ nameParts, birthday: "2016-05-10" })).child
+				.hasCurrentValidAgeSnapshot,
+		).toBe(true);
 		await accountRepo.archiveChild(
 			org.id,
 			session.customerId,
-			created.child.id,
+			child.id,
 			NOW.toISOString(),
 		);
-		await expectAppErrorStatus(
-			accountService.updateChildDisplayName(
-				org.slug,
-				session.sessionId,
-				session.csrfToken,
-				ORIGIN,
-				created.child.id,
-				{ displayName: "Alice D" },
-			),
-			409,
-			"Archived",
+		await expectAppErrorStatus(update({ nameParts }), 409, "Archived");
+	});
+
+	it("requires current staff consent on direct Admin performer read, archive, and restore routes", async () => {
+		const { org, customer, accountRepo, accountService, orgRepo } =
+			await createServiceFixture();
+		const child = await accountRepo.createChild({
+			organizationId: org.id,
+			parentCustomerId: customer.id,
+			displayName: "Existing Performer",
+		});
+		const admin = {
+			uid: "admin-consent",
+			email: "admin@example.com",
+			displayName: "Admin",
+		};
+		const user = await orgRepo.upsertUser(admin);
+		await orgRepo.createMembership({
+			organizationId: org.id,
+			userId: user.id,
+			role: "Admin",
+			origin: "creator",
+		});
+		const app = new Hono().route(
+			"/",
+			buildAdminCustomerChildrenRoutes({
+				authVerifier: { verify: async () => admin },
+				repository: orgRepo,
+				customerAccountService: accountService,
+			}),
 		);
+		const listPath = `/organizations/${org.slug}/admin/customers/${customer.id}/children`;
+		const request = (method: string, path: string) =>
+			app.request(path, { method, headers: { Authorization: "Bearer admin" } });
+		expect((await request("GET", listPath)).status).toBe(404);
+		await accountRepo.recordStaffAccessConsent({
+			organizationId: org.id,
+			customerId: customer.id,
+			privacyNoticeVersion: "outdated",
+			consentedAtIso: NOW.toISOString(),
+		});
+		expect((await request("GET", listPath)).status).toBe(404);
+		expect(
+			(await request("POST", `${listPath}/${child.id}/archive`)).status,
+		).toBe(404);
+		await accountRepo.archiveChild(
+			org.id,
+			customer.id,
+			child.id,
+			NOW.toISOString(),
+		);
+		expect(
+			(await request("POST", `${listPath}/${child.id}/unarchive`)).status,
+		).toBe(404);
+		expect(
+			(await accountRepo.findChild(org.id, customer.id, child.id))?.archivedAt,
+		).toBe(NOW.toISOString());
+		expect(accountRepo.profileAccessAudits).toHaveLength(0);
+
+		await accountRepo.recordStaffAccessConsent({
+			organizationId: org.id,
+			customerId: customer.id,
+			privacyNoticeVersion: CUSTOMER_STAFF_ACCESS_PRIVACY_NOTICE_VERSION,
+			consentedAtIso: NOW.toISOString(),
+		});
+		expect((await request("GET", listPath)).status).toBe(200);
+		expect(
+			(await request("POST", `${listPath}/${child.id}/unarchive`)).status,
+		).toBe(200);
+		expect(
+			(await request("POST", `${listPath}/${child.id}/archive`)).status,
+		).toBe(200);
+		expect(accountRepo.profileAccessAudits).toHaveLength(3);
 	});
 
 	it("supports admin list, archive blockers, idempotent archive, and unarchive collision check", async () => {
@@ -274,6 +330,13 @@ describe("customer child rename, archive, unarchive, and caller enforcement", ()
 			ORIGIN,
 			{ displayName: "Clara", birthday: "2016-05-10" },
 		);
+
+		await accountRepo.recordStaffAccessConsent({
+			organizationId: org.id,
+			customerId: customer.id,
+			privacyNoticeVersion: CUSTOMER_STAFF_ACCESS_PRIVACY_NOTICE_VERSION,
+			consentedAtIso: NOW.toISOString(),
+		});
 
 		// Active waitlist blocker -> 409
 		accountRepo.setChildArchiveBlockers(org.id, customer.id, child.id, {

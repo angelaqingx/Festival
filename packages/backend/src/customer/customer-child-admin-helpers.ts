@@ -1,8 +1,9 @@
-import type {
-	AdminCustomerChildItem,
-	AdminCustomerChildResponse,
-	AdminCustomerChildrenResponse,
-	FestivalChildRecord,
+import {
+	type AdminCustomerChildItem,
+	type AdminCustomerChildResponse,
+	type AdminCustomerChildrenResponse,
+	CUSTOMER_STAFF_ACCESS_PRIVACY_NOTICE_VERSION,
+	type FestivalChildRecord,
 } from "@festival/common";
 import { AppError } from "../errors/app-error.js";
 import type {
@@ -34,29 +35,16 @@ export function toAdminCustomerChildItem(
 	};
 }
 
-export function formatArchiveBlockerMessage(
-	blockers: ChildArchiveBlockers,
-): string {
-	const reasons: string[] = [];
-	if (blockers.activeWaitlistCount > 0) {
-		const count = blockers.activeWaitlistCount;
-		reasons.push(
-			`${count} active waitlist ${count === 1 ? "entry" : "entries"}`,
-		);
-	}
-	if (blockers.pendingCheckoutCount > 0) {
-		const count = blockers.pendingCheckoutCount;
-		reasons.push(`${count} pending ${count === 1 ? "checkout" : "checkouts"}`);
-	}
-	return `Cannot archive performer profile because it has ${reasons.join(" and ")}.`;
-}
-
 async function requireAdminCustomer(
 	repository: CustomerAccountRepository,
 	organizationId: string,
 	customerId: string,
 ) {
-	const customer = await repository.getCustomer(organizationId, customerId);
+	const customer = await repository.getConsentedCustomer(
+		organizationId,
+		customerId,
+		CUSTOMER_STAFF_ACCESS_PRIVACY_NOTICE_VERSION,
+	);
 	if (!customer) {
 		throw new AppError("Customer not found.", 404);
 	}
@@ -127,10 +115,6 @@ export async function archiveAdminCustomerChildHelper(
 	actorUid: string,
 ): Promise<AdminCustomerChildResponse> {
 	await requireAdminCustomer(repository, organizationId, customerId);
-	const child = await repository.findChild(organizationId, customerId, childId);
-	if (!child) {
-		throw new AppError("Child not found.", 404);
-	}
 	await recordAdminChildAccessAudit(
 		repository,
 		organizationId,
@@ -138,17 +122,6 @@ export async function archiveAdminCustomerChildHelper(
 		actorUid,
 		now,
 	);
-	const blockers = await repository.getChildArchiveBlockers(
-		organizationId,
-		customerId,
-		childId,
-	);
-	if (child.archivedAt != null) {
-		return { child: toAdminCustomerChildItem(child, blockers) };
-	}
-	if (blockers.activeWaitlistCount > 0 || blockers.pendingCheckoutCount > 0) {
-		throw new AppError(formatArchiveBlockerMessage(blockers), 409);
-	}
 	const archived = await repository.archiveChild(
 		organizationId,
 		customerId,
@@ -158,6 +131,11 @@ export async function archiveAdminCustomerChildHelper(
 	if (!archived) {
 		throw new AppError("Child not found.", 404);
 	}
+	const blockers = await repository.getChildArchiveBlockers(
+		organizationId,
+		customerId,
+		childId,
+	);
 	return { child: toAdminCustomerChildItem(archived, blockers) };
 }
 

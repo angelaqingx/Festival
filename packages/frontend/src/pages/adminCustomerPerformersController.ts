@@ -76,6 +76,7 @@ export function createAdminCustomerPerformersController(
 	);
 
 	async function searchCustomers(): Promise<void> {
+		if (actionChildId() !== null) return;
 		const query = searchQuery().trim();
 		if (query.length < 2) {
 			setErrorMessage("Please enter at least 2 characters to search.");
@@ -109,6 +110,7 @@ export function createAdminCustomerPerformersController(
 	}
 
 	async function loadCustomerChildren(customerId: string): Promise<void> {
+		if (actionChildId() !== null) return;
 		const requestId = ++loadSeq;
 		setIsLoadingChildren(true);
 		setErrorMessage(null);
@@ -147,6 +149,7 @@ export function createAdminCustomerPerformersController(
 	async function selectCustomer(
 		customer: AdminCustomerSearchResult,
 	): Promise<void> {
+		if (actionChildId() !== null) return;
 		setSelectedCustomer(customer);
 		setChildren([]);
 		setConfirmArchiveChildId(null);

@@ -1,8 +1,11 @@
 import {
 	AppError,
-	type FestivalChildAgeSnapshot,
+	type CustomerChildNameParts,
+	CustomerChildNamePartsSchema,
 	type RegistrationAgeConfiguration,
+	type UpdateCustomerChildInput,
 } from "@festival/common";
+import { safeParse } from "valibot";
 import {
 	BoundedAsyncCache,
 	type CacheMetrics,
@@ -14,12 +17,12 @@ import {
 import type { CustomerOAuthSessionService } from "./customer-oauth-session-service.js";
 import type {
 	ChildProfileRepository,
+	CreateChildWithAgeSnapshotInput,
 	CustomerIdentityOrganizationPort,
 } from "./types.js";
 
 const DEFAULT_CACHE_TTL_MS = 5 * 60_000;
 const MAX_SNAPSHOT_VALIDITY_MS = 90 * 24 * 60 * 60 * 1000;
-const MAX_CHILD_DISPLAY_NAME_LENGTH = 120;
 
 function parseBirthdayDate(value: unknown): Date | undefined {
 	if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -62,28 +65,31 @@ function calculateAgeAtReference(
 
 async function persistChildAndSnapshotRecord(
 	children: ChildProfileRepository,
-	organizationId: string,
-	parentCustomerId: string,
-	displayName: string,
-	snapshot: { age: number; validUntilIso: string },
+	input: CreateChildWithAgeSnapshotInput,
 ) {
 	if (children.createChildWithAgeSnapshot) {
-		return children.createChildWithAgeSnapshot({
-			child: { organizationId, parentCustomerId, displayName },
-			snapshot,
-		});
+		return children.createChildWithAgeSnapshot(input);
 	}
-	const child = await children.createChild({
-		organizationId,
-		parentCustomerId,
-		displayName,
-	});
+	const child = await children.createChild(input.child);
 	const ageSnapshot = await children.createChildAgeSnapshot({
-		organizationId,
+		organizationId: child.organizationId,
 		childId: child.id,
-		...snapshot,
+		...input.snapshot,
 	});
 	return { child, ageSnapshot };
+}
+
+function structuredChildName(nameParts: CustomerChildNameParts) {
+	const { firstName, familyName, nickName } = nameParts;
+	const name = `${firstName} ${familyName}`;
+	const displayName = nickName ? `${name} "${nickName}"` : name;
+	if (displayName.length > 200) {
+		throw new AppError(
+			"Child display name must be at most 200 characters.",
+			400,
+		);
+	}
+	return { displayName, nameParts };
 }
 
 /** Domain service owning parent-scoped child profiles and 90-day age snapshots. */
@@ -165,11 +171,16 @@ export class CustomerChildProfileService {
 		return config;
 	}
 
-	private isCurrentAgeSnapshotValid(
-		ageSnapshots: readonly FestivalChildAgeSnapshot[],
-	): boolean {
-		const current = ageSnapshots.find((snapshot) => !snapshot.supersededAtIso);
-		return Boolean(current && new Date(current.validUntilIso) > this.now());
+	private async ageSnapshot(
+		organizationId: string,
+		birthday: unknown,
+		missingMessage: string,
+	) {
+		const config = await this.loadAgeConfig(organizationId, missingMessage);
+		const age = calculateAgeAtReference(birthday, config.registrationAgeDate);
+		const validUntil = new Date(this.now());
+		validUntil.setUTCDate(validUntil.getUTCDate() + 90);
+		return { age, validUntilIso: validUntil.toISOString() };
 	}
 
 	async listChildren(slug: string, sessionId: string | undefined) {
@@ -185,11 +196,15 @@ export class CustomerChildProfileService {
 						access.organizationId,
 						child.id,
 					);
+					const current = ageSnapshots.find(
+						(snapshot) => !snapshot.supersededAtIso,
+					);
 					return {
 						...child,
 						ageSnapshots,
-						hasCurrentValidAgeSnapshot:
-							this.isCurrentAgeSnapshotValid(ageSnapshots),
+						hasCurrentValidAgeSnapshot: Boolean(
+							current && new Date(current.validUntilIso) > this.now(),
+						),
 					};
 				}),
 			),
@@ -207,27 +222,35 @@ export class CustomerChildProfileService {
 		if (!input || typeof input !== "object") {
 			throw new AppError("Child input is invalid.", 400);
 		}
-		const { displayName, birthday } = input as {
+		const { displayName, birthday, nameParts } = input as {
 			displayName?: unknown;
 			birthday?: unknown;
+			nameParts?: unknown;
 		};
 		if (typeof displayName !== "string" || !displayName.trim()) {
 			throw new AppError("Child display name is required.", 400);
 		}
-		const config = await this.loadAgeConfig(
+		let name: { displayName: string; nameParts?: CustomerChildNameParts } = {
+			displayName: displayName.trim(),
+		};
+		if (nameParts !== undefined) {
+			const parsed = safeParse(CustomerChildNamePartsSchema, nameParts);
+			if (!parsed.success) throw new AppError("Child name is invalid.", 400);
+			name = structuredChildName(parsed.output);
+		}
+		const snapshot = await this.ageSnapshot(
 			access.organizationId,
+			birthday,
 			"Registration age date must be configured before creating a child.",
 		);
-		const age = calculateAgeAtReference(birthday, config.registrationAgeDate);
-		const validUntil = new Date(this.now());
-		validUntil.setUTCDate(validUntil.getUTCDate() + 90);
-		const created = await persistChildAndSnapshotRecord(
-			this.children,
-			access.organizationId,
-			access.customerId,
-			displayName.trim(),
-			{ age, validUntilIso: validUntil.toISOString() },
-		);
+		const created = await persistChildAndSnapshotRecord(this.children, {
+			child: {
+				organizationId: access.organizationId,
+				parentCustomerId: access.customerId,
+				...name,
+			},
+			snapshot,
+		});
 		emitS10DomainEvent(
 			this.invalidator,
 			{
@@ -239,77 +262,6 @@ export class CustomerChildProfileService {
 			this.localListeners,
 		);
 		return created;
-	}
-
-	async updateChildDisplayName(
-		slug: string,
-		sessionId: string | undefined,
-		csrf: string | undefined,
-		origin: string | undefined,
-		childId: string,
-		input: unknown,
-	) {
-		const access = await this.auth.formAccess(slug, sessionId, csrf, origin);
-		if (!input || typeof input !== "object") {
-			throw new AppError("Child input is invalid.", 400);
-		}
-		const { displayName } = input as { displayName?: unknown };
-		if (typeof displayName !== "string" || !displayName.trim()) {
-			throw new AppError("Child display name is required.", 400);
-		}
-		const normalizedDisplayName = displayName.trim();
-		if (normalizedDisplayName.length > MAX_CHILD_DISPLAY_NAME_LENGTH) {
-			throw new AppError(
-				`Child display name must be at most ${MAX_CHILD_DISPLAY_NAME_LENGTH} characters.`,
-				400,
-			);
-		}
-		const existing = await this.children.findChild(
-			access.organizationId,
-			access.customerId,
-			childId,
-		);
-		if (!existing) throw new AppError("Child not found.", 404);
-		if (existing.archivedAt != null) {
-			throw new AppError("Archived performer profiles cannot be edited.", 409);
-		}
-		const updated = await this.children.updateChildDisplayName(
-			access.organizationId,
-			access.customerId,
-			childId,
-			normalizedDisplayName,
-		);
-		if (!updated) {
-			const latest = await this.children.findChild(
-				access.organizationId,
-				access.customerId,
-				childId,
-			);
-			if (latest?.archivedAt != null) {
-				throw new AppError(
-					"Archived performer profiles cannot be edited.",
-					409,
-				);
-			}
-			throw new AppError("Child not found.", 404);
-		}
-		const ageSnapshots = await this.children.listChildAgeSnapshots(
-			access.organizationId,
-			updated.id,
-		);
-		const hasCurrentValidAgeSnapshot =
-			this.isCurrentAgeSnapshotValid(ageSnapshots);
-		emitS10DomainEvent(
-			this.invalidator,
-			{
-				type: "ChildUpdated",
-				organizationId: access.organizationId,
-				customerId: access.customerId,
-				childId: updated.id,
-			},
-			this.localListeners,
-		);
-		return { child: { ...updated, hasCurrentValidAgeSnapshot } };
 	}
 
 	async refreshChildAgeSnapshot(
@@ -330,20 +282,20 @@ export class CustomerChildProfileService {
 		if (child.archivedAt != null) {
 			throw new AppError("Archived performer profiles cannot be updated.", 409);
 		}
-		const config = await this.loadAgeConfig(
+		const birthday = (input as { birthday?: unknown })?.birthday;
+		const snapshot = await this.ageSnapshot(
 			access.organizationId,
+			birthday,
 			"Registration age date must be configured before refreshing an age snapshot.",
 		);
-		const birthday = (input as { birthday?: unknown })?.birthday;
-		const age = calculateAgeAtReference(birthday, config.registrationAgeDate);
-		const validUntil = new Date(this.now());
-		validUntil.setUTCDate(validUntil.getUTCDate() + 90);
-		const ageSnapshot = await this.children.createChildAgeSnapshot({
-			organizationId: access.organizationId,
-			childId,
-			age,
-			validUntilIso: validUntil.toISOString(),
-		});
+		const ageSnapshot = await this.children.createChildAgeSnapshot(
+			{
+				organizationId: access.organizationId,
+				childId,
+				...snapshot,
+			},
+			access.customerId,
+		);
 		emitS10DomainEvent(
 			this.invalidator,
 			{
@@ -355,6 +307,54 @@ export class CustomerChildProfileService {
 			this.localListeners,
 		);
 		return { ageSnapshot };
+	}
+
+	async updateChild(
+		slug: string,
+		sessionId: string | undefined,
+		csrf: string | undefined,
+		origin: string | undefined,
+		childId: string,
+		input: UpdateCustomerChildInput,
+	) {
+		const { organizationId, customerId } = await this.auth.formAccess(
+			slug,
+			sessionId,
+			csrf,
+			origin,
+		);
+		const existing = await this.children.findChild(
+			organizationId,
+			customerId,
+			childId,
+		);
+		if (!existing) throw new AppError("Child not found.", 404);
+		if (existing.archivedAt != null) {
+			throw new AppError("Archived performer profiles cannot be edited.", 409);
+		}
+		const name = input.nameParts && structuredChildName(input.nameParts);
+		const snapshot = input.birthday
+			? await this.ageSnapshot(
+					organizationId,
+					input.birthday,
+					"Registration age date must be configured before refreshing an age snapshot.",
+				)
+			: undefined;
+		const child = await this.children.updateChildProfile({
+			organizationId,
+			parentCustomerId: customerId,
+			childId,
+			name,
+			snapshot,
+			nowIso: this.now().toISOString(),
+		});
+		if (!child) throw new AppError("Child not found.", 404);
+		emitS10DomainEvent(
+			this.invalidator,
+			{ type: "ChildUpdated", organizationId, customerId, childId },
+			this.localListeners,
+		);
+		return { child: { ...child, hasCurrentValidAgeSnapshot: true } };
 	}
 
 	async requireValidChildAge(

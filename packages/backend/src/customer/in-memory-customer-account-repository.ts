@@ -3,6 +3,7 @@ import type {
 	FestivalChildAgeSnapshot,
 	FestivalChildRecord,
 } from "@festival/common";
+import type { UpdateChildProfileInput } from "../domains/customer-identity/index.js";
 import type {
 	ApplyCustomerProfileInput,
 	ChildArchiveBlockers,
@@ -420,18 +421,8 @@ export class InMemoryCustomerAccountRepository
 			options,
 		);
 	}
-	updateChildDisplayName(
-		organizationId: string,
-		parentCustomerId: string,
-		childId: string,
-		displayName: string,
-	) {
-		return this.childStore.updateChildDisplayName(
-			organizationId,
-			parentCustomerId,
-			childId,
-			displayName,
-		);
+	updateChildProfile(input: UpdateChildProfileInput) {
+		return this.childStore.updateChildProfile(input);
 	}
 	archiveChild(
 		organizationId: string,
@@ -484,8 +475,9 @@ export class InMemoryCustomerAccountRepository
 			FestivalChildAgeSnapshot,
 			"id" | "createdAtIso" | "supersededAtIso"
 		> & { createdAtIso?: string },
+		parentCustomerId?: string,
 	) {
-		return this.childStore.createChildAgeSnapshot(input);
+		return this.childStore.createChildAgeSnapshot(input, parentCustomerId);
 	}
 	findActiveChildAgeSnapshot(organizationId: string, childId: string) {
 		return this.childStore.findActiveChildAgeSnapshot(organizationId, childId);
