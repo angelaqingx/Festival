@@ -49,7 +49,8 @@ export function legacyChildNameParts(
 	displayName: string,
 ): CustomerChildNameParts {
 	const trimmed = displayName.trim();
-	const nickname = /\s+"([^"]*)"$/.exec(trimmed);
+	// The old formatter did not escape quotes. Use the first opening delimiter and final quote.
+	const nickname = /\s+"([\s\S]*)"$/.exec(trimmed);
 	const name = nickname ? trimmed.slice(0, nickname.index) : trimmed;
 	const [, firstName = "", familyName = ""] =
 		/^(\S+)(?:\s+([\s\S]+))?$/.exec(name) ?? [];
@@ -319,7 +320,12 @@ export function CustomerChildrenPage(props: {
 								? "Save changes"
 								: "Add Performer"}
 					</Button>
-					<Button type="button" variant="secondary" onClick={closeForm}>
+					<Button
+						type="button"
+						variant="secondary"
+						onClick={closeForm}
+						disabled={saving()}
+					>
 						Cancel
 					</Button>
 				</div>

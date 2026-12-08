@@ -25,6 +25,19 @@ describe("Customer children name entry", () => {
 		});
 	});
 
+	it("round-trips legacy nicknames containing double quotes", () => {
+		const firstName = "Ada";
+		const familyName = "King Lovelace";
+		for (const nickName of ['A "J" B', 'Countess "C"', '"C"']) {
+			const displayName = childDisplayName(firstName, familyName, nickName);
+			expect(legacyChildNameParts(displayName)).toEqual({
+				firstName,
+				familyName,
+				nickName,
+			});
+		}
+	});
+
 	it("pairs the native calendar input with a persistent format hint", async () => {
 		const page = await Bun.file("src/pages/CustomerChildrenPage.tsx").text();
 
