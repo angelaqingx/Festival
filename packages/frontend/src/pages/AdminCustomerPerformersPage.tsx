@@ -170,6 +170,11 @@ export function AdminCustomerPerformersPage(
 																				type="button"
 																				class="button-secondary"
 																				aria-label={`Archive ${child.displayName}`}
+																				title={
+																					!child.canArchive
+																						? "Cannot archive while performer has active waitlist entries or pending checkouts."
+																						: undefined
+																				}
 																				disabled={
 																					!child.canArchive || isActionBusy()
 																				}

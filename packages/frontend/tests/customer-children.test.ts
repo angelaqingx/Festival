@@ -56,7 +56,14 @@ describe("Customer children name entry", () => {
 		expect(page).toContain(`Update age for \${child.displayName}`);
 		expect(page).toContain("disabled={isEditorSaving()}");
 		expect(page).toContain("mergeUpdatedChild");
-		expect(page).not.toMatch(/\barchive\b/i);
+		expect(page).toMatch(
+			/Need to remove a duplicate performer\? Contact an administrator to\s+archive it\./,
+		);
+		const pageWithoutHelperNote = page.replace(
+			/Need to remove a duplicate performer\? Contact an administrator to\s+archive it\./,
+			"",
+		);
+		expect(pageWithoutHelperNote).not.toMatch(/\barchive\b/i);
 		expect(page).not.toMatch(/\bunarchive\b/i);
 		expect(page).not.toMatch(/\brestore\b/i);
 	});

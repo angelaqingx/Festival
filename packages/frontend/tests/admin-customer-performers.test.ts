@@ -131,6 +131,9 @@ describe("admin customer performers UI wiring", () => {
 		expect(page).toMatch(/aria-label=\{`Archive \$\{child\.displayName\}`\}/);
 		expect(page).toMatch(/aria-label=\{`Restore \$\{child\.displayName\}`\}/);
 		expect(page).toContain(
+			"Cannot archive while performer has active waitlist entries or pending checkouts.",
+		);
+		expect(page).toContain(
 			"const isActionBusy = () => controller.actionChildId() !== null",
 		);
 		expect(page.split("\n").length).toBeLessThan(400);
