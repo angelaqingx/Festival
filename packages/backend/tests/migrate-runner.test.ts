@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,6 +55,12 @@ const repoMigrationsDir = fileURLToPath(
 	new URL("../../../database/migrations", import.meta.url),
 );
 const createdSchemas: string[] = [];
+const namePartsMigration = "20261207000000_festival_child_name_parts.sql";
+const legacyArchiveMigration =
+	"20261207000000_add_festival_children_archived_at.sql";
+const archiveMigration = "20261208000000_add_festival_children_archived_at.sql";
+const deployedArchiveChecksum =
+	"6aae5515ae824841539c67201328e7e34e301b8578d2bf4358fdfbd1adfde079";
 
 function createTempDir(prefix: string): string {
 	return mkdtempSync(join(tmpdir(), prefix));
@@ -64,6 +70,47 @@ function createTestSchemaName(prefix: string): string {
 	const name = `${prefix}_${randomUUID().replaceAll("-", "")}`;
 	createdSchemas.push(name);
 	return name;
+}
+
+async function initializePerformerMigrationHistory(
+	schema: string,
+	dir: string,
+	archiveFirst: boolean,
+) {
+	await sql.unsafe(`CREATE SCHEMA ${schema};
+		CREATE TABLE ${schema}.festival_children (
+			id text PRIMARY KEY, organization_id text NOT NULL,
+			parent_customer_id text NOT NULL, display_name text NOT NULL
+		);
+		CREATE UNIQUE INDEX idx_festival_children_parent_name
+			ON ${schema}.festival_children (organization_id, parent_customer_id, LOWER(display_name));`);
+	const initial = archiveFirst ? legacyArchiveMigration : namePartsMigration;
+	copyFileSync(
+		join(
+			repoMigrationsDir,
+			archiveFirst ? archiveMigration : namePartsMigration,
+		),
+		join(dir, initial),
+	);
+	await runMigrations({ schema, migrationsDir: dir });
+	if (archiveFirst) rmSync(join(dir, initial));
+	for (const filename of [namePartsMigration, archiveMigration]) {
+		copyFileSync(join(repoMigrationsDir, filename), join(dir, filename));
+	}
+}
+
+function readPerformerMigrationLedger(schema: string) {
+	return sql.unsafe<
+		Array<{
+			version: string;
+			filename: string;
+			checksum: string;
+			applied_at: string;
+		}>
+	>(
+		`SELECT version, filename, checksum, applied_at::text
+		 FROM ${schema}.schema_migrations ORDER BY version`,
+	);
 }
 
 function withStatementTimeoutUrl(baseUrl: string, timeout: string): string {
@@ -263,6 +310,149 @@ describe("migrate runner unit tests", () => {
 });
 
 describe("migrate runner postgres integration tests", () => {
+	for (const archiveFirst of [true, false]) {
+		integrationTest(
+			`reconciles retained performer migrations with ${archiveFirst ? "archive" : "name parts"} first`,
+			async () => {
+				const schema = createTestSchemaName("it_mig_performer");
+				const dir = createTempDir("mig-performer-");
+				try {
+					await initializePerformerMigrationHistory(schema, dir, archiveFirst);
+					const [original] = await readPerformerMigrationLedger(schema);
+					if (archiveFirst) {
+						expect(original).toMatchObject({
+							version: "20261207000000",
+							filename: legacyArchiveMigration,
+							checksum: deployedArchiveChecksum,
+						});
+						await sql.unsafe(`INSERT INTO ${schema}.festival_children
+							(id, organization_id, parent_customer_id, display_name, archived_at)
+							VALUES ('active', 'org', 'parent', 'Avery Lane', NULL),
+							       ('other', 'org', 'parent', 'Avery Lane', '2026-12-08T05:20:00Z')`);
+					} else {
+						await sql.unsafe(`INSERT INTO ${schema}.festival_children
+							(id, organization_id, parent_customer_id, display_name, name_parts)
+							VALUES ('active', 'org', 'parent', 'Avery Lane',
+							        '{"firstName":"Avery","familyName":"Lane","nickName":""}'::jsonb),
+							       ('other', 'org', 'parent', 'Previously Renamed', NULL)`);
+					}
+
+					expect(await runMigrations({ schema, migrationsDir: dir })).toEqual({
+						applied: [archiveFirst ? namePartsMigration : archiveMigration],
+						skipped: [archiveFirst ? archiveMigration : namePartsMigration],
+					});
+					const archiveTime = "2026-12-08T05:20:00.000Z";
+					const performers = await sql.unsafe<
+						Array<{
+							id: string;
+							display_name: string;
+							name_parts: Record<string, string> | null;
+							archived_at: string | null;
+						}>
+					>(`SELECT id, display_name, name_parts,
+							to_char(archived_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS archived_at
+							FROM ${schema}.festival_children ORDER BY id`);
+					expect(performers).toEqual([
+						{
+							id: "active",
+							display_name: "Avery Lane",
+							name_parts: archiveFirst
+								? null
+								: { firstName: "Avery", familyName: "Lane", nickName: "" },
+							archived_at: null,
+						},
+						{
+							id: "other",
+							display_name: archiveFirst ? "Avery Lane" : "Previously Renamed",
+							name_parts: null,
+							archived_at: archiveFirst ? archiveTime : null,
+						},
+					]);
+					await sql.unsafe(
+						`INSERT INTO ${schema}.festival_children
+						 (id, organization_id, parent_customer_id, display_name, archived_at)
+						 VALUES ('archived-copy', 'org', 'parent', 'avery lane', $1)`,
+						[archiveTime],
+					);
+					await expect(
+						Promise.resolve(
+							sql.unsafe(`INSERT INTO ${schema}.festival_children
+							(id, organization_id, parent_customer_id, display_name)
+							VALUES ('active-copy', 'org', 'parent', 'AVERY LANE')`),
+						),
+					).rejects.toThrow(/duplicate key/i);
+
+					const ledger = await readPerformerMigrationLedger(schema);
+					expect(ledger).toHaveLength(2);
+					expect(
+						ledger.map(({ version, filename, checksum }) => ({
+							version,
+							filename,
+							checksum,
+						})),
+					).toEqual(
+						discoverMigrations(dir).map(({ version, filename, checksum }) => ({
+							version,
+							filename,
+							checksum,
+						})),
+					);
+					expect(ledger[archiveFirst ? 1 : 0].applied_at).toBe(
+						original.applied_at,
+					);
+					expect(await runMigrations({ schema, migrationsDir: dir })).toEqual({
+						applied: [],
+						skipped: [namePartsMigration, archiveMigration],
+					});
+					expect(await readPerformerMigrationLedger(schema)).toEqual(ledger);
+				} finally {
+					rmSync(dir, { recursive: true, force: true });
+				}
+			},
+		);
+	}
+
+	for (const occupiedTarget of [false, true]) {
+		integrationTest(
+			`refuses performer migration reconciliation with ${occupiedTarget ? "an occupied archive version" : "an unknown legacy checksum"}`,
+			async () => {
+				const schema = createTestSchemaName("it_mig_collision");
+				const dir = createTempDir("mig-collision-");
+				try {
+					await initializePerformerMigrationHistory(schema, dir, true);
+					const checksum = "0".repeat(64);
+					if (occupiedTarget) {
+						await sql.unsafe(
+							`INSERT INTO ${schema}.schema_migrations (version, filename, checksum)
+							 VALUES ('20261208000000', $1, $2)`,
+							[archiveMigration, checksum],
+						);
+					} else {
+						await sql.unsafe(
+							`UPDATE ${schema}.schema_migrations SET checksum = $1 WHERE version = '20261207000000'`,
+							[checksum],
+						);
+					}
+					const ledger = await readPerformerMigrationLedger(schema);
+					await expect(
+						runMigrations({ schema, migrationsDir: dir }),
+					).rejects.toThrow();
+					expect(await readPerformerMigrationLedger(schema)).toEqual(ledger);
+					const [{ present }] = await sql.unsafe<Array<{ present: boolean }>>(
+						`SELECT EXISTS (
+							SELECT 1 FROM information_schema.columns WHERE table_schema = $1
+								AND table_name = 'festival_children' AND column_name = 'name_parts'
+						) AS present`,
+						[schema],
+					);
+					expect(present).toBe(false);
+				} finally {
+					rmSync(dir, { recursive: true, force: true });
+				}
+			},
+		);
+	}
+
 	integrationTest(
 		"fresh run applies migrations and records SHA-256 checksums",
 		async () => {

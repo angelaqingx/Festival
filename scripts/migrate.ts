@@ -28,6 +28,8 @@ type MigrationExecutionContext = {
 	statementTimeout: string;
 };
 
+type AppliedMigration = Pick<MigrationFile, "filename" | "checksum">;
+
 export const DEFAULT_MIGRATION_STATEMENT_TIMEOUT = "5min";
 
 const DEFAULT_MIGRATIONS_DIR = resolve(import.meta.dir, "../database/migrations");
@@ -35,6 +37,19 @@ const MIGRATION_FILENAME_PATTERN = /^\d{14}_[a-z0-9_]+\.sql$/;
 const PSQL_META_COMMAND_PATTERN = /^\s*\\(copy|set|i|ir|echo|connect)\b/im;
 const SCHEMA_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 const STATEMENT_TIMEOUT_PATTERN = /^(?:0|[1-9]\d*(?:ms|s|min|h))$/;
+
+const CHILD_NAME_PARTS_MIGRATION = {
+	version: "20261207000000",
+	filename: "20261207000000_festival_child_name_parts.sql",
+	checksum: "977d1670f7a4cb67d9a412b5479e3071047ffee462988205a8a608646adafbfa",
+};
+const LEGACY_CHILD_ARCHIVE_FILENAME =
+	"20261207000000_add_festival_children_archived_at.sql";
+const CHILD_ARCHIVE_MIGRATION = {
+	version: "20261208000000",
+	filename: "20261208000000_add_festival_children_archived_at.sql",
+	checksum: "6aae5515ae824841539c67201328e7e34e301b8578d2bf4358fdfbd1adfde079",
+};
 
 function requireEnvValue(
 	env: Record<string, string | undefined>,
@@ -167,11 +182,13 @@ async function ensureLedgerTable(
 async function readAppliedLedger(
 	reserved: Awaited<ReturnType<SQL["reserve"]>>,
 	safeSchema: string,
-): Promise<Map<string, { filename: string; checksum: string }>> {
+): Promise<Map<string, AppliedMigration>> {
 	const rows = await reserved.unsafe<
-		Array<{ version: string; filename: string; checksum: string }>
-	>(`SELECT version, filename, checksum FROM "${safeSchema}".schema_migrations`);
-	const ledger = new Map<string, { filename: string; checksum: string }>();
+		Array<AppliedMigration & { version: string }>
+	>(
+		`SELECT version, filename, checksum FROM "${safeSchema}".schema_migrations`,
+	);
+	const ledger = new Map<string, AppliedMigration>();
 	for (const row of rows) {
 		ledger.set(row.version, {
 			filename: row.filename,
@@ -181,10 +198,48 @@ async function readAppliedLedger(
 	return ledger;
 }
 
+function findLegacyArchiveRepair(
+	migrations: readonly MigrationFile[],
+	migration: MigrationFile,
+	existing: AppliedMigration,
+	ledger: ReadonlyMap<string, AppliedMigration>,
+): MigrationFile | undefined {
+	if (
+		migration.filename !== CHILD_NAME_PARTS_MIGRATION.filename ||
+		existing.filename !== LEGACY_CHILD_ARCHIVE_FILENAME ||
+		existing.checksum !== CHILD_ARCHIVE_MIGRATION.checksum
+	) {
+		return undefined;
+	}
+	const pair = migrations.filter(
+		(file) =>
+			file.version === CHILD_NAME_PARTS_MIGRATION.version ||
+			file.version === CHILD_ARCHIVE_MIGRATION.version,
+	);
+	const [, archive] = pair;
+	if (
+		pair.length !== 2 ||
+		migration.checksum !== CHILD_NAME_PARTS_MIGRATION.checksum ||
+		archive?.filename !== CHILD_ARCHIVE_MIGRATION.filename ||
+		archive.checksum !== CHILD_ARCHIVE_MIGRATION.checksum
+	) {
+		throw new Error(
+			"Cannot reconcile the legacy performer archive migration without both exact canonical migration files.",
+		);
+	}
+	if (ledger.has(archive.version)) {
+		throw new Error(
+			`Cannot reconcile the legacy performer archive migration because ledger version ${archive.version} is already occupied.`,
+		);
+	}
+	return archive;
+}
+
 async function applyPendingMigration(
 	reserved: Awaited<ReturnType<SQL["reserve"]>>,
 	context: MigrationExecutionContext,
 	migration: MigrationFile,
+	relocatedArchive?: MigrationFile,
 ): Promise<void> {
 	const stripped = stripOuterTransaction(migration.sql);
 	const executableSql = rewriteSchemaReferences(stripped, context.safeSchema);
@@ -192,6 +247,28 @@ async function applyPendingMigration(
 		await tx.unsafe(
 			`SET LOCAL statement_timeout = '${context.statementTimeout}'`,
 		);
+		if (relocatedArchive) {
+			// Archive SQL already ran under its old filename. Move its ledger
+			// entry in place to retain applied_at and free the version atomically.
+			const moved = await tx.unsafe(
+				`UPDATE "${context.safeSchema}".schema_migrations
+				SET version = $1, filename = $2
+				WHERE version = $3 AND filename = $4 AND checksum = $5
+				RETURNING version`,
+				[
+					relocatedArchive.version,
+					relocatedArchive.filename,
+					migration.version,
+					LEGACY_CHILD_ARCHIVE_FILENAME,
+					relocatedArchive.checksum,
+				],
+			);
+			if (moved.length !== 1) {
+				throw new Error(
+					"The legacy performer archive migration entry changed.",
+				);
+			}
+		}
 		if (executableSql.length > 0) {
 			await tx.unsafe(executableSql);
 		}
@@ -214,7 +291,10 @@ async function executeMigrationsOnConnection(
 
 	for (const migration of migrations) {
 		const existing = ledger.get(migration.version);
-		if (existing) {
+		const relocatedArchive = existing
+			? findLegacyArchiveRepair(migrations, migration, existing, ledger)
+			: undefined;
+		if (existing && !relocatedArchive) {
 			if (existing.checksum !== migration.checksum) {
 				throw new Error(
 					`Checksum mismatch for migration "${migration.filename}" (version ${migration.version}): expected ${existing.checksum}, got ${migration.checksum}.`,
@@ -223,7 +303,11 @@ async function executeMigrationsOnConnection(
 			skipped.push(migration.filename);
 			continue;
 		}
-		await applyPendingMigration(reserved, context, migration);
+		await applyPendingMigration(reserved, context, migration, relocatedArchive);
+		if (relocatedArchive) {
+			ledger.set(migration.version, migration);
+			ledger.set(relocatedArchive.version, relocatedArchive);
+		}
 		applied.push(migration.filename);
 	}
 

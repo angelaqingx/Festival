@@ -37,6 +37,26 @@ transaction. The snapshot contains the current schema and an empty
 database before adding application data to apply pending files and populate the
 ledger. Continue using `bun run migrate` to upgrade retained databases.
 
+### Integration archive migration compatibility
+
+An earlier Integration deployment recorded the performer archive migration as
+`20261207000000_add_festival_children_archived_at.sql`. The archive migration
+now uses version `20261208000000`, and the performer name-parts migration on
+`main` retains version `20261207000000`.
+
+Run `bun run migrate` as usual. When the runner recognizes the exact old
+archive filename and checksum, it records that already-applied migration under
+its new version and applies the name-parts migration in the same transaction.
+The original archive application time and existing performer data are
+preserved. Databases that already recorded the name-parts migration follow the
+normal migration path. Unexpected versions or checksums still require
+investigation.
+
+Integration databases that applied archive first retain the original column
+order. Their `archived_at` column precedes the newly added `name_parts`
+column. The schema snapshot reflects the order on `main`; both paths have the
+same columns and indexes. The upgrade leaves the performer table in place.
+
 ## PAFE concerto catalog
 
 After creating the `pafe` organization, run this manual `\copy` bootstrap seed
