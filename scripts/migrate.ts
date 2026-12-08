@@ -206,10 +206,14 @@ function findLegacyArchiveRepair(
 ): MigrationFile | undefined {
 	if (
 		migration.filename !== CHILD_NAME_PARTS_MIGRATION.filename ||
-		existing.filename !== LEGACY_CHILD_ARCHIVE_FILENAME ||
-		existing.checksum !== CHILD_ARCHIVE_MIGRATION.checksum
+		existing.filename !== LEGACY_CHILD_ARCHIVE_FILENAME
 	) {
 		return undefined;
+	}
+	if (existing.checksum !== CHILD_ARCHIVE_MIGRATION.checksum) {
+		throw new Error(
+			"Cannot reconcile the legacy performer archive migration because its ledger checksum is unexpected.",
+		);
 	}
 	const pair = migrations.filter(
 		(file) =>

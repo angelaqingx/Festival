@@ -412,15 +412,23 @@ describe("migrate runner postgres integration tests", () => {
 		);
 	}
 
-	for (const occupiedTarget of [false, true]) {
+	for (const collision of [
+		"an unknown legacy checksum",
+		"the name-parts checksum on the legacy archive entry",
+		"an occupied archive version",
+	]) {
 		integrationTest(
-			`refuses performer migration reconciliation with ${occupiedTarget ? "an occupied archive version" : "an unknown legacy checksum"}`,
+			`refuses performer migration reconciliation with ${collision}`,
 			async () => {
 				const schema = createTestSchemaName("it_mig_collision");
 				const dir = createTempDir("mig-collision-");
 				try {
 					await initializePerformerMigrationHistory(schema, dir, true);
-					const checksum = "0".repeat(64);
+					const occupiedTarget = collision === "an occupied archive version";
+					const checksum =
+						collision === "the name-parts checksum on the legacy archive entry"
+							? discoverMigrations(dir)[0].checksum
+							: "0".repeat(64);
 					if (occupiedTarget) {
 						await sql.unsafe(
 							`INSERT INTO ${schema}.schema_migrations (version, filename, checksum)
@@ -436,7 +444,7 @@ describe("migrate runner postgres integration tests", () => {
 					const ledger = await readPerformerMigrationLedger(schema);
 					await expect(
 						runMigrations({ schema, migrationsDir: dir }),
-					).rejects.toThrow();
+					).rejects.toThrow(occupiedTarget ? /already occupied/i : /checksum/i);
 					expect(await readPerformerMigrationLedger(schema)).toEqual(ledger);
 					const [{ present }] = await sql.unsafe<Array<{ present: boolean }>>(
 						`SELECT EXISTS (
