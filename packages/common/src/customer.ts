@@ -19,6 +19,10 @@ export const CreateCustomerChildInputSchema = v.object({
 	birthday: calendarDateSchema,
 });
 
+export const UpdateCustomerChildInputSchema = v.object({
+	displayName: nonEmptyText("Display name", 120),
+});
+
 export const RefreshCustomerChildAgeSnapshotInputSchema = v.object({
 	birthday: calendarDateSchema,
 });

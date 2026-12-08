@@ -206,24 +206,20 @@ export class PendingClassCheckoutService {
 				owner.organizationId,
 				candidate.intent.id,
 			) ?? [],
-			this.deps.customers.listChildren(owner.organizationId, owner.customerId),
+			this.deps.customers.listChildren(owner.organizationId, owner.customerId, {
+				includeArchived: true,
+			}),
 			this.deps.catalog.listFestivals(owner.organizationId),
 		]);
 		const intentLines = candidate.intent.lines ?? [];
-		const snapshotByLine = new Map(
-			snapshots.map((snapshot) => [snapshot.checkoutIntentLineId, snapshot]),
-		);
-		const ambiguousSnapshotLines = new Set(
-			snapshots
-				.filter(
-					(entry, index) =>
-						snapshots.findIndex(
-							(value) =>
-								value.checkoutIntentLineId === entry.checkoutIntentLineId,
-						) !== index,
-				)
-				.map((entry) => entry.checkoutIntentLineId),
-		);
+		const snapshotByLine = new Map<string, (typeof snapshots)[number]>();
+		const ambiguousSnapshotLines = new Set<string>();
+		for (const snapshot of snapshots) {
+			if (snapshotByLine.has(snapshot.checkoutIntentLineId)) {
+				ambiguousSnapshotLines.add(snapshot.checkoutIntentLineId);
+			}
+			snapshotByLine.set(snapshot.checkoutIntentLineId, snapshot);
+		}
 		const childById = new Map(children.map((child) => [child.id, child]));
 		const festivalId = snapshots[0]?.registrationSnapshot.class.festivalId;
 		const festival = festivals.find((entry) => entry.id === festivalId);

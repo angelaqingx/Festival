@@ -76,6 +76,13 @@ export interface ChildRow {
 	parent_customer_id: string;
 	display_name: string;
 	created_at: PgTimestamp;
+	archived_at: PgTimestamp | null;
+}
+
+export interface ChildArchiveBlockerRow {
+	child_id: string;
+	active_waitlist_count: number | string;
+	pending_checkout_count: number | string;
 }
 
 export interface ChildAgeSnapshotRow {
@@ -143,6 +150,7 @@ export interface ChildWithAgeSnapshotCteRow {
 	child_parent_customer_id: string;
 	child_display_name: string;
 	child_created_at: PgTimestamp;
+	child_archived_at: PgTimestamp | null;
 	snapshot_id: string;
 	snapshot_child_id: string;
 	snapshot_organization_id: string;
@@ -246,6 +254,7 @@ export function childRowToRecord(row: ChildRow): FestivalChildRecord {
 		parentCustomerId: row.parent_customer_id,
 		displayName: row.display_name,
 		createdAtIso: toIsoString(row.created_at),
+		archivedAt: toNullableIsoString(row.archived_at),
 	};
 }
 

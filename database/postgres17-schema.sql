@@ -547,7 +547,8 @@ CREATE TABLE orgs.festival_children (
     organization_id text NOT NULL,
     parent_customer_id text NOT NULL,
     display_name text NOT NULL,
-    created_at timestamp with time zone NOT NULL
+    created_at timestamp with time zone NOT NULL,
+    archived_at timestamp with time zone
 );
 
 
@@ -3117,7 +3118,7 @@ CREATE INDEX idx_festival_child_age_snapshots_org_child_active ON orgs.festival_
 -- Name: idx_festival_children_parent_name; Type: INDEX; Schema: orgs; Owner: -
 --
 
-CREATE UNIQUE INDEX idx_festival_children_parent_name ON orgs.festival_children USING btree (organization_id, parent_customer_id, lower(display_name));
+CREATE UNIQUE INDEX idx_festival_children_parent_name ON orgs.festival_children USING btree (organization_id, parent_customer_id, lower(display_name)) WHERE (archived_at IS NULL);
 
 
 --

@@ -62,8 +62,19 @@ export function useRegistrationOptions(input: RegistrationOptionsInput) {
 			if (request !== childrenRequest) return;
 			setChildren(res.children);
 			setChildrenLoaded(true);
-			if (!input.childId() && res.children.length === 1 && res.children[0])
+			const currentChildId = input.childId();
+			const hasCurrentChild = res.children.some(
+				(child) => child.id === currentChildId,
+			);
+			if (!currentChildId && res.children.length === 1 && res.children[0]) {
 				input.onAutoSelectChild?.(res.children[0].id);
+			} else if (currentChildId && !hasCurrentChild) {
+				input.onAutoSelectChild?.(
+					res.children.length === 1 && res.children[0]
+						? res.children[0].id
+						: "",
+				);
+			}
 		} catch {
 			if (request === childrenRequest)
 				setChildrenError("Performers could not be loaded. Please try again.");

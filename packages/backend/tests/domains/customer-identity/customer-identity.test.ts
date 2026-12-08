@@ -103,6 +103,14 @@ describe("domains/customer-identity", () => {
 						.map((id) => children.get(id))
 						.filter((c) => Boolean(c)) as FestivalChildRecord[],
 				listChildren: async () => [...children.values()],
+				updateChildDisplayName: async () => null,
+				archiveChild: async () => null,
+				unarchiveChild: async () => null,
+				getChildArchiveBlockers: async () => ({
+					activeWaitlistCount: 0,
+					pendingCheckoutCount: 0,
+				}),
+				getChildrenArchiveBlockers: async () => new Map(),
 				createChildAgeSnapshot: async (input) => {
 					const snap: FestivalChildAgeSnapshot = {
 						...input,

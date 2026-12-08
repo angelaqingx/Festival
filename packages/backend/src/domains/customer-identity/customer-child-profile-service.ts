@@ -1,4 +1,8 @@
-import { AppError, type RegistrationAgeConfiguration } from "@festival/common";
+import {
+	AppError,
+	type FestivalChildAgeSnapshot,
+	type RegistrationAgeConfiguration,
+} from "@festival/common";
 import {
 	BoundedAsyncCache,
 	type CacheMetrics,
@@ -15,6 +19,7 @@ import type {
 
 const DEFAULT_CACHE_TTL_MS = 5 * 60_000;
 const MAX_SNAPSHOT_VALIDITY_MS = 90 * 24 * 60 * 60 * 1000;
+const MAX_CHILD_DISPLAY_NAME_LENGTH = 120;
 
 function parseBirthdayDate(value: unknown): Date | undefined {
 	if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -160,6 +165,13 @@ export class CustomerChildProfileService {
 		return config;
 	}
 
+	private isCurrentAgeSnapshotValid(
+		ageSnapshots: readonly FestivalChildAgeSnapshot[],
+	): boolean {
+		const current = ageSnapshots.find((snapshot) => !snapshot.supersededAtIso);
+		return Boolean(current && new Date(current.validUntilIso) > this.now());
+	}
+
 	async listChildren(slug: string, sessionId: string | undefined) {
 		const access = await this.auth.customerReadAccess(slug, sessionId);
 		const children = await this.children.listChildren(
@@ -173,15 +185,11 @@ export class CustomerChildProfileService {
 						access.organizationId,
 						child.id,
 					);
-					const current = ageSnapshots.find(
-						(snapshot) => !snapshot.supersededAtIso,
-					);
 					return {
 						...child,
 						ageSnapshots,
-						hasCurrentValidAgeSnapshot: Boolean(
-							current && new Date(current.validUntilIso) > this.now(),
-						),
+						hasCurrentValidAgeSnapshot:
+							this.isCurrentAgeSnapshotValid(ageSnapshots),
 					};
 				}),
 			),
@@ -233,6 +241,77 @@ export class CustomerChildProfileService {
 		return created;
 	}
 
+	async updateChildDisplayName(
+		slug: string,
+		sessionId: string | undefined,
+		csrf: string | undefined,
+		origin: string | undefined,
+		childId: string,
+		input: unknown,
+	) {
+		const access = await this.auth.formAccess(slug, sessionId, csrf, origin);
+		if (!input || typeof input !== "object") {
+			throw new AppError("Child input is invalid.", 400);
+		}
+		const { displayName } = input as { displayName?: unknown };
+		if (typeof displayName !== "string" || !displayName.trim()) {
+			throw new AppError("Child display name is required.", 400);
+		}
+		const normalizedDisplayName = displayName.trim();
+		if (normalizedDisplayName.length > MAX_CHILD_DISPLAY_NAME_LENGTH) {
+			throw new AppError(
+				`Child display name must be at most ${MAX_CHILD_DISPLAY_NAME_LENGTH} characters.`,
+				400,
+			);
+		}
+		const existing = await this.children.findChild(
+			access.organizationId,
+			access.customerId,
+			childId,
+		);
+		if (!existing) throw new AppError("Child not found.", 404);
+		if (existing.archivedAt != null) {
+			throw new AppError("Archived performer profiles cannot be edited.", 409);
+		}
+		const updated = await this.children.updateChildDisplayName(
+			access.organizationId,
+			access.customerId,
+			childId,
+			normalizedDisplayName,
+		);
+		if (!updated) {
+			const latest = await this.children.findChild(
+				access.organizationId,
+				access.customerId,
+				childId,
+			);
+			if (latest?.archivedAt != null) {
+				throw new AppError(
+					"Archived performer profiles cannot be edited.",
+					409,
+				);
+			}
+			throw new AppError("Child not found.", 404);
+		}
+		const ageSnapshots = await this.children.listChildAgeSnapshots(
+			access.organizationId,
+			updated.id,
+		);
+		const hasCurrentValidAgeSnapshot =
+			this.isCurrentAgeSnapshotValid(ageSnapshots);
+		emitS10DomainEvent(
+			this.invalidator,
+			{
+				type: "ChildUpdated",
+				organizationId: access.organizationId,
+				customerId: access.customerId,
+				childId: updated.id,
+			},
+			this.localListeners,
+		);
+		return { child: { ...updated, hasCurrentValidAgeSnapshot } };
+	}
+
 	async refreshChildAgeSnapshot(
 		slug: string,
 		sessionId: string | undefined,
@@ -242,10 +321,15 @@ export class CustomerChildProfileService {
 		input: unknown,
 	) {
 		const access = await this.auth.formAccess(slug, sessionId, csrf, origin);
-		const child = (
-			await this.children.listChildren(access.organizationId, access.customerId)
-		).find((item) => item.id === childId);
+		const child = await this.children.findChild(
+			access.organizationId,
+			access.customerId,
+			childId,
+		);
 		if (!child) throw new AppError("Child not found.", 404);
+		if (child.archivedAt != null) {
+			throw new AppError("Archived performer profiles cannot be updated.", 409);
+		}
 		const config = await this.loadAgeConfig(
 			access.organizationId,
 			"Registration age date must be configured before refreshing an age snapshot.",
@@ -281,10 +365,18 @@ export class CustomerChildProfileService {
 		if (!childId || typeof childId !== "string") {
 			throw new AppError("Child ID is required.", 400);
 		}
-		const child = (
-			await this.children.listChildren(organizationId, customerId)
-		).find((item) => item.id === childId);
+		const child = await this.children.findChild(
+			organizationId,
+			customerId,
+			childId,
+		);
 		if (!child) throw new AppError("Child was not found.", 404);
+		if (child.archivedAt != null) {
+			throw new AppError(
+				"Archived performer profiles cannot be used for registration.",
+				409,
+			);
+		}
 		const ageSnapshots = await this.children.listChildAgeSnapshots(
 			organizationId,
 			child.id,

@@ -13,6 +13,7 @@ export { PostgresCustomerSessionRepository } from "./customer-session-repository
 export { OAUTH_STATE_TTL_MS } from "./oauth-discovery.js";
 export type {
 	ApplyCustomerProfileInput,
+	ChildArchiveBlockers,
 	ChildProfileRepository,
 	CreateChildWithAgeSnapshotInput,
 	CustomerAccountIntegrationRecord,
@@ -30,4 +31,5 @@ export type {
 	CustomerStaffAccessConsentRecord,
 	FestivalCustomerRecord,
 	JoinedSessionCustomerIntegration,
+	ListChildrenOptions,
 } from "./types.js";

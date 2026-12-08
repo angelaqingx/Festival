@@ -107,6 +107,7 @@ export async function assertChildBelongsToParent(
 	organizationId: string,
 	parentCustomerId: string,
 	childId: string,
+	options?: { rejectArchived?: boolean },
 ): Promise<void> {
 	const child = await customerRepo.findChild(
 		organizationId,
@@ -118,6 +119,13 @@ export async function assertChildBelongsToParent(
 			"Child not found or does not belong to parent customer.",
 			404,
 			"child_not_found",
+		);
+	}
+	if (options?.rejectArchived && child.archivedAt != null) {
+		throw new AppError(
+			"Archived performer profiles cannot join a waitlist.",
+			409,
+			"child_archived",
 		);
 	}
 }
@@ -385,6 +393,7 @@ export async function executeListParentWaitlistEntries(
 	const children = await deps.customerRepo.listChildren(
 		params.organizationId,
 		params.parentCustomerId,
+		{ includeArchived: true },
 	);
 	const childMap = new Map(children.map((c) => [c.id, c]));
 	return entries.map((entry) => {

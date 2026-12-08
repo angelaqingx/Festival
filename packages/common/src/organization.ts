@@ -145,6 +145,7 @@ export interface FestivalChildRecord {
 	parentCustomerId: string;
 	displayName: string;
 	createdAtIso: string;
+	archivedAt?: string | null;
 }
 
 export interface FestivalChildAgeSnapshot {

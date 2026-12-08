@@ -38,6 +38,7 @@ const ORGANIZATION_LOAD_ROUTE_KINDS = new Set<AppRoute["kind"]>([
 	"org-billing",
 	"org-communications",
 	"org-admin-checkout-recovery",
+	"org-admin-customer-performers",
 ]);
 
 async function handlePostAuthIntent(

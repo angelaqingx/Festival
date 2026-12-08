@@ -10,6 +10,13 @@ import {
 } from "../lib/api.js";
 import { buildFestivalRegistrationPath } from "../lib/routes.js";
 import { CustomerAccountPageLayout } from "./CustomerAccountPageLayout.js";
+import {
+	createChildAgeEditor,
+	createChildNameEditor,
+	mergeUpdatedChild,
+} from "./customerChildrenEditors.js";
+
+export { createChildAgeEditor, createChildNameEditor, mergeUpdatedChild };
 
 export function childDisplayName(
 	firstName: string,
@@ -39,15 +46,56 @@ export function CustomerChildrenPage(props: {
 	let csrfToken = "";
 	const [refreshingChildId, setRefreshingChildId] = createSignal("");
 	const [refreshBirthday, setRefreshBirthday] = createSignal("");
+	const nameEditor = createChildNameEditor({
+		slug: () => props.slug,
+		getCsrfToken: () => csrfToken,
+		isBusy: () => ageEditor.saving(),
+		onStartEdit: () => {
+			ageEditor.cancelEdit();
+			setStatus("");
+			setError("");
+		},
+		onError: () => {
+			setStatus("");
+		},
+		onUpdated: (updatedChild) => {
+			setChildren((current) => mergeUpdatedChild(current, updatedChild));
+			setError("");
+			setStatus("Performer name updated.");
+		},
+	});
+	const ageEditor = createChildAgeEditor({
+		slug: () => props.slug,
+		getCsrfToken: () => csrfToken,
+		isBusy: () => nameEditor.saving(),
+		onStartEdit: () => {
+			nameEditor.cancelEdit();
+			setStatus("");
+			setError("");
+		},
+		onError: () => {
+			setStatus("");
+		},
+		onUpdated: async () => {
+			await load();
+			setError("");
+			setStatus("Performer age updated.");
+		},
+	});
+	const isEditorSaving = () => nameEditor.saving() || ageEditor.saving();
 	async function load() {
 		setChildren((await getCustomerChildren(props.slug)).children);
+		setError("");
 	}
 	return (
 		<CustomerAccountPageLayout
 			slug={props.slug}
 			onAuthenticated={(session) => {
 				csrfToken = session.csrfToken;
-				void load().catch((reason) => setError((reason as Error).message));
+				void load().catch((reason) => {
+					setStatus("");
+					setError((reason as Error).message);
+				});
 			}}
 		>
 			{() => (
@@ -73,21 +121,131 @@ export function CustomerChildrenPage(props: {
 						<For each={children()}>
 							{(child) => (
 								<>
-									<p class="customer-child-status parent-performer-row">
-										<strong>{child.displayName}</strong>
-										<span class="muted">
-											{" "}
-											—{" "}
-											{child.hasCurrentValidAgeSnapshot
-												? "Age verification current"
-												: "Age verification needs refresh"}
-										</span>
-										<HelpTooltip
-											id={`child-age-verification-help-${child.id}`}
-											label="About age verification"
-											text={CUSTOMER_HELP_TEXT.ageVerification}
-										/>
-									</p>
+									<div class="customer-child-status parent-performer-row">
+										<p>
+											<strong>{child.displayName}</strong>
+											<span class="muted">
+												{" "}
+												—{" "}
+												{child.hasCurrentValidAgeSnapshot
+													? "Age verification current"
+													: "Age verification needs refresh"}
+											</span>
+											<HelpTooltip
+												id={`child-age-verification-help-${child.id}`}
+												label="About age verification"
+												text={CUSTOMER_HELP_TEXT.ageVerification}
+											/>
+										</p>
+										<Show when={nameEditor.editingChildId() !== child.id}>
+											<Button
+												type="button"
+												variant="secondary"
+												disabled={isEditorSaving()}
+												aria-label={`Edit name for ${child.displayName}`}
+												onClick={() => nameEditor.startEdit(child)}
+											>
+												Edit name
+											</Button>
+										</Show>
+										<Show
+											when={
+												child.hasCurrentValidAgeSnapshot &&
+												ageEditor.editingChildId() !== child.id
+											}
+										>
+											<Button
+												type="button"
+												variant="secondary"
+												disabled={isEditorSaving()}
+												aria-label={`Update age for ${child.displayName}`}
+												onClick={() => ageEditor.startEdit(child)}
+											>
+												Update age
+											</Button>
+										</Show>
+									</div>
+									<Show when={nameEditor.editingChildId() === child.id}>
+										<form
+											class="customer-child-edit-form"
+											onSubmit={(event) => {
+												event.preventDefault();
+												void nameEditor.saveEdit();
+											}}
+										>
+											<label class="field">
+												<span>Performer Name</span>
+												<input
+													value={nameEditor.draftName()}
+													disabled={nameEditor.saving()}
+													onInput={(event) =>
+														nameEditor.setDraftName(event.currentTarget.value)
+													}
+												/>
+											</label>
+											<Button type="submit" disabled={nameEditor.saving()}>
+												{nameEditor.saving() ? "Saving..." : "Save"}
+											</Button>
+											<Button
+												type="button"
+												variant="secondary"
+												disabled={nameEditor.saving()}
+												onClick={() => nameEditor.cancelEdit()}
+											>
+												Cancel
+											</Button>
+											<Show when={nameEditor.editError()}>
+												<p role="alert">{nameEditor.editError()}</p>
+											</Show>
+										</form>
+									</Show>
+									<Show
+										when={
+											child.hasCurrentValidAgeSnapshot &&
+											ageEditor.editingChildId() === child.id
+										}
+									>
+										<form
+											class="customer-child-edit-form"
+											onSubmit={(event) => {
+												event.preventDefault();
+												void ageEditor.saveEdit();
+											}}
+										>
+											<label class="field">
+												<span>Birthday</span>
+												<input
+													type="date"
+													value={ageEditor.draftBirthday()}
+													disabled={ageEditor.saving()}
+													onInput={(event) =>
+														ageEditor.setDraftBirthday(
+															event.currentTarget.value,
+														)
+													}
+												/>
+											</label>
+											<p class="muted">
+												Your birthday is used only to verify age eligibility and
+												is never saved. Updating age may affect class
+												eligibility.
+											</p>
+											<Button type="submit" disabled={ageEditor.saving()}>
+												{ageEditor.saving() ? "Saving..." : "Save age"}
+											</Button>
+											<Button
+												type="button"
+												variant="secondary"
+												disabled={ageEditor.saving()}
+												onClick={() => ageEditor.cancelEdit()}
+											>
+												Cancel
+											</Button>
+											<Show when={ageEditor.editError()}>
+												<p role="alert">{ageEditor.editError()}</p>
+											</Show>
+										</form>
+									</Show>
 									{!child.hasCurrentValidAgeSnapshot && (
 										<form
 											onSubmit={(event) => {
@@ -101,16 +259,23 @@ export function CustomerChildrenPage(props: {
 													.then(() => {
 														setRefreshBirthday("");
 														setRefreshingChildId("");
+														setError("");
 														return load();
 													})
-													.catch((reason) =>
-														setError((reason as Error).message),
-													);
+													.catch((reason) => {
+														setStatus("");
+														setError((reason as Error).message);
+													});
 											}}
 										>
 											<Button
 												type="button"
-												onClick={() => setRefreshingChildId(child.id)}
+												disabled={isEditorSaving()}
+												onClick={() => {
+													setStatus("");
+													setError("");
+													setRefreshingChildId(child.id);
+												}}
 											>
 												Refresh age
 											</Button>
@@ -193,10 +358,14 @@ export function CustomerChildrenPage(props: {
 										setNickName("");
 										setBirthday("");
 										setIsAdding(false);
+										setError("");
 										setStatus("Performer added.");
 										return load();
 									})
-									.catch((reason) => setError((reason as Error).message));
+									.catch((reason) => {
+										setStatus("");
+										setError((reason as Error).message);
+									});
 							}}
 						>
 							<div

@@ -136,6 +136,24 @@ export function createCustomerChild(
 	);
 }
 
+export function updateCustomerChild(
+	slug: string,
+	childId: string,
+	csrfToken: string,
+	payload: { displayName: string },
+) {
+	const param = {
+		slug: encodeURIComponent(slug),
+		childId: encodeURIComponent(childId),
+	};
+	const endpoint = customerRpcClient({ csrfToken }).organizations[":slug"]
+		.customer.children[":childId"];
+	return rpcCall<{ child: CustomerChildDto }>(
+		endpoint.$patch({ param, json: payload }),
+		endpoint.$path({ param }),
+	);
+}
+
 export function refreshCustomerChildAgeSnapshot(
 	slug: string,
 	childId: string,

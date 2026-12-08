@@ -342,8 +342,15 @@ export class ClassEligibilityService {
 	): Promise<void> {
 		if (preloaded) {
 			for (const id of childIds) {
-				if (!preloaded.has(id)) {
+				const child = preloaded.get(id);
+				if (!child) {
 					throw new AppError("Child not found.", 404);
+				}
+				if (child.archivedAt != null) {
+					throw new AppError(
+						"Archived performer profiles cannot be registered for classes.",
+						409,
+					);
 				}
 			}
 			return;
@@ -354,11 +361,20 @@ export class ClassEligibilityService {
 					customerId,
 					childIds,
 				)
-			: await this.customers.listChildren(organizationId, customerId);
-		const owned = new Set(fetched.map((c) => c.id));
+			: await this.customers.listChildren(organizationId, customerId, {
+					includeArchived: true,
+				});
+		const byId = new Map(fetched.map((c) => [c.id, c]));
 		for (const id of childIds) {
-			if (!owned.has(id)) {
+			const child = byId.get(id);
+			if (!child) {
 				throw new AppError("Child not found.", 404);
+			}
+			if (child.archivedAt != null) {
+				throw new AppError(
+					"Archived performer profiles cannot be registered for classes.",
+					409,
+				);
 			}
 		}
 	}

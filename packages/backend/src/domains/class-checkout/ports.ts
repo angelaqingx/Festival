@@ -139,6 +139,7 @@ export interface CheckoutChildRecord {
 	displayName: string;
 	name?: string;
 	parentCustomerId?: string;
+	archivedAt?: string | null;
 	ageSnapshot?: {
 		age: number;
 		createdAtIso: string;
@@ -190,6 +191,7 @@ export interface CheckoutCustomerIdentityPort {
 	listChildren(
 		organizationId: string,
 		customerId: string,
+		options?: { includeArchived?: boolean },
 	): Promise<CheckoutChildRecord[]>;
 	findChild(
 		organizationId: string,

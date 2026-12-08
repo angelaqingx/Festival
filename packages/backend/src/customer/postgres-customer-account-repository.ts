@@ -21,6 +21,7 @@ import type {
 	CustomerSessionTokenReplacementInput,
 	CustomerSessionTouchInput,
 	CustomerStaffAccessConsentRecord,
+	ListChildrenOptions,
 } from "./customer-account-repository.js";
 
 /** Thin legacy facade composing the split customer-identity Postgres repositories. */
@@ -183,8 +184,75 @@ export class PostgresCustomerAccountRepository
 			childIds,
 		);
 	}
-	listChildren(organizationId: string, parentCustomerId: string) {
-		return this.children.listChildren(organizationId, parentCustomerId);
+	listChildren(
+		organizationId: string,
+		parentCustomerId: string,
+		options?: ListChildrenOptions,
+	) {
+		return this.children.listChildren(
+			organizationId,
+			parentCustomerId,
+			options,
+		);
+	}
+	updateChildDisplayName(
+		organizationId: string,
+		parentCustomerId: string,
+		childId: string,
+		displayName: string,
+	) {
+		return this.children.updateChildDisplayName(
+			organizationId,
+			parentCustomerId,
+			childId,
+			displayName,
+		);
+	}
+	archiveChild(
+		organizationId: string,
+		parentCustomerId: string,
+		childId: string,
+		archivedAt: string,
+	) {
+		return this.children.archiveChild(
+			organizationId,
+			parentCustomerId,
+			childId,
+			archivedAt,
+		);
+	}
+	unarchiveChild(
+		organizationId: string,
+		parentCustomerId: string,
+		childId: string,
+	) {
+		return this.children.unarchiveChild(
+			organizationId,
+			parentCustomerId,
+			childId,
+		);
+	}
+	getChildArchiveBlockers(
+		organizationId: string,
+		parentCustomerId: string,
+		childId: string,
+	) {
+		return this.children.getChildArchiveBlockers(
+			organizationId,
+			parentCustomerId,
+			childId,
+		);
+	}
+	getChildrenArchiveBlockers(
+		organizationId: string,
+		parentCustomerId: string,
+		childIds: readonly string[],
+	) {
+		return this.children.getChildrenArchiveBlockers(
+			organizationId,
+			parentCustomerId,
+			childIds,
+		);
 	}
 	createChildAgeSnapshot(
 		input: Omit<

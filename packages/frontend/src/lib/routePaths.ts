@@ -46,6 +46,7 @@ export type AppRoute =
 	| { kind: "org-admin-volunteers"; slug: string }
 	| { kind: "org-admin-rooms"; slug: string }
 	| { kind: "org-admin-concerto-repertoire"; slug: string }
+	| { kind: "org-admin-customer-performers"; slug: string }
 	| { kind: "org-music-review"; slug: string }
 	| { kind: "org-billing"; slug: string }
 	| { kind: "org-communications"; slug: string }
@@ -227,6 +228,10 @@ export function buildOrgCommunicationsPath(slug: string): string {
 
 export function buildOrgAdminCheckoutRecoveryPath(slug: string): string {
 	return `/org/${slug}/admin/checkout-recovery`;
+}
+
+export function buildOrgAdminCustomerPerformersPath(slug: string): string {
+	return `/org/${slug}/admin/customers/performers`;
 }
 
 export function buildOrgCheckoutRecoveryPath(

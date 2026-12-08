@@ -138,7 +138,9 @@ export class CustomerRegistrationLegacyHelper {
 			organization,
 			festivals,
 		] = await Promise.all([
-			this.repository.listChildren(session.organizationId, session.customerId),
+			this.repository.listChildren(session.organizationId, session.customerId, {
+				includeArchived: true,
+			}),
 			this.deps.commerce.listClassEntitlements({
 				organizationId: session.organizationId,
 				parentCustomerId: session.customerId,

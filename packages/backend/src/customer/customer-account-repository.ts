@@ -7,6 +7,7 @@ import type {
 
 export type {
 	ApplyCustomerProfileInput,
+	ChildArchiveBlockers,
 	CreateChildWithAgeSnapshotInput,
 	CustomerAccountIntegrationRecord,
 	CustomerOAuthStateRecord,
@@ -19,6 +20,7 @@ export type {
 	CustomerStaffAccessConsentRecord,
 	FestivalCustomerRecord,
 	JoinedSessionCustomerIntegration,
+	ListChildrenOptions,
 } from "../domains/customer-identity/index.js";
 
 export interface CustomerAccountRepository

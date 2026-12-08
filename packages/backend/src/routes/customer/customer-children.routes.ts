@@ -1,6 +1,7 @@
 import {
 	CreateCustomerChildInputSchema,
 	RefreshCustomerChildAgeSnapshotInputSchema,
+	UpdateCustomerChildInputSchema,
 } from "@festival/common";
 import { type Context, Hono } from "hono";
 import { getCookie } from "hono/cookie";
@@ -31,6 +32,13 @@ export const CUSTOMER_CHILDREN_ROUTE_SECURITY = [
 	defineRouteSecurity({
 		method: "POST",
 		path: "/children",
+		authenticationClass: "customer",
+		csrfRequired: true,
+		browserAllowed: true,
+	}),
+	defineRouteSecurity({
+		method: "PATCH",
+		path: "/children/:childId",
 		authenticationClass: "customer",
 		csrfRequired: true,
 		browserAllowed: true,
@@ -116,6 +124,29 @@ async function createChildHandler(
 	}
 }
 
+async function updateChildDisplayNameHandler(
+	c: ChildrenContext,
+	service: CustomerAccountService | undefined,
+	body: unknown,
+) {
+	try {
+		assertNoBearerPrincipal(c.req.header("Authorization"));
+		const accountService = requireCustomerAccountService(service);
+		return c.json(
+			await accountService.updateChildDisplayName(
+				requireOrganizationSlug(c),
+				getCookie(c, CUSTOMER_SESSION_COOKIE),
+				c.req.header("X-CSRF-Token"),
+				c.req.header("Origin"),
+				requireChildId(c),
+				body,
+			),
+		);
+	} catch (error) {
+		return toJsonError(c, error);
+	}
+}
+
 async function refreshChildAgeSnapshotHandler(
 	c: ChildrenContext,
 	service: CustomerAccountService | undefined,
@@ -161,6 +192,17 @@ export function buildCustomerChildrenRoutes(
 			guardChildren,
 			jsonValidator(CreateCustomerChildInputSchema),
 			(c) => createChildHandler(c, customerAccountService, c.req.valid("json")),
+		)
+		.patch(
+			"/children/:childId",
+			guardChildAgeSnapshot,
+			jsonValidator(UpdateCustomerChildInputSchema),
+			(c) =>
+				updateChildDisplayNameHandler(
+					c,
+					customerAccountService,
+					c.req.valid("json"),
+				),
 		)
 		.post(
 			"/children/:childId/age-snapshot",

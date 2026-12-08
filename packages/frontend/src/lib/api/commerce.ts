@@ -16,6 +16,9 @@ export type {
 	AdminCheckoutIntent,
 	AdminCheckoutIntentListResponse,
 	AdminCheckoutRecoveryResult,
+	AdminCustomerChildItem,
+	AdminCustomerChildResponse,
+	AdminCustomerChildrenResponse,
 	AdminCustomerSearchResponse,
 	AdminEntitlementOperationsResponse,
 	AdminEntitlementReconcileResponse,
@@ -439,6 +442,53 @@ export async function searchAdminCustomers(
 		(await resolvedAdmin(idToken)).customers,
 		query ? { param, query: { query } } : { param },
 	);
+}
+
+export async function getAdminCustomerChildren(
+	slug: string,
+	customerId: string,
+	idToken?: string,
+): Promise<C.AdminCustomerChildrenResponse> {
+	const ep = (await resolvedAdmin(idToken)).customers[":customerId"].children;
+	return rpcGet<C.AdminCustomerChildrenResponse>()(ep, {
+		param: { slug: enc(slug), customerId: enc(customerId) },
+	});
+}
+
+export async function archiveAdminCustomerChild(
+	slug: string,
+	customerId: string,
+	childId: string,
+	idToken?: string,
+): Promise<C.AdminCustomerChildResponse> {
+	const ep = (await resolvedAdmin(idToken)).customers[":customerId"].children[
+		":childId"
+	].archive;
+	return rpcPost<C.AdminCustomerChildResponse>()(ep, {
+		param: {
+			slug: enc(slug),
+			customerId: enc(customerId),
+			childId: enc(childId),
+		},
+	});
+}
+
+export async function unarchiveAdminCustomerChild(
+	slug: string,
+	customerId: string,
+	childId: string,
+	idToken?: string,
+): Promise<C.AdminCustomerChildResponse> {
+	const ep = (await resolvedAdmin(idToken)).customers[":customerId"].children[
+		":childId"
+	].unarchive;
+	return rpcPost<C.AdminCustomerChildResponse>()(ep, {
+		param: {
+			slug: enc(slug),
+			customerId: enc(customerId),
+			childId: enc(childId),
+		},
+	});
 }
 
 export async function getAdminCustomerCheckoutIntents(
