@@ -1,5 +1,9 @@
 import { resolve4, resolve6 } from "node:dns/promises";
-import { Agent, request as httpsRequest } from "node:https";
+import {
+	Agent,
+	request as httpsRequest,
+	type RequestOptions,
+} from "node:https";
 import { BlockList, isIP } from "node:net";
 import { AppError } from "@festival/common";
 import { BoundedAsyncCache } from "../lib/bounded-async-cache.js";
@@ -20,6 +24,40 @@ function isConnectFallbackError(error: unknown): boolean {
 	if (!error || typeof error !== "object") return false;
 	const code = (error as NodeJS.ErrnoException).code;
 	return typeof code === "string" && CONNECT_FALLBACK_CODES.has(code);
+}
+
+export const CUSTOMER_ACCOUNT_TLS_OPTIONS = {
+	minVersion: "TLSv1.3",
+	ecdhCurve: "X25519MLKEM768:X25519:P-256:P-384",
+} as const satisfies Pick<RequestOptions, "minVersion" | "ecdhCurve">;
+
+export interface CustomerAccountHttpsRequestParams {
+	url: URL;
+	answer: DnsAnswer;
+	agent: Agent;
+	headers: Record<string, string>;
+	signal: AbortSignal;
+	method?: string;
+	pqTlsEnabled?: boolean;
+}
+
+export function buildCustomerAccountRequestOptions(
+	params: CustomerAccountHttpsRequestParams,
+): RequestOptions {
+	return {
+		hostname: params.answer.address,
+		family: params.answer.family,
+		port: 443,
+		servername: params.url.hostname,
+		path: `${params.url.pathname}${params.url.search}`,
+		method: params.method ?? "GET",
+		headers: params.headers,
+		agent: params.agent,
+		signal: params.signal,
+		// Defense-in-depth: when PQ TLS is enabled, repeat TLS constraints alongside
+		// the lease Agent options so direct request construction cannot weaken them.
+		...(params.pqTlsEnabled ? CUSTOMER_ACCOUNT_TLS_OPTIONS : {}),
+	};
 }
 
 export class CustomerAccountUpstreamError extends AppError {
@@ -121,6 +159,7 @@ export interface CustomerAccountTransportOptions {
 	dnsTtlMs?: number;
 	maxEntryBytes?: number;
 	maxTotalBytes?: number;
+	pqTlsEnabled?: boolean;
 }
 
 const blocked = new BlockList();
@@ -199,6 +238,7 @@ async function defaultRequester(
 	answer: DnsAnswer,
 	agent: Agent,
 	init?: RequestInit,
+	pqTlsEnabled = false,
 ): Promise<CustomerAccountRawResponse> {
 	return new Promise((resolve, reject) => {
 		const headers: Record<string, string> = {};
@@ -224,17 +264,15 @@ async function defaultRequester(
 			? AbortSignal.any([init.signal, timeout])
 			: timeout;
 		const request = httpsRequest(
-			{
-				hostname: answer.address,
-				family: answer.family,
-				port: 443,
-				servername: url.hostname,
-				path: `${url.pathname}${url.search}`,
-				method: init?.method ?? "GET",
-				headers,
+			buildCustomerAccountRequestOptions({
+				url,
+				answer,
 				agent,
+				headers,
 				signal,
-			},
+				method: init?.method,
+				pqTlsEnabled,
+			}),
 			(response) => {
 				resolve({
 					status: response.statusCode ?? 0,
@@ -254,11 +292,16 @@ export class CustomerAccountTransport {
 	private resolver: CustomerAccountResolver;
 	private requester: CustomerAccountRequester;
 	private dnsTtlMs: number;
+	private pqTlsEnabled: boolean;
 	private dns: BoundedAsyncCache<string, DnsLease>;
 
 	constructor(options: CustomerAccountTransportOptions = {}) {
 		this.resolver = options.resolver ?? defaultResolver;
-		this.requester = options.requester ?? defaultRequester;
+		this.pqTlsEnabled = options.pqTlsEnabled ?? false;
+		this.requester =
+			options.requester ??
+			((url, answer, agent, init) =>
+				defaultRequester(url, answer, agent, init, this.pqTlsEnabled));
 		this.dnsTtlMs = options.dnsTtlMs ?? 60_000;
 		this.dns = new BoundedAsyncCache({
 			maxEntries: options.dnsMaxEntries ?? 1_024,
@@ -344,7 +387,11 @@ export class CustomerAccountTransport {
 			return {
 				value: {
 					answers,
-					agent: new Agent({ keepAlive: true }),
+					agent: new Agent({
+						keepAlive: true,
+						// Defense-in-depth: also enforced on per-request options when enabled.
+						...(this.pqTlsEnabled ? CUSTOMER_ACCOUNT_TLS_OPTIONS : {}),
+					}),
 					next: 0,
 					activeRequests: 0,
 					retired: false,

@@ -16,6 +16,8 @@ const originalDbPort = process.env.DB_PORT;
 const originalDatabase = process.env.DATABASE;
 const originalDbSsl = process.env.DB_SSL;
 const originalDbPoolMax = process.env.DB_POOL_MAX;
+const originalCustomerAccountPqTlsEnabled =
+	process.env.CUSTOMER_ACCOUNT_PQ_TLS_ENABLED;
 
 function restoreEnv(key: string, value: string | undefined) {
 	if (value === undefined) {
@@ -42,6 +44,10 @@ afterEach(() => {
 	restoreEnv("DATABASE", originalDatabase);
 	restoreEnv("DB_SSL", originalDbSsl);
 	restoreEnv("DB_POOL_MAX", originalDbPoolMax);
+	restoreEnv(
+		"CUSTOMER_ACCOUNT_PQ_TLS_ENABLED",
+		originalCustomerAccountPqTlsEnabled,
+	);
 });
 
 describe("loadEnv Shopify mutation audit path", () => {
@@ -179,5 +185,20 @@ describe("loadEnv databasePoolMax", () => {
 		process.env.DB_POOL_MAX = "not-a-number";
 
 		expect(loadTestEnv).toThrow("Invalid DB_POOL_MAX value: not-a-number");
+	});
+});
+
+describe("loadEnv customerAccountPqTlsEnabled", () => {
+	it("defaults to false when unset or not strictly true", () => {
+		delete process.env.CUSTOMER_ACCOUNT_PQ_TLS_ENABLED;
+		expect(loadTestEnv().customerAccountPqTlsEnabled).toBe(false);
+
+		process.env.CUSTOMER_ACCOUNT_PQ_TLS_ENABLED = "false";
+		expect(loadTestEnv().customerAccountPqTlsEnabled).toBe(false);
+	});
+
+	it("enables PQ TLS egress when CUSTOMER_ACCOUNT_PQ_TLS_ENABLED is true", () => {
+		process.env.CUSTOMER_ACCOUNT_PQ_TLS_ENABLED = "true";
+		expect(loadTestEnv().customerAccountPqTlsEnabled).toBe(true);
 	});
 });

@@ -7,6 +7,7 @@ import { readSafeResource } from "../lib/readSafeResource.js";
 import {
 	buildFestivalAdminClassesPath,
 	buildFestivalAdminRoomAssignmentsPath,
+	buildFestivalAdminSchedulingPath,
 	buildFestivalRegistrarLookupPath,
 	buildOrgBillingPath,
 	buildOrgCommunicationsPath,
@@ -108,6 +109,28 @@ export function FestivalAdminDashboardPage(props: {
 							<strong>Room assignments</strong>
 							<span>
 								Assign adjudicators and eligible classes by festival day.
+							</span>
+						</button>
+						<button
+							type="button"
+							class="admin-workflow-card"
+							data-preload-path={buildFestivalAdminSchedulingPath(
+								props.slug,
+								props.festivalSlug,
+							)}
+							onClick={() =>
+								props.app.navigate(
+									buildFestivalAdminSchedulingPath(
+										props.slug,
+										props.festivalSlug,
+									),
+								)
+							}
+						>
+							<strong>Scheduling</strong>
+							<span>
+								Export eligible Solo &amp; Concerto rosters, dry-run assignment
+								CSVs, and publish schedule versions.
 							</span>
 						</button>
 						<button
