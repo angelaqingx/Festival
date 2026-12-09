@@ -461,6 +461,64 @@ describe("migrate runner postgres integration tests", () => {
 		);
 	}
 
+	for (const mismatch of [
+		"a missing canonical archive file",
+		"a modified canonical archive file",
+	]) {
+		integrationTest(
+			`refuses performer migration reconciliation with ${mismatch}`,
+			async () => {
+				const schema = createTestSchemaName("it_mig_canonical");
+				const dir = createTempDir("mig-canonical-");
+				try {
+					await initializePerformerMigrationHistory(schema, dir, true);
+					if (mismatch === "a missing canonical archive file") {
+						rmSync(join(dir, archiveMigration));
+					} else {
+						writeFileSync(
+							join(dir, archiveMigration),
+							"ALTER TABLE orgs.festival_children ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;\n-- modified\n",
+							"utf8",
+						);
+					}
+					const ledger = await readPerformerMigrationLedger(schema);
+					await expect(
+						runMigrations({ schema, migrationsDir: dir }),
+					).rejects.toThrow(/both exact canonical migration files/i);
+					expect(await readPerformerMigrationLedger(schema)).toEqual(ledger);
+				} finally {
+					rmSync(dir, { recursive: true, force: true });
+				}
+			},
+		);
+	}
+
+	integrationTest(
+		"rolls back legacy archive ledger relocation when name-parts SQL fails mid-transaction",
+		async () => {
+			const schema = createTestSchemaName("it_mig_rollback");
+			const dir = createTempDir("mig-rollback-");
+			try {
+				await initializePerformerMigrationHistory(schema, dir, true);
+				const ledger = await readPerformerMigrationLedger(schema);
+				await sql.unsafe(`DROP TABLE ${schema}.festival_children`);
+				await expect(
+					runMigrations({ schema, migrationsDir: dir }),
+				).rejects.toThrow(/festival_children/i);
+				const afterLedger = await readPerformerMigrationLedger(schema);
+				expect(afterLedger).toEqual(ledger);
+				expect(afterLedger).toHaveLength(1);
+				expect(afterLedger[0]).toMatchObject({
+					version: "20261207000000",
+					filename: legacyArchiveMigration,
+					checksum: deployedArchiveChecksum,
+				});
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		},
+	);
+
 	integrationTest(
 		"fresh run applies migrations and records SHA-256 checksums",
 		async () => {

@@ -418,6 +418,30 @@ describe("customer child rename, archive, unarchive, and caller enforcement", ()
 		expect(accountRepo.profileAccessAudits.length).toBeGreaterThanOrEqual(4);
 	});
 
+	it("returns 404 without recording an access audit when archiving a nonexistent child", async () => {
+		const { org, customer, accountRepo, accountService } =
+			await createServiceFixture();
+
+		await accountRepo.recordStaffAccessConsent({
+			organizationId: org.id,
+			customerId: customer.id,
+			privacyNoticeVersion: CUSTOMER_STAFF_ACCESS_PRIVACY_NOTICE_VERSION,
+			consentedAtIso: NOW.toISOString(),
+		});
+
+		await expectAppErrorStatus(
+			accountService.archiveAdminCustomerChild(
+				org.id,
+				customer.id,
+				"child_missing",
+				"admin-1",
+			),
+			404,
+			"Child not found.",
+		);
+		expect(accountRepo.profileAccessAudits).toHaveLength(0);
+	});
+
 	it("rejects archived child across refreshAge, waitlist join, eligibility, checkout validation, restart, and age-requirement checks", async () => {
 		const {
 			org,

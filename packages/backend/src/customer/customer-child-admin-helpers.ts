@@ -115,6 +115,11 @@ export async function archiveAdminCustomerChildHelper(
 	actorUid: string,
 ): Promise<AdminCustomerChildResponse> {
 	await requireAdminCustomer(repository, organizationId, customerId);
+	// Verify child exists before recording an access audit so 404 probes do not pollute audit logs.
+	const child = await repository.findChild(organizationId, customerId, childId);
+	if (!child) {
+		throw new AppError("Child not found.", 404);
+	}
 	await recordAdminChildAccessAudit(
 		repository,
 		organizationId,
