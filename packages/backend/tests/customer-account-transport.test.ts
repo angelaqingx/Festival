@@ -11,6 +11,17 @@ import {
 	isGlobalAddress,
 } from "../src/customer/customer-account-transport.js";
 
+const DUAL_STACK_ANSWERS: DnsAnswer[] = [
+	{ address: "2606:4700:4700::1111", family: 6, ttlSeconds: 60 },
+	{ address: "1.1.1.1", family: 4, ttlSeconds: 60 },
+];
+
+function errno(code: string): NodeJS.ErrnoException {
+	const err = new Error(`connect ${code}`) as NodeJS.ErrnoException;
+	err.code = code;
+	return err;
+}
+
 function raw(value: unknown): CustomerAccountRawResponse {
 	const bytes = Buffer.from(JSON.stringify(value));
 	return {
@@ -333,6 +344,67 @@ describe("CustomerAccountTransport", () => {
 			{ address: "2606:4700:4700::1111", family: 6 },
 			{ address: "1.1.1.1", family: 4 },
 		]);
+	});
+
+	it("does not fall back on non-connect errors", async () => {
+		const tried: string[] = [];
+		const err = errno("ECONNRESET");
+		const transport = new CustomerAccountTransport({
+			resolver: async () => DUAL_STACK_ANSWERS,
+			requester: async (_url, answer) => {
+				tried.push(answer.address);
+				throw err;
+			},
+		});
+		await expect(
+			transport.json(
+				new URL("https://store.example.com/metadata"),
+				"store.example.com",
+			),
+		).rejects.toBe(err);
+		expect(tried).toEqual(["2606:4700:4700::1111"]);
+	});
+
+	it("halts fallback when AbortSignal is aborted during an attempt", async () => {
+		const tried: string[] = [];
+		const controller = new AbortController();
+		const err = errno("ECONNREFUSED");
+		const transport = new CustomerAccountTransport({
+			resolver: async () => DUAL_STACK_ANSWERS,
+			requester: async (_url, answer) => {
+				tried.push(answer.address);
+				controller.abort();
+				throw err;
+			},
+		});
+		await expect(
+			transport.json(
+				new URL("https://store.example.com/metadata"),
+				"store.example.com",
+				{ signal: controller.signal },
+			),
+		).rejects.toBe(err);
+		expect(tried).toEqual(["2606:4700:4700::1111"]);
+	});
+
+	it("rethrows the final connect error when all answers are exhausted", async () => {
+		const tried: string[] = [];
+		const firstErr = errno("ECONNREFUSED");
+		const secondErr = errno("ETIMEDOUT");
+		const transport = new CustomerAccountTransport({
+			resolver: async () => DUAL_STACK_ANSWERS,
+			requester: async (_url, answer) => {
+				tried.push(answer.address);
+				throw answer.family === 6 ? firstErr : secondErr;
+			},
+		});
+		await expect(
+			transport.json(
+				new URL("https://store.example.com/metadata"),
+				"store.example.com",
+			),
+		).rejects.toBe(secondErr);
+		expect(tried).toEqual(["2606:4700:4700::1111", "1.1.1.1"]);
 	});
 
 	it("uses runtime-default TLS on lease HTTPS agents when pqTlsEnabled is omitted or false", async () => {
