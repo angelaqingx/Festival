@@ -49,9 +49,13 @@ export class ShopifyMembershipCheckoutClient
 			`mutation FestivalCreateCart($input: CartInput!) { cartCreate(input: $input) { cart { id } userErrors { message } warnings { message } } }`,
 			{
 				input: {
-					lines: input.lines ?? [
-						{ merchandiseId: input.shopifyVariantGid ?? "", quantity: 1 },
-					],
+					lines: input.lines
+						? input.lines.map((line) => ({
+								merchandiseId: line.merchandiseId,
+								quantity: line.quantity,
+								...(line.attributes ? { attributes: line.attributes } : {}),
+							}))
+						: [{ merchandiseId: input.shopifyVariantGid ?? "", quantity: 1 }],
 					attributes: [
 						{ key: "festival_checkout_intent_id", value: input.correlationId },
 					],

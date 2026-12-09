@@ -301,6 +301,36 @@ describe("CustomerAccountTransport", () => {
 			),
 		).rejects.toThrow("too large");
 	});
+
+	it("falls back to remaining validated answers on pre-response connect errors", async () => {
+		const tried: Array<{ address: string; family: 4 | 6 }> = [];
+		const transport = new CustomerAccountTransport({
+			resolver: async () => [
+				{ address: "2606:4700:4700::1111", family: 6, ttlSeconds: 60 },
+				{ address: "1.1.1.1", family: 4, ttlSeconds: 60 },
+			],
+			requester: async (_url, answer) => {
+				tried.push({ address: answer.address, family: answer.family });
+				if (answer.family === 6) {
+					const err = new Error(
+						"connect ECONNREFUSED 2606:4700:4700::1111:443",
+					) as NodeJS.ErrnoException;
+					err.code = "ECONNREFUSED";
+					throw err;
+				}
+				return raw({ ok: true });
+			},
+		});
+		const result = await transport.json(
+			new URL("https://store.example.com/metadata"),
+			"store.example.com",
+		);
+		expect(result).toEqual({ ok: true });
+		expect(tried).toEqual([
+			{ address: "2606:4700:4700::1111", family: 6 },
+			{ address: "1.1.1.1", family: 4 },
+		]);
+	});
 });
 
 describe("BoundedAsyncCache", () => {

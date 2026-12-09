@@ -8,6 +8,19 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const DEFAULT_ENTRY_BYTES = 256 * 1024;
 const DEFAULT_TOTAL_BYTES = 4 * 1024 * 1024;
+const CONNECT_FALLBACK_CODES = new Set([
+	"ECONNREFUSED",
+	"ENETUNREACH",
+	"EHOSTUNREACH",
+	"EADDRNOTAVAIL",
+	"ETIMEDOUT",
+]);
+
+function isConnectFallbackError(error: unknown): boolean {
+	if (!error || typeof error !== "object") return false;
+	const code = (error as NodeJS.ErrnoException).code;
+	return typeof code === "string" && CONNECT_FALLBACK_CODES.has(code);
+}
 
 export class CustomerAccountUpstreamError extends AppError {
 	constructor(
@@ -360,6 +373,33 @@ export class CustomerAccountTransport {
 		});
 	}
 
+	private async requestWithFallback(
+		url: URL,
+		lease: DnsLease,
+		init?: RequestInit,
+	): Promise<CustomerAccountRawResponse> {
+		const count = lease.answers.length;
+		if (count === 0) throw new Error("Unsafe Customer Account DNS response.");
+		const start = lease.next++ % count;
+		let lastError: unknown;
+		for (let offset = 0; offset < count; offset++) {
+			const answer = lease.answers[(start + offset) % count];
+			if (!answer) throw new Error("Unsafe Customer Account DNS response.");
+			try {
+				return await this.requester(url, answer, lease.agent, init);
+			} catch (error) {
+				if (
+					init?.signal?.aborted ||
+					offset + 1 >= count ||
+					!isConnectFallbackError(error)
+				)
+					throw error;
+				lastError = error;
+			}
+		}
+		throw lastError;
+	}
+
 	async json(url: URL, configuredDomain: string, init?: RequestInit) {
 		this.assertDestination(url, configuredDomain);
 		const signal = init?.signal;
@@ -373,9 +413,7 @@ export class CustomerAccountTransport {
 			 * body is streaming, so releasing at headers would reintroduce the rollover
 			 * race this lifecycle is designed to prevent.
 			 */
-			const answer = lease.answers[lease.next++ % lease.answers.length];
-			if (!answer) throw new Error("Unsafe Customer Account DNS response.");
-			const response = await this.requester(url, answer, lease.agent, init);
+			const response = await this.requestWithFallback(url, lease, init);
 			if (signal?.aborted) {
 				response.cancel?.();
 				signal.throwIfAborted();

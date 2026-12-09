@@ -1,4 +1,5 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
+import { createHash } from "node:crypto";
 import { InMemoryCheckoutRepository } from "../../../src/checkout/checkout-repository.js";
 import { InMemoryMembershipCommerceRepository } from "../../../src/commerce/membership-commerce-repository.js";
 import { InMemoryCustomerAccountRepository } from "../../../src/customer/in-memory-customer-account-repository.js";
@@ -188,6 +189,87 @@ describe("commerce-projection order projection and reconciliation services", () 
 		const rec = new ReconciliationService(commerce);
 		expect(() => rec.reconcile("org-1")).toThrow(
 			"Shopify order projection service is unavailable.",
+		);
+	});
+
+	it("records a 64-char lowercase hex SHA-256 payloadSha256 for reconciled orders", async () => {
+		const orgs = new InMemoryOrganizationRepository();
+		const org = await orgs.createOrganization({
+			name: "Hash Org",
+			slug: "hash-org",
+		});
+		const kr = makeKeyring();
+		await orgs.upsertShopifyIntegration({
+			organizationId: org.id,
+			storeDomain: "hash.myshopify.com",
+			clientId: "cid",
+			encryptedClientSecret: kr.encrypt("secret", {
+				organizationId: org.id,
+				purpose: SHOPIFY_CLIENT_SECRET_PURPOSE,
+			}),
+		});
+		await orgs.updateShopifyVerification({
+			organizationId: org.id,
+			verificationStatus: "ok",
+			verifiedShopGid: "gid://shopify/Shop/2",
+			verifiedShopDomain: "hash.myshopify.com",
+			grantedScopes: ["read_orders"],
+			capabilities: {
+				read_products: "missing",
+				write_products: "missing",
+				write_inventory: "missing",
+				read_orders: "granted",
+				write_orders: "disabled",
+			},
+			verifiedAtIso: "2026-09-01T00:00:00.000Z",
+			lastTestedAtIso: "2026-09-01T00:00:00.000Z",
+		});
+
+		const checkout = new InMemoryCheckoutRepository();
+		const customers = new InMemoryCustomerAccountRepository();
+		const commerce = new InMemoryMembershipCommerceRepository(orgs, checkout);
+		const recordDeliverySpy = spyOn(commerce, "recordDelivery");
+
+		const orderGid = "gid://shopify/Order/999001";
+		const paidOrder: ShopifyPaidOrder = {
+			id: orderGid,
+			fullyPaid: true,
+			fullyPaidAtIso: "2026-09-01T12:00:00.000Z",
+			currencyCode: "USD",
+			customerGid: "gid://shopify/Customer/99",
+			customerEmail: "hash@example.com",
+			customAttributes: [],
+			lineItems: [],
+		};
+
+		const projectionService = new ShopifyOrderProjectionService(
+			orgs,
+			checkout,
+			commerce,
+			{
+				readPaidOrderByGid: async () => ({
+					value: paidOrder,
+					requestId: "req-ord-hash",
+				}),
+				listPaidOrdersSince: async () => ({
+					value: [paidOrder],
+					requestId: "req-list-hash",
+				}),
+				readOrderCustomerProfileByGid: async () => ({ value: null }),
+			},
+			kr,
+			customers,
+			() => new Date("2026-09-01T12:01:00.000Z"),
+		);
+
+		const rec = new ReconciliationService(commerce, projectionService);
+		await rec.reconcile(org.id);
+
+		expect(recordDeliverySpy).toHaveBeenCalledTimes(1);
+		const callInput = recordDeliverySpy.mock.calls[0]?.[0];
+		expect(callInput?.payloadSha256).toMatch(/^[0-9a-f]{64}$/);
+		expect(callInput?.payloadSha256).toBe(
+			createHash("sha256").update(orderGid).digest("hex"),
 		);
 	});
 });

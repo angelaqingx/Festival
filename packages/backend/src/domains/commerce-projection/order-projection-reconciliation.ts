@@ -11,9 +11,9 @@ import {
 	nowIso,
 	type ProcessingResult,
 	reconciliationFailureCategory,
+	reconciliationPayloadSha256,
 	reconciliationWebhookId,
 	SHOPIFY_API_VERSION,
-	safeOrderHash,
 } from "./order-projection-helpers.js";
 import type { ShopifyPaidOrder } from "./shopify-types.js";
 import type { ShopifyWebhookDeliveryRepository } from "./webhook-delivery-repository.js";
@@ -196,7 +196,7 @@ async function recordReconciledOrderDelivery(
 		topic: "orders/paid",
 		apiVersion: SHOPIFY_API_VERSION,
 		shopifyOrderGid,
-		payloadSha256: safeOrderHash(shopifyOrderGid),
+		payloadSha256: reconciliationPayloadSha256(shopifyOrderGid),
 		receivedAtIso: nowIso(deps.now),
 	});
 	if (!recorded || recorded.kind === "conflict") {
