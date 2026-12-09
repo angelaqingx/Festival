@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js";
+import { Show } from "solid-js";
 import { Button } from "../../components/Button.js";
 import { FestivalPieceEditor } from "../../components/FestivalPieceEditor.js";
 import { FestivalRegistrationCartView } from "../../components/FestivalRegistrationCartView.js";
@@ -7,14 +7,11 @@ import { FestivalRegistrationPerformanceOptions } from "../../components/Festiva
 import { FestivalWaitlistCard } from "../../components/FestivalWaitlistCard.js";
 import { customerFestivalRegistrationSignInPath } from "../../lib/api.js";
 import {
-	buildFestivalCartPath,
-	buildFestivalRegistrationClassPath,
-} from "../../lib/routes.js";
-import {
 	doesClassRequireConcerto,
 	formatTotalDuration,
 	normalizeMaxPieces,
 } from "../../pages/festivalRegistrationHelpers.js";
+import { FestivalClassResultsTable } from "./FestivalClassResultsTable.js";
 import type {
 	FestivalClassRegistrationPageProps,
 	FestivalRegistrationPageState,
@@ -69,130 +66,6 @@ export function FestivalRegistrationCartSection(props: RegistrationViewProps) {
 	);
 }
 
-function ClassRowActionButton(props: {
-	page: FestivalClassRegistrationPageProps;
-	state: FestivalRegistrationPageState;
-	classId: string;
-}) {
-	const { page, state } = props;
-	const rowStatus = () => state.status(props.classId);
-	return (
-		<Show
-			when={rowStatus() === "In cart"}
-			fallback={
-				<Show
-					when={rowStatus() === "Purchased"}
-					fallback={
-						<Show
-							when={state.classOptionEligibility.isWaitlist(props.classId)}
-							fallback={
-								<Button
-									type="button"
-									disabled={
-										state.isRegistrationBlocked() ||
-										!state.classOptionEligibility.isEligible(props.classId) ||
-										state.options.classesLoading()
-									}
-									onClick={() =>
-										page.app.navigate(
-											buildFestivalRegistrationClassPath(
-												page.slug,
-												page.festivalSlug,
-												props.classId,
-											),
-										)
-									}
-								>
-									Register
-								</Button>
-							}
-						>
-							<Button
-								type="button"
-								variant="secondary"
-								onClick={() => state.openWaitlist(props.classId)}
-							>
-								Join Waitlist
-							</Button>
-						</Show>
-					}
-				>
-					<Button
-						type="button"
-						variant="secondary"
-						onClick={() =>
-							page.app.navigate(`/org/${page.slug}/account/classes`)
-						}
-					>
-						View registration
-					</Button>
-				</Show>
-			}
-		>
-			<Button
-				type="button"
-				variant="secondary"
-				onClick={() =>
-					page.app.navigate(buildFestivalCartPath(page.slug, page.festivalSlug))
-				}
-			>
-				View cart
-			</Button>
-		</Show>
-	);
-}
-
-function WorkspaceClassRow(props: {
-	page: FestivalClassRegistrationPageProps;
-	state: FestivalRegistrationPageState;
-	cls: FestivalRegistrationPageState["eligibleClasses"] extends () => (infer T)[]
-		? T
-		: never;
-}) {
-	const { state, cls } = props;
-	const rowStatus = () => state.status(cls.id);
-	return (
-		<article class="parent-list-row">
-			<div class="parent-row-main">
-				<div class="parent-row-heading">
-					<h3>{cls.displayName}</h3>
-					<span
-						class={`parent-badge ${rowStatus() === "Available" ? "parent-status-available" : rowStatus() === "Waitlist" ? "parent-status-waitlist" : "parent-status-neutral"}`}
-					>
-						{rowStatus()}
-					</span>
-				</div>
-				<p>
-					Ages {cls.minimumAge}–{cls.maximumAge} · Up to{" "}
-					{cls.maximumPerformancePieces}{" "}
-					{cls.maximumPerformancePieces === 1 ? "piece" : "pieces"} ·{" "}
-					{cls.performanceMinutes} minutes
-				</p>
-				<Show
-					when={
-						!state.classOptionEligibility.isEligible(cls.id) &&
-						rowStatus() !== "In cart" &&
-						rowStatus() !== "Purchased" &&
-						rowStatus() !== "Waitlist"
-					}
-				>
-					<p class="muted">
-						{state.classOptionEligibility.selectedReason(cls.id)}
-					</p>
-				</Show>
-			</div>
-			<div class="parent-row-actions">
-				<strong>${cls.price}</strong>
-				<ClassRowActionButton
-					page={props.page}
-					state={state}
-					classId={cls.id}
-				/>
-			</div>
-		</article>
-	);
-}
-
 export function FestivalRegistrationWorkspaceView(
 	props: RegistrationViewProps,
 ) {
@@ -225,20 +98,20 @@ export function FestivalRegistrationWorkspaceView(
 						Retry eligibility
 					</Button>
 				</Show>
-				<section class="parent-panel">
-					<For each={state.eligibleClasses()}>
-						{(cls) => <WorkspaceClassRow page={page} state={state} cls={cls} />}
-					</For>
-					<Show
-						when={
-							!state.options.classesLoading() &&
-							!state.options.classesError() &&
-							state.eligibleClasses().length === 0
-						}
-					>
+				<Show when={state.eligibleClasses().length > 0}>
+					<FestivalClassResultsTable page={page} state={state} />
+				</Show>
+				<Show
+					when={
+						!state.options.classesLoading() &&
+						!state.options.classesError() &&
+						state.eligibleClasses().length === 0
+					}
+				>
+					<section class="parent-panel">
 						<p>No age-appropriate classes are available for this selection.</p>
-					</Show>
-				</section>
+					</section>
+				</Show>
 			</Show>
 			<p class="parent-note">
 				Class availability is checked again at checkout. Adding a class does not

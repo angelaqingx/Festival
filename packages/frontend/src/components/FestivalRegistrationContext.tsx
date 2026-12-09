@@ -165,9 +165,16 @@ export function FestivalRegistrationContext(input: {
 								type="date"
 								value={birthdayDraft()}
 								onInput={(event) => setBirthdayDraft(event.currentTarget.value)}
+								aria-describedby="age-verification-birthdate-hint"
 								required
 							/>
 						</label>
+						<small
+							id="age-verification-birthdate-hint"
+							class="parent-field-hint"
+						>
+							mm/dd/yyyy
+						</small>
 						<Button type="submit" disabled={isRefreshingSnapshot()}>
 							{isRefreshingSnapshot() ? "Verifying…" : "Confirm Birthdate"}
 						</Button>
