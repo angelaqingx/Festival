@@ -1,7 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import type { Agent } from "node:https";
+import { Agent } from "node:https";
+import { createSecureContext } from "node:tls";
 import { BoundedAsyncCache } from "../src/customer/bounded-async-cache.js";
 import {
+	buildCustomerAccountRequestOptions,
+	CUSTOMER_ACCOUNT_TLS_OPTIONS,
 	type CustomerAccountRawResponse,
 	CustomerAccountTransport,
 	type DnsAnswer,
@@ -300,6 +303,121 @@ describe("CustomerAccountTransport", () => {
 				"store.example.com",
 			),
 		).rejects.toThrow("too large");
+	});
+
+	it("uses runtime-default TLS on lease HTTPS agents when pqTlsEnabled is omitted or false", async () => {
+		let defaultAgent: Agent | undefined;
+		let disabledAgent: Agent | undefined;
+		const defaultTransport = new CustomerAccountTransport({
+			resolver: async () => [{ address: "8.8.8.8", family: 4, ttlSeconds: 60 }],
+			requester: async (_url, _answer, agent) => {
+				defaultAgent = agent;
+				return raw({ ok: true });
+			},
+		});
+		const disabledTransport = new CustomerAccountTransport({
+			pqTlsEnabled: false,
+			resolver: async () => [{ address: "8.8.8.8", family: 4, ttlSeconds: 60 }],
+			requester: async (_url, _answer, agent) => {
+				disabledAgent = agent;
+				return raw({ ok: true });
+			},
+		});
+		const url = new URL("https://store.example.com/metadata");
+		await defaultTransport.json(url, "store.example.com");
+		await disabledTransport.json(url, "store.example.com");
+		expect(defaultAgent?.options.keepAlive).toBe(true);
+		expect(defaultAgent?.options.minVersion).toBeUndefined();
+		expect(defaultAgent?.options.ecdhCurve).toBeUndefined();
+		expect(disabledAgent?.options.keepAlive).toBe(true);
+		expect(disabledAgent?.options.minVersion).toBeUndefined();
+		expect(disabledAgent?.options.ecdhCurve).toBeUndefined();
+	});
+
+	it("enforces TLS 1.3 and hybrid PQ key exchange on lease HTTPS agents when pqTlsEnabled is true", async () => {
+		let capturedAgent: Agent | undefined;
+		const transport = new CustomerAccountTransport({
+			pqTlsEnabled: true,
+			resolver: async () => [{ address: "8.8.8.8", family: 4, ttlSeconds: 60 }],
+			requester: async (_url, _answer, agent) => {
+				capturedAgent = agent;
+				return raw({ ok: true });
+			},
+		});
+		await transport.json(
+			new URL("https://store.example.com/metadata"),
+			"store.example.com",
+		);
+		expect(capturedAgent?.options).toMatchObject({
+			keepAlive: true,
+			minVersion: "TLSv1.3",
+			ecdhCurve: "X25519MLKEM768:X25519:P-256:P-384",
+		});
+	});
+
+	it("leaves TLS constraints unset on HTTPS request options by default and enforces them when pqTlsEnabled is true", () => {
+		const agent = new Agent({
+			keepAlive: true,
+		});
+		const controller = new AbortController();
+		try {
+			const defaultOptions = buildCustomerAccountRequestOptions({
+				url: new URL("https://store.example.com/metadata?foo=bar"),
+				answer: { address: "8.8.8.8", family: 4, ttlSeconds: 60 },
+				agent,
+				headers: { host: "store.example.com" },
+				signal: controller.signal,
+				method: "POST",
+			});
+			expect(defaultOptions).toMatchObject({
+				hostname: "8.8.8.8",
+				family: 4,
+				port: 443,
+				servername: "store.example.com",
+				path: "/metadata?foo=bar",
+				method: "POST",
+				agent,
+				signal: controller.signal,
+			});
+			expect(defaultOptions.minVersion).toBeUndefined();
+			expect(defaultOptions.ecdhCurve).toBeUndefined();
+
+			const pqOptions = buildCustomerAccountRequestOptions({
+				url: new URL("https://store.example.com/metadata?foo=bar"),
+				answer: { address: "8.8.8.8", family: 4, ttlSeconds: 60 },
+				agent,
+				headers: { host: "store.example.com" },
+				signal: controller.signal,
+				method: "POST",
+				pqTlsEnabled: true,
+			});
+			expect(pqOptions).toMatchObject({
+				hostname: "8.8.8.8",
+				family: 4,
+				port: 443,
+				servername: "store.example.com",
+				path: "/metadata?foo=bar",
+				method: "POST",
+				agent,
+				signal: controller.signal,
+				minVersion: "TLSv1.3",
+				ecdhCurve: "X25519MLKEM768:X25519:P-256:P-384",
+			});
+		} finally {
+			agent.destroy();
+		}
+	});
+
+	it("accepts configured TLS options in the runtime TLS stack and rejects invalid curves", () => {
+		expect(() =>
+			createSecureContext(CUSTOMER_ACCOUNT_TLS_OPTIONS),
+		).not.toThrow();
+		expect(() =>
+			createSecureContext({
+				...CUSTOMER_ACCOUNT_TLS_OPTIONS,
+				ecdhCurve: "INVALID_CURVE_XYZ",
+			}),
+		).toThrow();
 	});
 });
 

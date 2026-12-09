@@ -138,6 +138,8 @@ Class-registration checkout, payment/refund handling, billing/reporting workflow
 
 Future implementations require their own route classification, least-privilege nginx exposure, abuse controls, secret/redaction tests, and issue #79 checklist evidence.
 
+For post-quantum cryptography readiness, crypto-agility posture, and deferred hybrid PQ TLS and key-rotation planning, see [docs/security/crypto-agility-pqc-roadmap.md](docs/security/crypto-agility-pqc-roadmap.md).
+
 ## Verification
 
 Repository verification covers `bun run format:check`, `bun run lint`, typechecks (`bun run build`), and `bun run test`. Backend SQL, schema, and PostgreSQL-fixture changes additionally require `bun run check:sql`; it is a standalone parameter-validation task and is not included in `bun run test`. Edge hardening, Compose port-binding, secret-rotation, single-tenant isolation, PromQL security alert rules, and isolated monitoring stack checks are verified in CI via [`.github/workflows/hardening-verify.yml`](.github/workflows/hardening-verify.yml) and [`.github/workflows/monitoring-verify.yml`](.github/workflows/monitoring-verify.yml).
