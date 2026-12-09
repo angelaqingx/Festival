@@ -49,6 +49,16 @@ describe("Customer children name entry", () => {
 		);
 	});
 
+	it("directs parents to an administrator for duplicate performer removal", async () => {
+		const page = await Bun.file("src/pages/CustomerChildrenPage.tsx").text();
+		const helper =
+			/Need to remove a duplicate performer\? Contact an administrator to\s+archive it\./;
+
+		expect(page).toMatch(/aria-label=\{`Edit \$\{child\.displayName\}`\}/);
+		expect(page).toMatch(helper);
+		expect(page.replace(helper, "")).not.toMatch(/\b(?:archive|restore)\b/i);
+	});
+
 	it("uses labeled fields and standard form gutters", async () => {
 		const page = await Bun.file("src/pages/CustomerChildrenPage.tsx").text();
 		const styles = await Bun.file("src/styles.css").text();

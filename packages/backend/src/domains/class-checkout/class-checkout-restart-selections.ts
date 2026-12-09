@@ -83,7 +83,9 @@ export async function loadRestartResources(
 			input.organizationId,
 			intentId,
 		) ?? Promise.resolve([]),
-		deps.customers.listChildren(input.organizationId, input.customerId),
+		deps.customers.listChildren(input.organizationId, input.customerId, {
+			includeArchived: true,
+		}),
 		festival
 			? deps.catalog.listFestivalClassConfigurations(
 					input.organizationId,
@@ -92,6 +94,15 @@ export async function loadRestartResources(
 				)
 			: Promise.resolve([]),
 	]);
+	const childById = new Map(children.map((c) => [c.id, c]));
+	for (const line of intentLines) {
+		if (line.childId && childById.get(line.childId)?.archivedAt != null) {
+			throw new AppError(
+				"Cannot restart checkout because a performer profile is archived.",
+				409,
+			);
+		}
+	}
 	const byLine = new Map(
 		snapshots.map((entry) => [entry.checkoutIntentLineId, entry]),
 	);
@@ -102,7 +113,7 @@ export async function loadRestartResources(
 		}),
 		lookups: {
 			intentLinesById: new Map(intentLines.map((line) => [line.id, line])),
-			childById: new Map(children.map((c) => [c.id, c])),
+			childById,
 			classById: new Map(classes.map((c) => [c.id, c])),
 		},
 	};

@@ -255,7 +255,7 @@ export function buildCanonicalPostgresSchemaSql(schema: string): string {
 		CREATE TABLE IF NOT EXISTS ${safeSchema}.festival_children (
 			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, parent_customer_id TEXT NOT NULL,
 			display_name TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL,
-			name_parts JSONB,
+			name_parts JSONB, archived_at TIMESTAMPTZ NULL,
 			UNIQUE (id, organization_id), UNIQUE (id, organization_id, parent_customer_id),
 			FOREIGN KEY (organization_id) REFERENCES ${safeSchema}.organizations (id) ON DELETE CASCADE,
 			FOREIGN KEY (parent_customer_id, organization_id) REFERENCES ${safeSchema}.festival_customers (id, organization_id) ON DELETE CASCADE
@@ -1084,7 +1084,7 @@ CREATE INDEX IF NOT EXISTS class_checkout_execution_events_intent_idx ON ${safeS
 		CREATE INDEX IF NOT EXISTS idx_festival_customers_org_name ON ${safeSchema}.festival_customers(organization_id,LOWER(name));
 		CREATE INDEX IF NOT EXISTS idx_festival_customers_org_email ON ${safeSchema}.festival_customers(organization_id,LOWER(email));
 		CREATE INDEX IF NOT EXISTS idx_festival_customers_org_phone ON ${safeSchema}.festival_customers(organization_id,phone);
-		CREATE UNIQUE INDEX IF NOT EXISTS idx_festival_children_parent_name ON ${safeSchema}.festival_children(organization_id, parent_customer_id, LOWER(display_name));
+		CREATE UNIQUE INDEX IF NOT EXISTS idx_festival_children_parent_name ON ${safeSchema}.festival_children(organization_id, parent_customer_id, LOWER(display_name)) WHERE archived_at IS NULL;
 		CREATE INDEX IF NOT EXISTS idx_festival_child_age_snapshots_org_child_active ON ${safeSchema}.festival_child_age_snapshots (organization_id, child_id, created_at DESC) WHERE superseded_at IS NULL;
 		CREATE UNIQUE INDEX IF NOT EXISTS idx_festival_child_age_snapshots_one_active ON ${safeSchema}.festival_child_age_snapshots (organization_id, child_id) WHERE superseded_at IS NULL;
 		CREATE INDEX IF NOT EXISTS idx_customer_festival_availability_org_festival_customer ON ${safeSchema}.customer_festival_availability (organization_id, festival_id, customer_id);

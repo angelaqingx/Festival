@@ -106,6 +106,13 @@ describe("domains/customer-identity", () => {
 				updateChildProfile: async () => {
 					throw new Error("Unexpected child profile update.");
 				},
+				archiveChild: async () => null,
+				unarchiveChild: async () => null,
+				getChildArchiveBlockers: async () => ({
+					activeWaitlistCount: 0,
+					pendingCheckoutCount: 0,
+				}),
+				getChildrenArchiveBlockers: async () => new Map(),
 				createChildAgeSnapshot: async (input) => {
 					const snap: FestivalChildAgeSnapshot = {
 						...input,

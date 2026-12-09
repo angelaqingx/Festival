@@ -10,6 +10,10 @@ import {
 	postgresSchemaName,
 } from "../../infra/s10-infra.js";
 import {
+	assertCanArchiveChild,
+	queryChildArchiveBlockers,
+} from "./child-archive-blockers.js";
+import {
 	type ChildAgeSnapshotRow,
 	type ChildRow,
 	type ChildWithAgeSnapshotCteRow,
@@ -17,8 +21,10 @@ import {
 	childRowToRecord,
 } from "./mappers.js";
 import type {
+	ChildArchiveBlockers,
 	ChildProfileRepository,
 	CreateChildWithAgeSnapshotInput,
+	ListChildrenOptions,
 	UpdateChildProfileInput,
 } from "./types.js";
 
@@ -76,7 +82,7 @@ export class PostgresChildProfileRepository implements ChildProfileRepository {
 		} catch (error) {
 			rethrowDuplicateChildError(error);
 		}
-		return { ...input, id, createdAtIso };
+		return { ...input, id, createdAtIso, archivedAt: null };
 	}
 
 	async findChild(
@@ -86,7 +92,7 @@ export class PostgresChildProfileRepository implements ChildProfileRepository {
 	): Promise<FestivalChildRecord | null> {
 		await this.ensureReady();
 		const rows = (await sql.unsafe(
-			`SELECT id, organization_id, parent_customer_id, display_name, created_at, name_parts
+			`SELECT id, organization_id, parent_customer_id, display_name, created_at, name_parts, archived_at
 			FROM ${this.schema}.festival_children
 			WHERE organization_id = $1 AND parent_customer_id = $2 AND id = $3
 			LIMIT 1`,
@@ -103,7 +109,7 @@ export class PostgresChildProfileRepository implements ChildProfileRepository {
 		if (childIds.length === 0) return [];
 		await this.ensureReady();
 		const rows = (await sql.unsafe(
-			`SELECT id, organization_id, parent_customer_id, display_name, created_at, name_parts
+			`SELECT id, organization_id, parent_customer_id, display_name, created_at, name_parts, archived_at
 			FROM ${this.schema}.festival_children
 			WHERE organization_id = $1 AND parent_customer_id = $2 AND id = ANY($3::text[])`,
 			[organizationId, parentCustomerId, sql.array([...childIds], "text")],
@@ -114,19 +120,124 @@ export class PostgresChildProfileRepository implements ChildProfileRepository {
 	async listChildren(
 		organizationId: string,
 		parentCustomerId: string,
+		options?: ListChildrenOptions,
 	): Promise<FestivalChildRecord[]> {
 		await this.ensureReady();
 		const rows = (await sql.unsafe(
-			`SELECT id, organization_id, parent_customer_id, display_name, created_at, name_parts
+			`SELECT id, organization_id, parent_customer_id, display_name, created_at, name_parts, archived_at
 			FROM ${this.schema}.festival_children
-			WHERE organization_id = $1 AND parent_customer_id = $2`,
-			[organizationId, parentCustomerId],
+			WHERE organization_id = $1 AND parent_customer_id = $2
+				AND ($3::boolean OR archived_at IS NULL)`,
+			[organizationId, parentCustomerId, options?.includeArchived ?? false],
 		)) as ChildRow[];
 		return rows.map(childRowToRecord);
 	}
 
+	private async lockScopedChild(
+		tx: SQL,
+		organizationId: string,
+		parentCustomerId: string,
+		childId: string,
+	) {
+		const [row] = (await tx.unsafe(
+			`SELECT id, organization_id, parent_customer_id, display_name, created_at, name_parts, archived_at
+			FROM ${this.schema}.festival_children
+			WHERE organization_id = $1 AND parent_customer_id = $2 AND id = $3
+			FOR NO KEY UPDATE`,
+			[organizationId, parentCustomerId, childId],
+		)) as ChildRow[];
+		return row;
+	}
+
+	async archiveChild(
+		organizationId: string,
+		parentCustomerId: string,
+		childId: string,
+		archivedAt: string,
+	): Promise<FestivalChildRecord | null> {
+		await this.ensureReady();
+		return sql.begin(async (tx) => {
+			const row = await this.lockScopedChild(
+				tx,
+				organizationId,
+				parentCustomerId,
+				childId,
+			);
+			if (!row) return null;
+			if (row.archived_at != null) return childRowToRecord(row);
+			const blockers = await queryChildArchiveBlockers(
+				tx,
+				this.schema,
+				organizationId,
+				parentCustomerId,
+				[childId],
+			);
+			assertCanArchiveChild(blockers.get(childId));
+			const [archived] = (await tx.unsafe(
+				`UPDATE ${this.schema}.festival_children SET archived_at = $4
+				WHERE organization_id = $1 AND parent_customer_id = $2 AND id = $3
+				RETURNING id, organization_id, parent_customer_id, display_name, created_at, name_parts, archived_at`,
+				[organizationId, parentCustomerId, childId, archivedAt],
+			)) as ChildRow[];
+			return archived ? childRowToRecord(archived) : null;
+		});
+	}
+
+	async unarchiveChild(
+		organizationId: string,
+		parentCustomerId: string,
+		childId: string,
+	): Promise<FestivalChildRecord | null> {
+		await this.ensureReady();
+		try {
+			const [row] = (await sql.unsafe(
+				`UPDATE ${this.schema}.festival_children SET archived_at = NULL
+				WHERE organization_id = $1 AND parent_customer_id = $2 AND id = $3
+				RETURNING id, organization_id, parent_customer_id, display_name, created_at, name_parts, archived_at`,
+				[organizationId, parentCustomerId, childId],
+			)) as ChildRow[];
+			return row ? childRowToRecord(row) : null;
+		} catch (error) {
+			rethrowDuplicateChildError(error);
+		}
+	}
+
+	async getChildArchiveBlockers(
+		organizationId: string,
+		parentCustomerId: string,
+		childId: string,
+	): Promise<ChildArchiveBlockers> {
+		const blockers = await this.getChildrenArchiveBlockers(
+			organizationId,
+			parentCustomerId,
+			[childId],
+		);
+		return (
+			blockers.get(childId) ?? {
+				activeWaitlistCount: 0,
+				pendingCheckoutCount: 0,
+			}
+		);
+	}
+
+	async getChildrenArchiveBlockers(
+		organizationId: string,
+		parentCustomerId: string,
+		childIds: readonly string[],
+	): Promise<Map<string, ChildArchiveBlockers>> {
+		await this.ensureReady();
+		return queryChildArchiveBlockers(
+			sql,
+			this.schema,
+			organizationId,
+			parentCustomerId,
+			childIds,
+		);
+	}
+
 	async createChildAgeSnapshot(
 		input: ChildAgeSnapshotInput,
+		parentCustomerId?: string,
 	): Promise<FestivalChildAgeSnapshot> {
 		await this.ensureReady();
 		return sql.begin(async (transaction) => {
@@ -135,6 +246,21 @@ export class PostgresChildProfileRepository implements ChildProfileRepository {
 				input.organizationId,
 				input.childId,
 			);
+			if (parentCustomerId !== undefined) {
+				const row = await this.lockScopedChild(
+					transaction,
+					input.organizationId,
+					parentCustomerId,
+					input.childId,
+				);
+				if (!row) throw new AppError("Child not found.", 404);
+				if (row.archived_at != null) {
+					throw new AppError(
+						"Archived performer profiles cannot be updated.",
+						409,
+					);
+				}
+			}
 			return this.replaceAgeSnapshot(transaction, input);
 		});
 	}
@@ -190,14 +316,19 @@ export class PostgresChildProfileRepository implements ChildProfileRepository {
 		try {
 			return await sql.begin(async (transaction) => {
 				await this.lockChildAgeSnapshot(transaction, organizationId, childId);
-				const [row] = (await transaction.unsafe(
-					`SELECT id, organization_id, parent_customer_id, display_name, created_at, name_parts
-					FROM ${this.schema}.festival_children
-					WHERE organization_id = $1 AND parent_customer_id = $2 AND id = $3
-					FOR NO KEY UPDATE`,
-					[organizationId, parentCustomerId, childId],
-				)) as ChildRow[];
+				const row = await this.lockScopedChild(
+					transaction,
+					organizationId,
+					parentCustomerId,
+					childId,
+				);
 				if (!row) return null;
+				if (row.archived_at != null) {
+					throw new AppError(
+						"Archived performer profiles cannot be edited.",
+						409,
+					);
+				}
 				if (!snapshot) {
 					const current = await transaction.unsafe(
 						`SELECT 1 FROM ${this.schema}.festival_child_age_snapshots
@@ -281,7 +412,7 @@ export class PostgresChildProfileRepository implements ChildProfileRepository {
 				`WITH inserted_child AS (
 					INSERT INTO ${this.schema}.festival_children (id, organization_id, parent_customer_id, display_name, created_at, name_parts)
 					VALUES ($1, $2, $3, $4, $5, $9::text::jsonb)
-					RETURNING id, organization_id, parent_customer_id, display_name, created_at, name_parts
+					RETURNING id, organization_id, parent_customer_id, display_name, created_at, name_parts, archived_at
 				),
 				inserted_snapshot AS (
 					INSERT INTO ${this.schema}.festival_child_age_snapshots (id, child_id, organization_id, age, created_at, valid_until)
@@ -289,7 +420,7 @@ export class PostgresChildProfileRepository implements ChildProfileRepository {
 					FROM inserted_child c
 					RETURNING id, child_id, organization_id, age, created_at, valid_until, superseded_at
 				)
-				SELECT c.id AS child_id, c.organization_id AS child_organization_id, c.parent_customer_id AS child_parent_customer_id, c.display_name AS child_display_name, c.name_parts AS child_name_parts, to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS child_created_at, s.id AS snapshot_id, s.child_id AS snapshot_child_id, s.organization_id AS snapshot_organization_id, s.age AS snapshot_age, to_char(s.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS snapshot_created_at, to_char(s.valid_until AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS snapshot_valid_until, CASE WHEN s.superseded_at IS NULL THEN NULL ELSE to_char(s.superseded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') END AS snapshot_superseded_at
+				SELECT c.id AS child_id, c.organization_id AS child_organization_id, c.parent_customer_id AS child_parent_customer_id, c.display_name AS child_display_name, c.name_parts AS child_name_parts, c.archived_at AS child_archived_at, to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS child_created_at, s.id AS snapshot_id, s.child_id AS snapshot_child_id, s.organization_id AS snapshot_organization_id, s.age AS snapshot_age, to_char(s.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS snapshot_created_at, to_char(s.valid_until AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS snapshot_valid_until, CASE WHEN s.superseded_at IS NULL THEN NULL ELSE to_char(s.superseded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') END AS snapshot_superseded_at
 				FROM inserted_child c CROSS JOIN inserted_snapshot s`,
 				[
 					childId,
@@ -325,6 +456,7 @@ function mapChildAndAgeCteRow(row: ChildWithAgeSnapshotCteRow): {
 			parent_customer_id: row.child_parent_customer_id,
 			display_name: row.child_display_name,
 			name_parts: row.child_name_parts,
+			archived_at: row.child_archived_at,
 			created_at: row.child_created_at,
 		}),
 		ageSnapshot: childAgeSnapshotRowToRecord({

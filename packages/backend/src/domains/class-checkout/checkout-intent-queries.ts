@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { lockActivePerformersTx } from "../class-registration/index.js";
 import {
 	findBlockingRowTx,
 	prepareExecutionTx,
@@ -222,6 +223,22 @@ export async function createIntentTx(
 	}
 	if (registrationIds.length > 0) {
 		await lockAndValidateIntentRegistrationsTx(tx, schema, input);
+	}
+	if (intentType === "class_entry") {
+		const childIds = [
+			input.childId,
+			...(input.lines ?? []).map((line) => line.childId),
+		].filter((childId): childId is string => Boolean(childId));
+		await lockActivePerformersTx(
+			tx,
+			schema,
+			{
+				organizationId: input.organizationId,
+				parentCustomerId: input.customerId,
+				childIds,
+			},
+			"register",
+		);
 	}
 	return insertIntentAndExecutionTx(tx, schema, input, intentType);
 }

@@ -325,6 +325,7 @@ export async function executeJoinWaitlist(
 		input.organizationId,
 		input.parentCustomerId,
 		validated.childId,
+		{ rejectArchived: true },
 	);
 	const classConfig = await assertFestivalAndClass(
 		deps.orgRepo,

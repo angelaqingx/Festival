@@ -124,6 +124,7 @@ let discoverableRestart =
 let eligibilityCalls = 0;
 let statusCalls = 0;
 let restartCalls = 0;
+let includeActivePerformer = true;
 let restartRegistrations: ClassCheckoutRestartRegistration[] | null = null;
 const waitlistEntries = [
 	{
@@ -492,12 +493,14 @@ globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
 	}
 	if (path.endsWith("/children"))
 		return json({
-			children: [
-				{ id: "child", displayName: "Performer" },
-				...(mode === "sold-out-cart-waitlist"
-					? [{ id: "sibling", displayName: "Sibling" }]
-					: []),
-			],
+			children: includeActivePerformer
+				? [
+						{ id: "child", displayName: "Performer" },
+						...(mode === "sold-out-cart-waitlist"
+							? [{ id: "sibling", displayName: "Sibling" }]
+							: []),
+					]
+				: [],
 		});
 	if (path.includes("/class-registrations")) return json({ registrations: [] });
 	if (path.endsWith("/accompanists")) return json({ accompanists: [] });
@@ -571,7 +574,11 @@ const restoredSecondLine = {
 	className: "Second class",
 	lineId: "durable-second-line",
 };
-if (classWaitlist) {
+if (mode === "stale-performer-selection") {
+	workspace.setChildId("archived-child");
+	workspace.setDivisionId(line.divisionId);
+	workspace.setTeacherId(line.teacherId);
+} else if (classWaitlist) {
 	workspace.setChildId(line.childId);
 	workspace.setDivisionId(line.divisionId);
 	workspace.setTeacherId(line.teacherId);
@@ -614,6 +621,23 @@ const state = solid.createRoot((cleanup) => {
 		} as Parameters<typeof useFestivalRegistrationPage>[0]["app"],
 	});
 });
+if (mode === "stale-performer-selection") {
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.equal(workspace.childId(), line.childId);
+	assert.equal(workspace.divisionId(), "");
+	assert.equal(workspace.teacherId(), "");
+
+	workspace.setDivisionId(line.divisionId);
+	workspace.setTeacherId(line.teacherId);
+	includeActivePerformer = false;
+	await state.loadChildren();
+	assert.equal(workspace.childId(), "");
+	assert.equal(workspace.divisionId(), "");
+	assert.equal(workspace.teacherId(), "");
+	dispose?.();
+	console.log("CHECKOUT_HOOK_OK");
+	process.exit(0);
+}
 const routeLeavePrevented = () => {
 	let prevented = false;
 	assert.ok(beforeLeave);

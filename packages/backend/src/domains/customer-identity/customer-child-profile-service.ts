@@ -273,21 +273,29 @@ export class CustomerChildProfileService {
 		input: unknown,
 	) {
 		const access = await this.auth.formAccess(slug, sessionId, csrf, origin);
-		const child = (
-			await this.children.listChildren(access.organizationId, access.customerId)
-		).find((item) => item.id === childId);
+		const child = await this.children.findChild(
+			access.organizationId,
+			access.customerId,
+			childId,
+		);
 		if (!child) throw new AppError("Child not found.", 404);
+		if (child.archivedAt != null) {
+			throw new AppError("Archived performer profiles cannot be updated.", 409);
+		}
 		const birthday = (input as { birthday?: unknown })?.birthday;
 		const snapshot = await this.ageSnapshot(
 			access.organizationId,
 			birthday,
 			"Registration age date must be configured before refreshing an age snapshot.",
 		);
-		const ageSnapshot = await this.children.createChildAgeSnapshot({
-			organizationId: access.organizationId,
-			childId,
-			...snapshot,
-		});
+		const ageSnapshot = await this.children.createChildAgeSnapshot(
+			{
+				organizationId: access.organizationId,
+				childId,
+				...snapshot,
+			},
+			access.customerId,
+		);
 		emitS10DomainEvent(
 			this.invalidator,
 			{
@@ -315,8 +323,14 @@ export class CustomerChildProfileService {
 			csrf,
 			origin,
 		);
-		if (!(await this.children.findChild(organizationId, customerId, childId))) {
-			throw new AppError("Child not found.", 404);
+		const existing = await this.children.findChild(
+			organizationId,
+			customerId,
+			childId,
+		);
+		if (!existing) throw new AppError("Child not found.", 404);
+		if (existing.archivedAt != null) {
+			throw new AppError("Archived performer profiles cannot be edited.", 409);
 		}
 		const name = input.nameParts && structuredChildName(input.nameParts);
 		const snapshot = input.birthday
@@ -351,10 +365,18 @@ export class CustomerChildProfileService {
 		if (!childId || typeof childId !== "string") {
 			throw new AppError("Child ID is required.", 400);
 		}
-		const child = (
-			await this.children.listChildren(organizationId, customerId)
-		).find((item) => item.id === childId);
+		const child = await this.children.findChild(
+			organizationId,
+			customerId,
+			childId,
+		);
 		if (!child) throw new AppError("Child was not found.", 404);
+		if (child.archivedAt != null) {
+			throw new AppError(
+				"Archived performer profiles cannot be used for registration.",
+				409,
+			);
+		}
 		const ageSnapshots = await this.children.listChildAgeSnapshots(
 			organizationId,
 			child.id,

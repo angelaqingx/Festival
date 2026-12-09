@@ -123,6 +123,8 @@ export function createCustomerIdentityComposition(params: {
 					repository,
 					customerAccountRepository,
 					customerAccountService,
+					undefined,
+					commerceRepository,
 				)
 			: undefined);
 

@@ -481,6 +481,12 @@ export function CustomerChildrenPage(props: {
 							{error()}
 						</p>
 					</Show>
+					<Show when={children.length > 0}>
+						<p class="muted">
+							Need to remove a duplicate performer? Contact an administrator to
+							archive it.
+						</p>
+					</Show>
 					<Show when={activeFestival() && children.length > 0}>
 						<a
 							class="parent-continue-link"

@@ -21,6 +21,11 @@ import type { RepertoireRepository } from "../repertoire/repertoire-repository.j
 import type { OrganizationRepository } from "../repo/organization-repository.js";
 import type { ShopifySecretKeyring } from "../shopify/encryption.js";
 import type { CustomerAccountRepository } from "./customer-account-repository.js";
+import {
+	archiveAdminCustomerChildHelper,
+	listAdminCustomerChildrenHelper,
+	unarchiveAdminCustomerChildHelper,
+} from "./customer-child-admin-helpers.js";
 import type { ClassRegistrationReader } from "./customer-registration-canonical-mappers.js";
 import { CustomerRegistrationLegacyHelper } from "./customer-registration-legacy-helper.js";
 import {
@@ -48,6 +53,7 @@ export class CustomerAccountService {
 	readonly oauth: CustomerOAuthSessionService;
 	readonly profiles: CustomerProfileService;
 	readonly children: CustomerChildProfileService;
+	private readonly repository: CustomerAccountRepository;
 	private readonly legacyRegistration: CustomerRegistrationLegacyHelper;
 	private readonly registrationReports: CustomerRegistrationReportService;
 
@@ -60,6 +66,7 @@ export class CustomerAccountService {
 		checkout?: CheckoutRepository,
 		repertoire?: RepertoireRepository,
 	) {
+		this.repository = repository;
 		this.oauth = new CustomerOAuthSessionService(
 			{
 				integrations: repository,
@@ -199,6 +206,46 @@ export class CustomerAccountService {
 	refreshChildAgeSnapshot = (
 		...args: Parameters<CustomerChildProfileService["refreshChildAgeSnapshot"]>
 	) => this.children.refreshChildAgeSnapshot(...args);
+	listAdminCustomerChildren = (
+		organizationId: string,
+		customerId: string,
+		actorUid: string,
+	) =>
+		listAdminCustomerChildrenHelper(
+			this.repository,
+			() => this.oauth.now(),
+			organizationId,
+			customerId,
+			actorUid,
+		);
+	archiveAdminCustomerChild = (
+		organizationId: string,
+		customerId: string,
+		childId: string,
+		actorUid: string,
+	) =>
+		archiveAdminCustomerChildHelper(
+			this.repository,
+			() => this.oauth.now(),
+			organizationId,
+			customerId,
+			childId,
+			actorUid,
+		);
+	unarchiveAdminCustomerChild = (
+		organizationId: string,
+		customerId: string,
+		childId: string,
+		actorUid: string,
+	) =>
+		unarchiveAdminCustomerChildHelper(
+			this.repository,
+			() => this.oauth.now(),
+			organizationId,
+			customerId,
+			childId,
+			actorUid,
+		);
 	listClassRegistrations = (
 		...args: Parameters<
 			CustomerRegistrationLegacyHelper["listClassRegistrations"]

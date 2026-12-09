@@ -42,6 +42,11 @@ export const AdminConcertoRepertoirePage = lazyPage(() =>
 		default: module.AdminConcertoRepertoirePage,
 	})),
 );
+export const AdminCustomerPerformersPage = lazyPage(() =>
+	import("../pages/AdminCustomerPerformersPage.js").then((module) => ({
+		default: module.AdminCustomerPerformersPage,
+	})),
+);
 export const AdminDivisionsPage = lazyPage(() =>
 	import("../pages/AdminDivisionsPage.js").then((module) => ({
 		default: module.AdminDivisionsPage,
@@ -260,6 +265,7 @@ export const routePages = {
 	"org-billing": BillingReconciliationPage,
 	"org-communications": CommunicationTemplatesPage,
 	"org-admin-checkout-recovery": AdminCheckoutRecoveryPage,
+	"org-admin-customer-performers": AdminCustomerPerformersPage,
 	"org-checkout-recovery": CustomerCheckoutRecoveryPage,
 } satisfies Record<AppRoute["kind"], PreloadablePage | null>;
 
