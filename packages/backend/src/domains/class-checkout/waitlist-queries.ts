@@ -5,6 +5,7 @@ import {
 	type FestivalClassWaitlistEntry,
 	type FestivalClassWaitlistEvent,
 } from "@festival/common";
+import { lockActivePerformersTx } from "../class-registration/index.js";
 import { ABANDONED_CART_CLEARED } from "./checkout-execution-types.js";
 import type { SqlRunner } from "./registration-metadata-queries.js";
 import type {
@@ -293,6 +294,16 @@ export async function createOrReactivateWaitlistEntryTx(
 			action: "none",
 		};
 	}
+	await lockActivePerformersTx(
+		tx,
+		schema,
+		{
+			organizationId: params.organizationId,
+			parentCustomerId: params.parentCustomerId,
+			childIds: [params.childId],
+		},
+		"waitlist",
+	);
 	return insertNewWaitlistEntryTx(tx, schema, params);
 }
 

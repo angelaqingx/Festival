@@ -69,6 +69,7 @@ function buildCustomerAccountServiceOptions(env: AppEnv, publicOrigin: string) {
 			dnsTtlMs: (env.customerDnsCacheTtlSeconds ?? 60) * 1_000,
 			maxEntryBytes: env.customerCacheMaxEntryBytes,
 			maxTotalBytes: Math.floor(maxTotal / 4),
+			pqTlsEnabled: env.customerAccountPqTlsEnabled,
 		},
 		discoveryCacheMaxEntries: env.customerDiscoveryCacheMaxEntries,
 		discoveryCacheTtlMs: (env.customerDiscoveryCacheTtlSeconds ?? 300) * 1_000,
@@ -133,6 +134,8 @@ export function createCustomerIdentityComposition(params: {
 					repository,
 					customerAccountRepository,
 					customerAccountService,
+					undefined,
+					commerceRepository,
 				)
 			: undefined);
 

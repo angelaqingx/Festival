@@ -86,6 +86,7 @@ const pageNames = [
 	"AccompanistMembershipPage",
 	"AdminCheckoutRecoveryPage",
 	"AdminConcertoRepertoirePage",
+	"AdminCustomerPerformersPage",
 	"AdminDivisionsPage",
 	"AdminFestivalsPage",
 	"AdminHomePage",

@@ -509,6 +509,57 @@ describe("CustomerAccountService", () => {
 		expect(snapshots).toHaveLength(2);
 		expect(snapshots[0]?.supersededAtIso).toBeDefined();
 	});
+	it("keeps legacy names during age-only saves and keeps verification during renames", async () => {
+		const f = await fixture();
+		await f.organizations.updateRegistrationAgeConfiguration({
+			organizationId: f.org.id,
+			registrationAgeDate: "2026-06-01",
+		});
+		const auth = await f.authenticate();
+		const session = await f.repository.getSession(auth.sessionId);
+		if (!session) throw new Error("session");
+		const legacy = await f.repository.createChild({
+			organizationId: f.org.id,
+			parentCustomerId: session.customerId,
+			displayName: 'Alex  Rivera "Al"',
+		});
+		const update = (
+			input: Parameters<CustomerAccountService["updateChild"]>[5],
+		) =>
+			f.service.updateChild(
+				"festival",
+				auth.sessionId,
+				session.csrfToken,
+				"https://festival.example.com",
+				legacy.id,
+				input,
+			);
+		const nameParts = {
+			firstName: "Alexis Marie",
+			familyName: "Rivera",
+			nickName: "Al",
+		};
+		await expect(update({ nameParts })).rejects.toMatchObject({ status: 400 });
+		expect((await update({ birthday: "2016-06-01" })).child).toEqual({
+			...legacy,
+			hasCurrentValidAgeSnapshot: true,
+		});
+		const beforeRename = await f.repository.findActiveChildAgeSnapshot(
+			f.org.id,
+			legacy.id,
+		);
+		expect((await update({ nameParts })).child).toMatchObject({
+			displayName: 'Alexis Marie Rivera "Al"',
+			nameParts,
+			hasCurrentValidAgeSnapshot: true,
+		});
+		expect(
+			await f.repository.findActiveChildAgeSnapshot(f.org.id, legacy.id),
+		).toEqual(beforeRename);
+		expect(
+			(await f.service.listChildren("festival", auth.sessionId)).children,
+		).toEqual([expect.objectContaining({ nameParts })]);
+	});
 	it("calculates registration ages at before, on, and after birthday boundaries", async () => {
 		const f = await fixture();
 		f.setNow(new Date("2026-01-01T00:00:00.000Z"));
@@ -612,6 +663,16 @@ describe("CustomerAccountService", () => {
 		});
 		await expect(
 			f.service.refreshChildAgeSnapshot(
+				"festival",
+				auth.sessionId,
+				session.csrfToken,
+				"https://festival.example.com",
+				child.id,
+				{ birthday: "2016-06-01" },
+			),
+		).rejects.toMatchObject({ status: 404 });
+		await expect(
+			f.service.updateChild(
 				"festival",
 				auth.sessionId,
 				session.csrfToken,

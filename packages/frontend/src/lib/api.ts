@@ -1,5 +1,8 @@
 export type {
 	AddCatalogWorkInput,
+	AdminCustomerChildItem,
+	AdminCustomerChildResponse,
+	AdminCustomerChildrenResponse,
 	AdminCustomerSearchResponse,
 	AdminCustomerSearchResult,
 	AdminWaitlistRosterEntryDto,

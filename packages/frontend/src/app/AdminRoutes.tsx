@@ -184,6 +184,12 @@ export function adminRoutes() {
 				))}
 			/>
 			<Route
+				path="/admin/customers/performers"
+				component={withOrg((_slug, app) => (
+					<Pages.AdminCustomerPerformersPage app={app} />
+				))}
+			/>
+			<Route
 				path={["/music-review", "/admin/music-review"]}
 				component={withCat((slug, _f, app) => (
 					<Pages.MusicReviewPage app={app} slug={slug} />

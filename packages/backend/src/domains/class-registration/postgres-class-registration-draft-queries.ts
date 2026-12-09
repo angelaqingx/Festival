@@ -11,6 +11,7 @@ import {
 	assertParentOwnership,
 	insertTransitionTx,
 	isPgUniqueViolation,
+	lockActivePerformersTx,
 	lockClassRegistrationTx,
 	lockCollaborativeClassTx,
 	upsertRegistrationDetailsTx,
@@ -194,6 +195,16 @@ export async function submitDraftToWaitlistTx(
 		input.organizationId,
 		current.id,
 		current.checkout_intent_id,
+	);
+	await lockActivePerformersTx(
+		tx,
+		schema,
+		{
+			organizationId: input.organizationId,
+			parentCustomerId: current.parent_customer_id,
+			childIds: [current.child_id],
+		},
+		"waitlist",
 	);
 	const updatedRows = (await tx.unsafe(
 		`UPDATE ${schema}.class_registrations

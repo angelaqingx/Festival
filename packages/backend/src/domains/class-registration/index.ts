@@ -10,6 +10,7 @@ export { PostgresClassRegistrationRepository } from "./postgres-class-registrati
 export {
 	acquireClassCapacityLockTx,
 	acquireClassRegistrationAdvisoryLocksTx,
+	lockActivePerformersTx,
 	lockClassRegistrationTx,
 } from "./postgres-class-registration-tx-helpers.js";
 export {

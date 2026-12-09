@@ -1,5 +1,5 @@
 import type { RepertoirePiece } from "@festival/common";
-import { createMemo, createSignal, onCleanup } from "solid-js";
+import { batch, createMemo, createSignal, onCleanup } from "solid-js";
 import type { FestivalAppController } from "../../app/useFestivalAppController.js";
 import { readSafeResource } from "../../lib/readSafeResource.js";
 import { buildFestivalRegistrationPath } from "../../lib/routes.js";
@@ -60,14 +60,9 @@ export function useFestivalRegistrationPage(
 	const pendingCheckout = customerIdentity.pendingCheckout;
 	const isRegistrationBlocked = () =>
 		customerIdentity.isCustomerSessionLoading() || pendingCheckout.isBlocked();
-	const workspace = props.app.parentRegistration.workspace(
-		props.slug,
-		props.festivalSlug,
-	);
-	props.app.parentRegistration.setActiveFestival(
-		props.slug,
-		props.festivalSlug,
-	);
+	const registration = props.app.parentRegistration;
+	const workspace = registration.workspace(props.slug, props.festivalSlug);
+	registration.setActiveFestival(props.slug, props.festivalSlug);
 	const {
 		cart,
 		childId: selectedChildId,
@@ -170,7 +165,12 @@ export function useFestivalRegistrationPage(
 		childId: selectedChildId,
 		divisionId: selectedDivisionId,
 		teacherId: selectedTeacherId,
-		onAutoSelectChild: setSelectedChildId,
+		onAutoSelectChild: (id) =>
+			batch(() => {
+				setSelectedDivisionId("");
+				setSelectedTeacherId("");
+				setSelectedChildId(id);
+			}),
 	});
 	const offerCompletion = useOfferCompletion({
 		slug: props.slug,

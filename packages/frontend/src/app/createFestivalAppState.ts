@@ -31,6 +31,7 @@ const ADMIN_BREADCRUMBS: Partial<Record<AppRoute["kind"], string>> = {
 	"org-billing": "Admin > Billing Reconciliation",
 	"org-communications": "Admin > Communications",
 	"org-admin-checkout-recovery": "Admin > Checkout Recovery",
+	"org-admin-customer-performers": "Admin > Customer Performers",
 };
 
 function computeIsDropTransferEnabled(

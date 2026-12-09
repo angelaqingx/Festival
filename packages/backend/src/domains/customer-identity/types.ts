@@ -103,12 +103,33 @@ export interface CustomerSessionTokenReplacementInput
 	replacementExpiresAtIso: string;
 }
 
+export interface ListChildrenOptions {
+	includeArchived?: boolean;
+}
+
+export interface ChildArchiveBlockers {
+	activeWaitlistCount: number;
+	pendingCheckoutCount: number;
+}
+
 export interface CreateChildWithAgeSnapshotInput {
 	child: Omit<FestivalChildRecord, "id" | "createdAtIso">;
 	snapshot: Omit<
 		FestivalChildAgeSnapshot,
 		"id" | "childId" | "organizationId" | "createdAtIso" | "supersededAtIso"
 	>;
+}
+
+export interface UpdateChildProfileInput {
+	organizationId: string;
+	parentCustomerId: string;
+	childId: string;
+	nowIso: string;
+	name?: {
+		displayName: string;
+		nameParts: NonNullable<FestivalChildRecord["nameParts"]>;
+	};
+	snapshot?: CreateChildWithAgeSnapshotInput["snapshot"];
 }
 
 export interface JoinedSessionCustomerIntegration {
@@ -253,12 +274,38 @@ export interface ChildProfileRepository {
 	listChildren(
 		organizationId: string,
 		parentCustomerId: string,
+		options?: ListChildrenOptions,
 	): Promise<FestivalChildRecord[]>;
+	updateChildProfile(
+		input: UpdateChildProfileInput,
+	): Promise<FestivalChildRecord | null>;
+	archiveChild(
+		organizationId: string,
+		parentCustomerId: string,
+		childId: string,
+		archivedAt: string,
+	): Promise<FestivalChildRecord | null>;
+	unarchiveChild(
+		organizationId: string,
+		parentCustomerId: string,
+		childId: string,
+	): Promise<FestivalChildRecord | null>;
+	getChildArchiveBlockers(
+		organizationId: string,
+		parentCustomerId: string,
+		childId: string,
+	): Promise<ChildArchiveBlockers>;
+	getChildrenArchiveBlockers(
+		organizationId: string,
+		parentCustomerId: string,
+		childIds: readonly string[],
+	): Promise<Map<string, ChildArchiveBlockers>>;
 	createChildAgeSnapshot(
 		input: Omit<
 			FestivalChildAgeSnapshot,
 			"id" | "createdAtIso" | "supersededAtIso"
 		> & { createdAtIso?: string },
+		parentCustomerId?: string,
 	): Promise<FestivalChildAgeSnapshot>;
 	findActiveChildAgeSnapshot(
 		organizationId: string,

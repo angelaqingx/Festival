@@ -4,6 +4,7 @@ import {
 	type ClassRegistrationState,
 	type ClassRegistrationTransitionRecord,
 } from "@festival/common";
+import { sql } from "bun";
 import {
 	type ClassRegistrationTransitionRow,
 	mapTransitionRow,
@@ -36,6 +37,44 @@ export function assertParentOwnership(
 			"You are not authorized to modify this class registration.",
 			403,
 		);
+	}
+}
+
+export async function lockActivePerformersTx(
+	tx: SqlRunner,
+	schema: string,
+	input: {
+		organizationId: string;
+		parentCustomerId: string;
+		childIds: readonly string[];
+	},
+	action: "register" | "waitlist",
+): Promise<void> {
+	if (input.childIds.length === 0) return;
+	// A concurrent archive updates this row. Read the archive state after taking the lock.
+	const performers = (await tx.unsafe(
+		`SELECT archived_at IS NOT NULL AS archived
+		 FROM ${schema}.festival_children
+		 WHERE organization_id = $1 AND parent_customer_id = $2 AND id = ANY($3::text[])
+		 ORDER BY id
+		 FOR SHARE`,
+		[
+			input.organizationId,
+			input.parentCustomerId,
+			sql.array([...input.childIds], "text"),
+		],
+	)) as Array<{ archived: boolean }>;
+	if (performers.some((performer) => performer.archived)) {
+		throw action === "waitlist"
+			? new AppError(
+					"Archived performer profiles cannot join a waitlist.",
+					409,
+					"child_archived",
+				)
+			: new AppError(
+					"Archived performer profiles cannot be registered for classes.",
+					409,
+				);
 	}
 }
 

@@ -183,6 +183,11 @@ const ROUTE_PATTERNS: readonly RoutePattern[] = [
 		"org-admin-checkout-recovery",
 		true,
 	),
+	slugRoute(
+		["org", ":slug", "admin", "customers", "performers"],
+		"org-admin-customer-performers",
+		true,
+	),
 	{
 		segments: ["org", ":slug", "checkout-recovery", ":token"],
 		allowTrailingSlash: true,

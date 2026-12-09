@@ -130,4 +130,68 @@ describe("registration options lifecycle", () => {
 			}),
 		);
 	});
+	it("resets stale selectedChildId when absent from loaded active children", async () => {
+		let activeChildren = [
+			{
+				id: "only-active",
+				displayName: "Only Active",
+				hasCurrentValidAgeSnapshot: true,
+			},
+		];
+		globalThis.fetch = (async (input) => {
+			const url = String(input);
+			return json(
+				url.endsWith("/children")
+					? { children: activeChildren }
+					: url.includes("/teachers?")
+						? { teachers: [] }
+						: url.includes("/eligible-classes?")
+							? { classes: [] }
+							: { accompanists: [] },
+			);
+		}) as typeof fetch;
+
+		await new Promise<void>((resolve, reject) =>
+			createRoot((dispose) => {
+				const [childId, setChildId] = createSignal("archived-child");
+				const options = useRegistrationOptions({
+					slug: "pafe",
+					festivalSlug: "spring",
+					isAuthenticated: () => true,
+					childId,
+					divisionId: () => "",
+					teacherId: () => "",
+					onAutoSelectChild: setChildId,
+				});
+				void (async () => {
+					try {
+						await tick();
+						// Single active performer remaining -> auto-selects it
+						expect(childId()).toBe("only-active");
+
+						// Two active performers and stale selection -> resets to ""
+						activeChildren = [
+							{
+								id: "active-1",
+								displayName: "Active One",
+								hasCurrentValidAgeSnapshot: true,
+							},
+							{
+								id: "active-2",
+								displayName: "Active Two",
+								hasCurrentValidAgeSnapshot: true,
+							},
+						];
+						await options.loadChildren();
+						expect(childId()).toBe("");
+						resolve();
+					} catch (error) {
+						reject(error);
+					} finally {
+						dispose();
+					}
+				})();
+			}),
+		);
+	});
 });

@@ -229,7 +229,9 @@ export async function loadInMemoryReportRoleFlags(
 		accompanistGrants,
 		accompanistProfile,
 	] = await Promise.all([
-		deps.repository.listChildren(organizationId, customerId),
+		deps.repository.listChildren(organizationId, customerId, {
+			includeArchived: true,
+		}),
 		regReader
 			? regReader.listByParent(organizationId, customerId)
 			: Promise.resolve([]),
@@ -323,6 +325,7 @@ async function buildInMemoryRows(
 			const loaded = await deps.repository.listChildren(
 				organizationId,
 				reg.parentCustomerId,
+				{ includeArchived: true },
 			);
 			parentChildren = new Map(loaded.map((ch) => [ch.id, ch.displayName]));
 			childrenByParent.set(reg.parentCustomerId, parentChildren);
