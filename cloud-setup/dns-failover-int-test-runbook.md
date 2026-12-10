@@ -7,7 +7,7 @@ This runbook validates `CustomerAccountTransport` multi-answer DNS failover on t
 - The general DNS-address failover policy (`CUSTOMER_DNS_FAILOVER_POLICY=all-answers|none`).
 - The shared ~10-second request timeout budget across failover attempts.
 - Immediate DNS lease eviction when all resolved answers are exhausted.
-- Structured JSON failover logs emitted under the `customer_account_dns_failover` event name.
+- Structured JSON failover logs emitted under the `customer_account_dns_failover` event name (for `recovered` and `exhausted` outcomes only).
 
 ## Prerequisites
 
@@ -87,8 +87,7 @@ Verify that fast IPv6 connection failures recover transparently on IPv4 under `a
      ```
 4. **Verify `none` disables failover:**
    - Trigger Customer Account / checkout requests until an IPv6 answer is selected.
-   - **Expected result:** The IPv6 attempt fails without falling back to IPv4, and the log-tail terminal emits a `customer_account_dns_failover` entry with:
-     - `outcome: "disabled"`
+   - **Expected result:** The IPv6 attempt fails without falling back to IPv4, and the log-tail terminal emits **no** `customer_account_dns_failover` entry.
 5. **Restore `all-answers` and remove rule:**
    ```bash
    sudo ip6tables -D DOCKER-USER -s "${BACKEND_V6}" -p tcp --dport 443 -j REJECT --reject-with tcp-reset
@@ -113,8 +112,7 @@ Verify that a silent IPv6 blackhole is bounded by the shared ~10-second request 
    ```
 2. **Trigger traffic:**
    - Trigger Customer Account / checkout requests on `https://int.artsfestival.online/` until an IPv6 answer is selected.
-   - **Expected result:** Total request latency is capped at roughly 10 seconds by the shared timeout budget, and the log-tail terminal emits a `customer_account_dns_failover` entry with:
-     - `outcome: "budget_aborted"`
+   - **Expected result:** Total request latency is capped at roughly 10 seconds by the shared timeout budget, and the log-tail terminal emits **no** `customer_account_dns_failover` entry.
 3. **Remove the IPv6 `DROP` rule:**
    ```bash
    sudo ip6tables -D DOCKER-USER -s "${BACKEND_V6}" -p tcp --dport 443 -j DROP
