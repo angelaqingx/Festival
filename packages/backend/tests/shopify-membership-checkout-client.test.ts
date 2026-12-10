@@ -361,9 +361,13 @@ describe("ShopifyMembershipCheckoutClient", () => {
 			shopifyCartId: "gid://shopify/Cart/private",
 			signal: controller.signal,
 		});
-		expect(await started.promise).toBe(controller.signal);
+		const requestSignal = await started.promise;
+		expect(requestSignal).toBeInstanceOf(AbortSignal);
+		expect(requestSignal?.aborted).toBe(false);
 		const reason = new Error("Checkout lookup timed out.");
 		controller.abort(reason);
+		expect(requestSignal?.aborted).toBe(true);
+		expect(requestSignal?.reason).toBe(reason);
 		await expect(result).rejects.toBe(reason);
 	});
 

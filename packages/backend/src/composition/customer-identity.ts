@@ -70,6 +70,7 @@ function buildCustomerAccountServiceOptions(env: AppEnv, publicOrigin: string) {
 			maxEntryBytes: env.customerCacheMaxEntryBytes,
 			maxTotalBytes: Math.floor(maxTotal / 4),
 			pqTlsEnabled: env.customerAccountPqTlsEnabled,
+			dnsFailoverPolicy: env.customerDnsFailoverPolicy,
 		},
 		discoveryCacheMaxEntries: env.customerDiscoveryCacheMaxEntries,
 		discoveryCacheTtlMs: (env.customerDiscoveryCacheTtlSeconds ?? 300) * 1_000,

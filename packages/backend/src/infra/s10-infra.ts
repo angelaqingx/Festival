@@ -10,6 +10,7 @@ export {
 	CustomerAccountTransport,
 	type CustomerAccountTransportOptions,
 	CustomerAccountUpstreamError,
+	type DnsFailoverPolicy,
 } from "../customer/customer-account-transport.js";
 export {
 	BoundedAsyncCache,

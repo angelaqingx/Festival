@@ -20,6 +20,7 @@ import { ShopifyPendingCheckoutOrders } from "../checkout/shopify-pending-checko
 import type { MembershipCommerceRepository } from "../commerce/membership-commerce-repository.js";
 import type { AppEnv } from "../config/env.js";
 import type { CustomerAccountRepository } from "../customer/customer-account-repository.js";
+import { CustomerAccountTransport } from "../customer/customer-account-transport.js";
 import { PendingClassCheckoutService } from "../domains/class-checkout/pending-class-checkout-service.js";
 import {
 	type ClassRegistrationRepository,
@@ -137,8 +138,22 @@ export async function createClassCheckoutRepositories(
 	};
 }
 
+function buildCheckoutTransport(env?: AppEnv): CustomerAccountTransport {
+	if (!env) return new CustomerAccountTransport();
+	const maxTotal = env.customerCacheMaxTotalBytes ?? 16 * 1_024 * 1_024;
+	return new CustomerAccountTransport({
+		dnsMaxEntries: env.customerDnsCacheMaxEntries,
+		dnsTtlMs: (env.customerDnsCacheTtlSeconds ?? 60) * 1_000,
+		maxEntryBytes: env.customerCacheMaxEntryBytes,
+		maxTotalBytes: Math.floor(maxTotal / 4),
+		pqTlsEnabled: env.customerAccountPqTlsEnabled,
+		dnsFailoverPolicy: env.customerDnsFailoverPolicy,
+	});
+}
+
 function createCheckoutServices(params: {
 	options: CreateAppOptions;
+	env?: AppEnv;
 	repositories: ClassCheckoutRepositories;
 	repository: OrganizationRepository;
 	customerAccountRepository: CustomerAccountRepository | undefined;
@@ -149,6 +164,7 @@ function createCheckoutServices(params: {
 }) {
 	const {
 		options,
+		env,
 		repositories,
 		repository,
 		customerAccountRepository,
@@ -158,6 +174,9 @@ function createCheckoutServices(params: {
 		publicMembershipProductService,
 	} = params;
 	const { checkoutRepository, checkoutRecoveryRepository } = repositories;
+	const storefrontTransport = secretKeyring
+		? buildCheckoutTransport(env)
+		: undefined;
 
 	const membershipCheckoutService =
 		options.membershipCheckoutService ??
@@ -166,7 +185,11 @@ function createCheckoutServices(params: {
 					repository,
 					publicMembershipProductService,
 					checkoutRepository,
-					new ShopifyMembershipCheckoutClient(repository, secretKeyring),
+					new ShopifyMembershipCheckoutClient(
+						repository,
+						secretKeyring,
+						storefrontTransport,
+					),
 					commerceRepository,
 				)
 			: undefined);
@@ -177,7 +200,11 @@ function createCheckoutServices(params: {
 					repository,
 					customerAccountRepository,
 					checkoutRepository,
-					new ShopifyMembershipCheckoutClient(repository, secretKeyring),
+					new ShopifyMembershipCheckoutClient(
+						repository,
+						secretKeyring,
+						storefrontTransport,
+					),
 					commerceRepository,
 					undefined,
 					consoleClassCheckoutFailureLogger,
@@ -196,6 +223,7 @@ function createCheckoutServices(params: {
 					storefront: new ShopifyMembershipCheckoutClient(
 						repository,
 						secretKeyring,
+						storefrontTransport,
 					),
 					orders: new ShopifyPendingCheckoutOrders(repository, secretKeyring),
 				})
@@ -208,7 +236,11 @@ function createCheckoutServices(params: {
 			commerceRepository,
 			checkoutRepository,
 			storefront: secretKeyring
-				? new ShopifyMembershipCheckoutClient(repository, secretKeyring)
+				? new ShopifyMembershipCheckoutClient(
+						repository,
+						secretKeyring,
+						storefrontTransport,
+					)
 				: undefined,
 			listings: publicMembershipProductService,
 		});
@@ -265,6 +297,7 @@ function createRegistrationServices(params: {
 
 export function createClassCheckoutComposition(params: {
 	options: CreateAppOptions;
+	env?: AppEnv;
 	repositories: ClassCheckoutRepositories;
 	repository: OrganizationRepository;
 	customerAccountRepository: CustomerAccountRepository | undefined;

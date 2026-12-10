@@ -9,6 +9,7 @@ import {
 	CustomerAccountTransport,
 	type DnsAnswer,
 	isGlobalAddress,
+	markPostConnectError,
 } from "../src/customer/customer-account-transport.js";
 
 const DUAL_STACK_ANSWERS: DnsAnswer[] = [
@@ -405,6 +406,144 @@ describe("CustomerAccountTransport", () => {
 			),
 		).rejects.toBe(secondErr);
 		expect(tried).toEqual(["2606:4700:4700::1111", "1.1.1.1"]);
+	});
+
+	it('disables failover when dnsFailoverPolicy is "none"', async () => {
+		const tried: string[] = [];
+		const err = errno("ECONNREFUSED");
+		const transport = new CustomerAccountTransport({
+			dnsFailoverPolicy: "none",
+			resolver: async () => DUAL_STACK_ANSWERS,
+			requester: async (_url, answer) => {
+				tried.push(answer.address);
+				throw err;
+			},
+		});
+		await expect(
+			transport.json(
+				new URL("https://store.example.com/metadata"),
+				"store.example.com",
+			),
+		).rejects.toBe(err);
+		expect(tried).toEqual(["2606:4700:4700::1111"]);
+	});
+
+	it("stops failover when shared requestTimeoutMs budget expires mid-sequence", async () => {
+		const tried: string[] = [];
+		const err = errno("ETIMEDOUT");
+		const transport = new CustomerAccountTransport({
+			requestTimeoutMs: 30,
+			resolver: async () => DUAL_STACK_ANSWERS,
+			requester: async (_url, answer, _agent, init) => {
+				tried.push(answer.address);
+				await new Promise((resolve) => setTimeout(resolve, 60));
+				expect(init?.signal?.aborted).toBe(true);
+				throw err;
+			},
+		});
+		await expect(
+			transport.json(
+				new URL("https://store.example.com/metadata"),
+				"store.example.com",
+			),
+		).rejects.toBe(err);
+		expect(tried).toEqual(["2606:4700:4700::1111"]);
+	});
+
+	it("does not fail over on post-connect ETIMEDOUT errors", async () => {
+		const tried: string[] = [];
+		const err = markPostConnectError(errno("ETIMEDOUT"));
+		const transport = new CustomerAccountTransport({
+			resolver: async () => DUAL_STACK_ANSWERS,
+			requester: async (_url, answer) => {
+				tried.push(answer.address);
+				throw err;
+			},
+		});
+		await expect(
+			transport.json(
+				new URL("https://store.example.com/metadata"),
+				"store.example.com",
+			),
+		).rejects.toBe(err);
+		expect(tried).toEqual(["2606:4700:4700::1111"]);
+	});
+
+	it("evicts the DNS lease when all answers fail with connect errors", async () => {
+		let resolves = 0;
+		const tried: string[] = [];
+		const transport = new CustomerAccountTransport({
+			resolver: async () => {
+				resolves++;
+				return resolves === 1
+					? DUAL_STACK_ANSWERS
+					: [{ address: "8.8.8.8", family: 4, ttlSeconds: 60 }];
+			},
+			requester: async (_url, answer) => {
+				tried.push(answer.address);
+				if (answer.address !== "8.8.8.8") throw errno("ECONNREFUSED");
+				return raw({ ok: true });
+			},
+		});
+		const url = new URL("https://store.example.com/metadata");
+		await expect(transport.json(url, "store.example.com")).rejects.toThrow(
+			"ECONNREFUSED",
+		);
+		await expect(transport.json(url, "store.example.com")).resolves.toEqual({
+			ok: true,
+		});
+		expect(resolves).toBe(2);
+		expect(tried).toEqual(["2606:4700:4700::1111", "1.1.1.1", "8.8.8.8"]);
+	});
+
+	it("evicts a single-answer lease on connect error so the next request re-resolves", async () => {
+		let resolves = 0;
+		const tried: string[] = [];
+		const transport = new CustomerAccountTransport({
+			resolver: async () => {
+				resolves++;
+				return [
+					{
+						address: resolves === 1 ? "1.1.1.1" : "8.8.8.8",
+						family: 4,
+						ttlSeconds: 60,
+					},
+				];
+			},
+			requester: async (_url, answer) => {
+				tried.push(answer.address);
+				if (answer.address === "1.1.1.1") throw errno("ECONNREFUSED");
+				return raw({ ok: true });
+			},
+		});
+		const url = new URL("https://store.example.com/metadata");
+		await expect(transport.json(url, "store.example.com")).rejects.toThrow(
+			"ECONNREFUSED",
+		);
+		await expect(transport.json(url, "store.example.com")).resolves.toEqual({
+			ok: true,
+		});
+		expect(resolves).toBe(2);
+		expect(tried).toEqual(["1.1.1.1", "8.8.8.8"]);
+	});
+
+	it("does not fail over on TLS errors", async () => {
+		const tried: string[] = [];
+		const err = errno("ERR_TLS_CERT_ALTNAME_INVALID");
+		const transport = new CustomerAccountTransport({
+			resolver: async () => DUAL_STACK_ANSWERS,
+			requester: async (_url, answer) => {
+				tried.push(answer.address);
+				throw err;
+			},
+		});
+		await expect(
+			transport.json(
+				new URL("https://store.example.com/metadata"),
+				"store.example.com",
+			),
+		).rejects.toBe(err);
+		expect(tried).toEqual(["2606:4700:4700::1111"]);
 	});
 
 	it("uses runtime-default TLS on lease HTTPS agents when pqTlsEnabled is omitted or false", async () => {

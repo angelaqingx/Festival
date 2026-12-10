@@ -7,24 +7,22 @@ import {
 import { BlockList, isIP } from "node:net";
 import { AppError } from "@festival/common";
 import { BoundedAsyncCache } from "../lib/bounded-async-cache.js";
+import {
+	createRequestBudgetSignal,
+	DEFAULT_DNS_FAILOVER_POLICY,
+	type DnsFailoverPolicy,
+	executeDnsFailover,
+	isConnectFallbackError,
+	markPostConnectError,
+	trackPostConnectErrors,
+} from "./customer-account-dns-failover.js";
+
+export { type DnsFailoverPolicy, isConnectFallbackError, markPostConnectError };
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const DEFAULT_ENTRY_BYTES = 256 * 1024;
 const DEFAULT_TOTAL_BYTES = 4 * 1024 * 1024;
-const CONNECT_FALLBACK_CODES = new Set([
-	"ECONNREFUSED",
-	"ENETUNREACH",
-	"EHOSTUNREACH",
-	"EADDRNOTAVAIL",
-	"ETIMEDOUT",
-]);
-
-function isConnectFallbackError(error: unknown): boolean {
-	if (!error || typeof error !== "object") return false;
-	const code = (error as NodeJS.ErrnoException).code;
-	return typeof code === "string" && CONNECT_FALLBACK_CODES.has(code);
-}
 
 export const CUSTOMER_ACCOUNT_TLS_OPTIONS = {
 	minVersion: "TLSv1.3",
@@ -160,6 +158,8 @@ export interface CustomerAccountTransportOptions {
 	maxEntryBytes?: number;
 	maxTotalBytes?: number;
 	pqTlsEnabled?: boolean;
+	dnsFailoverPolicy?: DnsFailoverPolicy;
+	requestTimeoutMs?: number;
 }
 
 const blocked = new BlockList();
@@ -259,10 +259,7 @@ async function defaultRequester(
 			if (headers["content-length"] === undefined)
 				headers["content-length"] = String(Buffer.byteLength(body));
 		}
-		const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-		const signal = init?.signal
-			? AbortSignal.any([init.signal, timeout])
-			: timeout;
+		const signal = init?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS);
 		const request = httpsRequest(
 			buildCustomerAccountRequestOptions({
 				url,
@@ -282,7 +279,7 @@ async function defaultRequester(
 				});
 			},
 		);
-		request.on("error", reject);
+		trackPostConnectErrors(request, reject);
 		if (body !== undefined) request.write(body);
 		request.end();
 	});
@@ -293,11 +290,16 @@ export class CustomerAccountTransport {
 	private requester: CustomerAccountRequester;
 	private dnsTtlMs: number;
 	private pqTlsEnabled: boolean;
+	private dnsFailoverPolicy: DnsFailoverPolicy;
+	private requestTimeoutMs: number;
 	private dns: BoundedAsyncCache<string, DnsLease>;
 
 	constructor(options: CustomerAccountTransportOptions = {}) {
 		this.resolver = options.resolver ?? defaultResolver;
 		this.pqTlsEnabled = options.pqTlsEnabled ?? false;
+		this.dnsFailoverPolicy =
+			options.dnsFailoverPolicy ?? DEFAULT_DNS_FAILOVER_POLICY;
+		this.requestTimeoutMs = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
 		this.requester =
 			options.requester ??
 			((url, answer, agent, init) =>
@@ -425,26 +427,24 @@ export class CustomerAccountTransport {
 		lease: DnsLease,
 		init?: RequestInit,
 	): Promise<CustomerAccountRawResponse> {
-		const count = lease.answers.length;
-		if (count === 0) throw new Error("Unsafe Customer Account DNS response.");
-		const start = lease.next++ % count;
-		let lastError: unknown;
-		for (let offset = 0; offset < count; offset++) {
-			const answer = lease.answers[(start + offset) % count];
-			if (!answer) throw new Error("Unsafe Customer Account DNS response.");
-			try {
-				return await this.requester(url, answer, lease.agent, init);
-			} catch (error) {
-				if (
-					init?.signal?.aborted ||
-					offset + 1 >= count ||
-					!isConnectFallbackError(error)
-				)
-					throw error;
-				lastError = error;
-			}
-		}
-		throw lastError;
+		const budgetSignal = createRequestBudgetSignal(
+			init?.signal,
+			this.requestTimeoutMs,
+		);
+		const attemptInit: RequestInit = { ...init, signal: budgetSignal };
+		const hostname = url.hostname.toLowerCase();
+		return executeDnsFailover({
+			answers: lease.answers,
+			startIndex: lease.next++,
+			policy: this.dnsFailoverPolicy,
+			budgetSignal,
+			attempt: (answer) =>
+				this.requester(url, answer, lease.agent, attemptInit),
+			onExhausted: () =>
+				this.dns.deleteWhere(
+					(key, cached) => key === hostname && cached === lease,
+				),
+		});
 	}
 
 	async json(url: URL, configuredDomain: string, init?: RequestInit) {
