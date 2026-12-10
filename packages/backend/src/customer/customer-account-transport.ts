@@ -7,6 +7,17 @@ import {
 import { BlockList, isIP } from "node:net";
 import { AppError } from "@festival/common";
 import { BoundedAsyncCache } from "../lib/bounded-async-cache.js";
+import {
+	createRequestBudgetSignal,
+	DEFAULT_DNS_FAILOVER_POLICY,
+	type DnsFailoverPolicy,
+	executeDnsFailover,
+	isConnectFallbackError,
+	markPostConnectError,
+	trackPostConnectErrors,
+} from "./customer-account-dns-failover.js";
+
+export { type DnsFailoverPolicy, isConnectFallbackError, markPostConnectError };
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 512 * 1024;
@@ -147,6 +158,8 @@ export interface CustomerAccountTransportOptions {
 	maxEntryBytes?: number;
 	maxTotalBytes?: number;
 	pqTlsEnabled?: boolean;
+	dnsFailoverPolicy?: DnsFailoverPolicy;
+	requestTimeoutMs?: number;
 }
 
 const blocked = new BlockList();
@@ -246,10 +259,7 @@ async function defaultRequester(
 			if (headers["content-length"] === undefined)
 				headers["content-length"] = String(Buffer.byteLength(body));
 		}
-		const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-		const signal = init?.signal
-			? AbortSignal.any([init.signal, timeout])
-			: timeout;
+		const signal = init?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS);
 		const request = httpsRequest(
 			buildCustomerAccountRequestOptions({
 				url,
@@ -269,7 +279,7 @@ async function defaultRequester(
 				});
 			},
 		);
-		request.on("error", reject);
+		trackPostConnectErrors(request, reject);
 		if (body !== undefined) request.write(body);
 		request.end();
 	});
@@ -280,11 +290,16 @@ export class CustomerAccountTransport {
 	private requester: CustomerAccountRequester;
 	private dnsTtlMs: number;
 	private pqTlsEnabled: boolean;
+	private dnsFailoverPolicy: DnsFailoverPolicy;
+	private requestTimeoutMs: number;
 	private dns: BoundedAsyncCache<string, DnsLease>;
 
 	constructor(options: CustomerAccountTransportOptions = {}) {
 		this.resolver = options.resolver ?? defaultResolver;
 		this.pqTlsEnabled = options.pqTlsEnabled ?? false;
+		this.dnsFailoverPolicy =
+			options.dnsFailoverPolicy ?? DEFAULT_DNS_FAILOVER_POLICY;
+		this.requestTimeoutMs = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
 		this.requester =
 			options.requester ??
 			((url, answer, agent, init) =>
@@ -407,6 +422,31 @@ export class CustomerAccountTransport {
 		});
 	}
 
+	private async requestWithFallback(
+		url: URL,
+		lease: DnsLease,
+		init?: RequestInit,
+	): Promise<CustomerAccountRawResponse> {
+		const budgetSignal = createRequestBudgetSignal(
+			init?.signal,
+			this.requestTimeoutMs,
+		);
+		const attemptInit: RequestInit = { ...init, signal: budgetSignal };
+		const hostname = url.hostname.toLowerCase();
+		return executeDnsFailover({
+			answers: lease.answers,
+			startIndex: lease.next++,
+			policy: this.dnsFailoverPolicy,
+			budgetSignal,
+			attempt: (answer) =>
+				this.requester(url, answer, lease.agent, attemptInit),
+			onExhausted: () =>
+				this.dns.deleteWhere(
+					(key, cached) => key === hostname && cached === lease,
+				),
+		});
+	}
+
 	async json(url: URL, configuredDomain: string, init?: RequestInit) {
 		this.assertDestination(url, configuredDomain);
 		const signal = init?.signal;
@@ -420,9 +460,7 @@ export class CustomerAccountTransport {
 			 * body is streaming, so releasing at headers would reintroduce the rollover
 			 * race this lifecycle is designed to prevent.
 			 */
-			const answer = lease.answers[lease.next++ % lease.answers.length];
-			if (!answer) throw new Error("Unsafe Customer Account DNS response.");
-			const response = await this.requester(url, answer, lease.agent, init);
+			const response = await this.requestWithFallback(url, lease, init);
 			if (signal?.aborted) {
 				response.cancel?.();
 				signal.throwIfAborted();

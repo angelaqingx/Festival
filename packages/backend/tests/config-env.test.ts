@@ -18,6 +18,8 @@ const originalDbSsl = process.env.DB_SSL;
 const originalDbPoolMax = process.env.DB_POOL_MAX;
 const originalCustomerAccountPqTlsEnabled =
 	process.env.CUSTOMER_ACCOUNT_PQ_TLS_ENABLED;
+const originalCustomerDnsFailoverPolicy =
+	process.env.CUSTOMER_DNS_FAILOVER_POLICY;
 
 function restoreEnv(key: string, value: string | undefined) {
 	if (value === undefined) {
@@ -48,6 +50,7 @@ afterEach(() => {
 		"CUSTOMER_ACCOUNT_PQ_TLS_ENABLED",
 		originalCustomerAccountPqTlsEnabled,
 	);
+	restoreEnv("CUSTOMER_DNS_FAILOVER_POLICY", originalCustomerDnsFailoverPolicy);
 });
 
 describe("loadEnv Shopify mutation audit path", () => {
@@ -200,5 +203,30 @@ describe("loadEnv customerAccountPqTlsEnabled", () => {
 	it("enables PQ TLS egress when CUSTOMER_ACCOUNT_PQ_TLS_ENABLED is true", () => {
 		process.env.CUSTOMER_ACCOUNT_PQ_TLS_ENABLED = "true";
 		expect(loadTestEnv().customerAccountPqTlsEnabled).toBe(true);
+	});
+});
+
+describe("loadEnv customerDnsFailoverPolicy", () => {
+	it('defaults to "all-answers" when unset or blank', () => {
+		delete process.env.CUSTOMER_DNS_FAILOVER_POLICY;
+		expect(loadTestEnv().customerDnsFailoverPolicy).toBe("all-answers");
+
+		process.env.CUSTOMER_DNS_FAILOVER_POLICY = "   ";
+		expect(loadTestEnv().customerDnsFailoverPolicy).toBe("all-answers");
+	});
+
+	it('accepts "all-answers" and "none"', () => {
+		process.env.CUSTOMER_DNS_FAILOVER_POLICY = "none";
+		expect(loadTestEnv().customerDnsFailoverPolicy).toBe("none");
+
+		process.env.CUSTOMER_DNS_FAILOVER_POLICY = " all-answers ";
+		expect(loadTestEnv().customerDnsFailoverPolicy).toBe("all-answers");
+	});
+
+	it("rejects invalid CUSTOMER_DNS_FAILOVER_POLICY values", () => {
+		process.env.CUSTOMER_DNS_FAILOVER_POLICY = "ipv4-only";
+		expect(loadTestEnv).toThrow(
+			"Invalid CUSTOMER_DNS_FAILOVER_POLICY value: ipv4-only",
+		);
 	});
 });

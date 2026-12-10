@@ -192,6 +192,7 @@ async function composeAppDependencies(
 	});
 	const classCheckout = createClassCheckoutComposition({
 		options,
+		env,
 		repositories: checkoutRepos,
 		repository: tenantOrgRepos.repository,
 		customerAccountRepository: customerIdentity.customerAccountRepository,

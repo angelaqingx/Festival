@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { Agent } from "node:https";
 import { createSecureContext } from "node:tls";
 import { BoundedAsyncCache } from "../src/customer/bounded-async-cache.js";
@@ -9,7 +9,19 @@ import {
 	CustomerAccountTransport,
 	type DnsAnswer,
 	isGlobalAddress,
+	markPostConnectError,
 } from "../src/customer/customer-account-transport.js";
+
+const DUAL_STACK_ANSWERS: DnsAnswer[] = [
+	{ address: "2606:4700:4700::1111", family: 6, ttlSeconds: 60 },
+	{ address: "1.1.1.1", family: 4, ttlSeconds: 60 },
+];
+
+function errno(code: string): NodeJS.ErrnoException {
+	const err = new Error(`connect ${code}`) as NodeJS.ErrnoException;
+	err.code = code;
+	return err;
+}
 
 function raw(value: unknown): CustomerAccountRawResponse {
 	const bytes = Buffer.from(JSON.stringify(value));
@@ -305,6 +317,235 @@ describe("CustomerAccountTransport", () => {
 		).rejects.toThrow("too large");
 	});
 
+	it("falls back to remaining validated answers on pre-response connect errors", async () => {
+		const tried: Array<{ address: string; family: 4 | 6 }> = [];
+		const transport = new CustomerAccountTransport({
+			resolver: async () => [
+				{ address: "2606:4700:4700::1111", family: 6, ttlSeconds: 60 },
+				{ address: "1.1.1.1", family: 4, ttlSeconds: 60 },
+			],
+			requester: async (_url, answer) => {
+				tried.push({ address: answer.address, family: answer.family });
+				if (answer.family === 6) {
+					const err = new Error(
+						"connect ECONNREFUSED 2606:4700:4700::1111:443",
+					) as NodeJS.ErrnoException;
+					err.code = "ECONNREFUSED";
+					throw err;
+				}
+				return raw({ ok: true });
+			},
+		});
+		const result = await transport.json(
+			new URL("https://store.example.com/metadata"),
+			"store.example.com",
+		);
+		expect(result).toEqual({ ok: true });
+		expect(tried).toEqual([
+			{ address: "2606:4700:4700::1111", family: 6 },
+			{ address: "1.1.1.1", family: 4 },
+		]);
+	});
+
+	it("does not fall back on non-connect errors", async () => {
+		const tried: string[] = [];
+		const err = errno("ECONNRESET");
+		const transport = new CustomerAccountTransport({
+			resolver: async () => DUAL_STACK_ANSWERS,
+			requester: async (_url, answer) => {
+				tried.push(answer.address);
+				throw err;
+			},
+		});
+		await expect(
+			transport.json(
+				new URL("https://store.example.com/metadata"),
+				"store.example.com",
+			),
+		).rejects.toBe(err);
+		expect(tried).toEqual(["2606:4700:4700::1111"]);
+	});
+
+	it("halts fallback when AbortSignal is aborted during an attempt", async () => {
+		const tried: string[] = [];
+		const controller = new AbortController();
+		const err = errno("ECONNREFUSED");
+		const transport = new CustomerAccountTransport({
+			resolver: async () => DUAL_STACK_ANSWERS,
+			requester: async (_url, answer) => {
+				tried.push(answer.address);
+				controller.abort();
+				throw err;
+			},
+		});
+		await expect(
+			transport.json(
+				new URL("https://store.example.com/metadata"),
+				"store.example.com",
+				{ signal: controller.signal },
+			),
+		).rejects.toBe(err);
+		expect(tried).toEqual(["2606:4700:4700::1111"]);
+	});
+
+	it("rethrows the final connect error when all answers are exhausted", async () => {
+		const tried: string[] = [];
+		const firstErr = errno("ECONNREFUSED");
+		const secondErr = errno("ETIMEDOUT");
+		const transport = new CustomerAccountTransport({
+			resolver: async () => DUAL_STACK_ANSWERS,
+			requester: async (_url, answer) => {
+				tried.push(answer.address);
+				throw answer.family === 6 ? firstErr : secondErr;
+			},
+		});
+		await expect(
+			transport.json(
+				new URL("https://store.example.com/metadata"),
+				"store.example.com",
+			),
+		).rejects.toBe(secondErr);
+		expect(tried).toEqual(["2606:4700:4700::1111", "1.1.1.1"]);
+	});
+
+	it('disables failover when dnsFailoverPolicy is "none"', async () => {
+		const tried: string[] = [];
+		const err = errno("ECONNREFUSED");
+		const transport = new CustomerAccountTransport({
+			dnsFailoverPolicy: "none",
+			resolver: async () => DUAL_STACK_ANSWERS,
+			requester: async (_url, answer) => {
+				tried.push(answer.address);
+				throw err;
+			},
+		});
+		await expect(
+			transport.json(
+				new URL("https://store.example.com/metadata"),
+				"store.example.com",
+			),
+		).rejects.toBe(err);
+		expect(tried).toEqual(["2606:4700:4700::1111"]);
+	});
+
+	it("stops failover when shared requestTimeoutMs budget expires mid-sequence", async () => {
+		const tried: string[] = [];
+		const err = errno("ETIMEDOUT");
+		const transport = new CustomerAccountTransport({
+			requestTimeoutMs: 30,
+			resolver: async () => DUAL_STACK_ANSWERS,
+			requester: async (_url, answer, _agent, init) => {
+				tried.push(answer.address);
+				await new Promise((resolve) => setTimeout(resolve, 60));
+				expect(init?.signal?.aborted).toBe(true);
+				throw err;
+			},
+		});
+		await expect(
+			transport.json(
+				new URL("https://store.example.com/metadata"),
+				"store.example.com",
+			),
+		).rejects.toBe(err);
+		expect(tried).toEqual(["2606:4700:4700::1111"]);
+	});
+
+	it("does not fail over on post-connect ETIMEDOUT errors", async () => {
+		const tried: string[] = [];
+		const err = markPostConnectError(errno("ETIMEDOUT"));
+		const transport = new CustomerAccountTransport({
+			resolver: async () => DUAL_STACK_ANSWERS,
+			requester: async (_url, answer) => {
+				tried.push(answer.address);
+				throw err;
+			},
+		});
+		await expect(
+			transport.json(
+				new URL("https://store.example.com/metadata"),
+				"store.example.com",
+			),
+		).rejects.toBe(err);
+		expect(tried).toEqual(["2606:4700:4700::1111"]);
+	});
+
+	it("evicts the DNS lease when all answers fail with connect errors", async () => {
+		let resolves = 0;
+		const tried: string[] = [];
+		const transport = new CustomerAccountTransport({
+			resolver: async () => {
+				resolves++;
+				return resolves === 1
+					? DUAL_STACK_ANSWERS
+					: [{ address: "8.8.8.8", family: 4, ttlSeconds: 60 }];
+			},
+			requester: async (_url, answer) => {
+				tried.push(answer.address);
+				if (answer.address !== "8.8.8.8") throw errno("ECONNREFUSED");
+				return raw({ ok: true });
+			},
+		});
+		const url = new URL("https://store.example.com/metadata");
+		await expect(transport.json(url, "store.example.com")).rejects.toThrow(
+			"ECONNREFUSED",
+		);
+		await expect(transport.json(url, "store.example.com")).resolves.toEqual({
+			ok: true,
+		});
+		expect(resolves).toBe(2);
+		expect(tried).toEqual(["2606:4700:4700::1111", "1.1.1.1", "8.8.8.8"]);
+	});
+
+	it("evicts a single-answer lease on connect error so the next request re-resolves", async () => {
+		let resolves = 0;
+		const tried: string[] = [];
+		const transport = new CustomerAccountTransport({
+			resolver: async () => {
+				resolves++;
+				return [
+					{
+						address: resolves === 1 ? "1.1.1.1" : "8.8.8.8",
+						family: 4,
+						ttlSeconds: 60,
+					},
+				];
+			},
+			requester: async (_url, answer) => {
+				tried.push(answer.address);
+				if (answer.address === "1.1.1.1") throw errno("ECONNREFUSED");
+				return raw({ ok: true });
+			},
+		});
+		const url = new URL("https://store.example.com/metadata");
+		await expect(transport.json(url, "store.example.com")).rejects.toThrow(
+			"ECONNREFUSED",
+		);
+		await expect(transport.json(url, "store.example.com")).resolves.toEqual({
+			ok: true,
+		});
+		expect(resolves).toBe(2);
+		expect(tried).toEqual(["1.1.1.1", "8.8.8.8"]);
+	});
+
+	it("does not fail over on TLS errors", async () => {
+		const tried: string[] = [];
+		const err = errno("ERR_TLS_CERT_ALTNAME_INVALID");
+		const transport = new CustomerAccountTransport({
+			resolver: async () => DUAL_STACK_ANSWERS,
+			requester: async (_url, answer) => {
+				tried.push(answer.address);
+				throw err;
+			},
+		});
+		await expect(
+			transport.json(
+				new URL("https://store.example.com/metadata"),
+				"store.example.com",
+			),
+		).rejects.toBe(err);
+		expect(tried).toEqual(["2606:4700:4700::1111"]);
+	});
+
 	it("uses runtime-default TLS on lease HTTPS agents when pqTlsEnabled is omitted or false", async () => {
 		let defaultAgent: Agent | undefined;
 		let disabledAgent: Agent | undefined;
@@ -418,6 +659,184 @@ describe("CustomerAccountTransport", () => {
 				ecdhCurve: "INVALID_CURVE_XYZ",
 			}),
 		).toThrow();
+	});
+
+	describe("DNS failover structured logging", () => {
+		let warnSpy: ReturnType<typeof spyOn> | undefined;
+
+		afterEach(() => {
+			warnSpy?.mockRestore();
+			warnSpy = undefined;
+		});
+
+		function captureFailoverLogs() {
+			const events: Record<string, unknown>[] = [];
+			warnSpy = spyOn(console, "warn").mockImplementation((...args) => {
+				const rawLine = args[0];
+				if (typeof rawLine !== "string") return;
+				const parsed = JSON.parse(rawLine) as Record<string, unknown>;
+				if (parsed.event === "customer_account_dns_failover") {
+					events.push(parsed);
+				}
+			});
+			return events;
+		}
+
+		it("emits no failover log on a healthy first attempt", async () => {
+			const events = captureFailoverLogs();
+			const transport = new CustomerAccountTransport({
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async () => raw({ ok: true }),
+			});
+			await expect(
+				transport.json(
+					new URL("https://store.example.com/metadata"),
+					"store.example.com",
+				),
+			).resolves.toEqual({ ok: true });
+			expect(events).toEqual([]);
+		});
+
+		it("emits recovered log when failover succeeds on a subsequent answer", async () => {
+			const events = captureFailoverLogs();
+			const transport = new CustomerAccountTransport({
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async (_url, answer) => {
+					if (answer.family === 6) throw errno("ECONNREFUSED");
+					return raw({ ok: true });
+				},
+			});
+			await expect(
+				transport.json(
+					new URL("https://store.example.com/metadata"),
+					"store.example.com",
+				),
+			).resolves.toEqual({ ok: true });
+			expect(events).toEqual([
+				{
+					event: "customer_account_dns_failover",
+					outcome: "recovered",
+					policy: "all-answers",
+					failedFamily: 6,
+					recoveredFamily: 4,
+					code: "ECONNREFUSED",
+					attempts: 2,
+					answerCount: 2,
+					leaseEvicted: false,
+				},
+			]);
+		});
+
+		it('emits no failover log when dnsFailoverPolicy is "none"', async () => {
+			const events = captureFailoverLogs();
+			const err = errno("ECONNREFUSED");
+			const transport = new CustomerAccountTransport({
+				dnsFailoverPolicy: "none",
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async () => {
+					throw err;
+				},
+			});
+			await expect(
+				transport.json(
+					new URL("https://store.example.com/metadata"),
+					"store.example.com",
+				),
+			).rejects.toBe(err);
+			expect(events).toEqual([]);
+		});
+
+		it("emits no failover log on post-connect ETIMEDOUT", async () => {
+			const events = captureFailoverLogs();
+			const err = markPostConnectError(errno("ETIMEDOUT"));
+			const transport = new CustomerAccountTransport({
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async () => {
+					throw err;
+				},
+			});
+			await expect(
+				transport.json(
+					new URL("https://store.example.com/metadata"),
+					"store.example.com",
+				),
+			).rejects.toBe(err);
+			expect(events).toEqual([]);
+		});
+
+		it("emits no failover log when shared requestTimeoutMs expires", async () => {
+			const events = captureFailoverLogs();
+			const err = errno("ETIMEDOUT");
+			const transport = new CustomerAccountTransport({
+				requestTimeoutMs: 30,
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async () => {
+					await new Promise((resolve) => setTimeout(resolve, 60));
+					throw err;
+				},
+			});
+			await expect(
+				transport.json(
+					new URL("https://store.example.com/metadata"),
+					"store.example.com",
+				),
+			).rejects.toBe(err);
+			expect(events).toEqual([]);
+		});
+
+		it("emits no failover log when caller aborts during fallback after an initial connect failure", async () => {
+			const events = captureFailoverLogs();
+			const controller = new AbortController();
+			const abortErr = new Error("Caller cancelled request.");
+			const transport = new CustomerAccountTransport({
+				requestTimeoutMs: 5_000,
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async (_url, answer) => {
+					if (answer.family === 6) throw errno("ECONNREFUSED");
+					controller.abort(abortErr);
+					throw abortErr;
+				},
+			});
+			await expect(
+				transport.json(
+					new URL("https://store.example.com/metadata"),
+					"store.example.com",
+					{ signal: controller.signal },
+				),
+			).rejects.toBe(abortErr);
+			expect(events).toEqual([]);
+		});
+
+		it("emits exhausted log with leaseEvicted true when all answers fail", async () => {
+			const events = captureFailoverLogs();
+			const firstErr = errno("ECONNREFUSED");
+			const secondErr = errno("ETIMEDOUT");
+			const transport = new CustomerAccountTransport({
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async (_url, answer) => {
+					throw answer.family === 6 ? firstErr : secondErr;
+				},
+			});
+			await expect(
+				transport.json(
+					new URL("https://store.example.com/metadata"),
+					"store.example.com",
+				),
+			).rejects.toBe(secondErr);
+			expect(events).toEqual([
+				{
+					event: "customer_account_dns_failover",
+					outcome: "exhausted",
+					policy: "all-answers",
+					failedFamily: 6,
+					recoveredFamily: null,
+					code: "ECONNREFUSED",
+					attempts: 2,
+					answerCount: 2,
+					leaseEvicted: true,
+				},
+			]);
+		});
 	});
 });
 

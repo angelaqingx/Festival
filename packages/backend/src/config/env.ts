@@ -1,4 +1,8 @@
 import { isAbsolute } from "node:path";
+import {
+	DEFAULT_DNS_FAILOVER_POLICY,
+	type DnsFailoverPolicy,
+} from "../customer/customer-account-dns-failover.js";
 import { SHOPIFY_ADMIN_AUDIT_PATH as DEFAULT_SHOPIFY_ADMIN_AUDIT_PATH } from "../shopify/admin-mutation-audit.js";
 
 export interface AppEnv {
@@ -25,6 +29,7 @@ export interface AppEnv {
 	customerCacheMaxEntryBytes?: number;
 	customerCacheMaxTotalBytes?: number;
 	customerAccountPqTlsEnabled?: boolean;
+	customerDnsFailoverPolicy?: DnsFailoverPolicy;
 	reconciliationToken?: string;
 	tenantReconciliationTokens?: Record<string, string>;
 	runtimeToken?: string;
@@ -77,6 +82,16 @@ function parsePositiveInteger(name: string, fallback: number): number {
 	if (!Number.isInteger(value))
 		throw new Error(`Invalid ${name} value: ${value}`);
 	return value;
+}
+
+function parseDnsFailoverPolicy(
+	name: string,
+	fallback: DnsFailoverPolicy,
+): DnsFailoverPolicy {
+	const raw = process.env[name]?.trim();
+	if (!raw) return fallback;
+	if (raw === "all-answers" || raw === "none") return raw;
+	throw new Error(`Invalid ${name} value: ${raw}`);
 }
 
 function parseDatabaseSsl(value: string | undefined): string {
@@ -235,6 +250,10 @@ export function loadEnv(options?: {
 		),
 		customerAccountPqTlsEnabled:
 			process.env.CUSTOMER_ACCOUNT_PQ_TLS_ENABLED === "true",
+		customerDnsFailoverPolicy: parseDnsFailoverPolicy(
+			"CUSTOMER_DNS_FAILOVER_POLICY",
+			DEFAULT_DNS_FAILOVER_POLICY,
+		),
 		reconciliationToken: process.env.FESTIVAL_RECONCILIATION_TOKEN?.trim(),
 		tenantReconciliationTokens: parseTenantReconciliationTokens(
 			process.env.FESTIVAL_TENANT_RECONCILIATION_TOKENS_JSON,
