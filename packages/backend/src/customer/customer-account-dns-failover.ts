@@ -29,6 +29,52 @@ export interface DnsFailoverLogEvent {
 	leaseEvicted: boolean;
 }
 
+export interface DnsFailoverMetrics {
+	readonly recovered: number;
+	readonly exhausted: number;
+	readonly leaseEvicted: number;
+}
+
+export interface MutableDnsFailoverMetrics {
+	recovered: number;
+	exhausted: number;
+	leaseEvicted: number;
+}
+
+export function createMutableDnsFailoverMetrics(): MutableDnsFailoverMetrics {
+	return {
+		recovered: 0,
+		exhausted: 0,
+		leaseEvicted: 0,
+	};
+}
+
+export function createDnsFailoverMetrics(): DnsFailoverMetrics {
+	return createMutableDnsFailoverMetrics();
+}
+
+export function recordDnsFailoverEvent(
+	counters: MutableDnsFailoverMetrics,
+	event: DnsFailoverLogEvent,
+): void {
+	counters[event.outcome] += 1;
+	if (event.leaseEvicted) {
+		counters.leaseEvicted += 1;
+	}
+}
+
+export function mergeDnsFailoverMetrics(
+	sources: readonly DnsFailoverMetrics[],
+): DnsFailoverMetrics {
+	const merged = createMutableDnsFailoverMetrics();
+	for (const source of sources) {
+		merged.recovered += source.recovered;
+		merged.exhausted += source.exhausted;
+		merged.leaseEvicted += source.leaseEvicted;
+	}
+	return merged;
+}
+
 export const DEFAULT_DNS_FAILOVER_POLICY: DnsFailoverPolicy = "all-answers";
 
 const CONNECT_FALLBACK_CODES = new Set([
@@ -99,31 +145,38 @@ interface FailoverState {
 	firstFailedCode: string | null;
 }
 
-function logDnsFailoverEvent(event: Omit<DnsFailoverLogEvent, "event">): void {
-	console.warn(
-		JSON.stringify({
-			event: "customer_account_dns_failover",
-			...event,
-		} satisfies DnsFailoverLogEvent),
-	);
+function logDnsFailoverEvent(
+	event: Omit<DnsFailoverLogEvent, "event">,
+	onEvent?: (event: DnsFailoverLogEvent) => void,
+): void {
+	const payload: DnsFailoverLogEvent = {
+		event: "customer_account_dns_failover",
+		...event,
+	};
+	console.warn(JSON.stringify(payload));
+	onEvent?.(payload);
 }
 
 function logRecovered(
 	policy: DnsFailoverPolicy,
 	state: FailoverState,
 	meta: { family: 4 | 6; attempts: number; answerCount: number },
+	onEvent?: (event: DnsFailoverLogEvent) => void,
 ): void {
 	if (!state.firstFailedFamily || !state.firstFailedCode) return;
-	logDnsFailoverEvent({
-		outcome: "recovered",
-		policy,
-		failedFamily: state.firstFailedFamily,
-		recoveredFamily: meta.family,
-		code: state.firstFailedCode,
-		attempts: meta.attempts,
-		answerCount: meta.answerCount,
-		leaseEvicted: false,
-	});
+	logDnsFailoverEvent(
+		{
+			outcome: "recovered",
+			policy,
+			failedFamily: state.firstFailedFamily,
+			recoveredFamily: meta.family,
+			code: state.firstFailedCode,
+			attempts: meta.attempts,
+			answerCount: meta.answerCount,
+			leaseEvicted: false,
+		},
+		onEvent,
+	);
 }
 
 function finishFailoverFailure<T, A extends { family: 4 | 6 }>(
@@ -137,16 +190,19 @@ function finishFailoverFailure<T, A extends { family: 4 | 6 }>(
 		state.connectFailures === answerCount
 	) {
 		params.onExhausted();
-		logDnsFailoverEvent({
-			outcome: "exhausted",
-			policy: params.policy,
-			failedFamily: state.firstFailedFamily,
-			recoveredFamily: null,
-			code: state.firstFailedCode,
-			attempts: state.connectFailures,
-			answerCount,
-			leaseEvicted: true,
-		});
+		logDnsFailoverEvent(
+			{
+				outcome: "exhausted",
+				policy: params.policy,
+				failedFamily: state.firstFailedFamily,
+				recoveredFamily: null,
+				code: state.firstFailedCode,
+				attempts: state.connectFailures,
+				answerCount,
+				leaseEvicted: true,
+			},
+			params.onEvent,
+		);
 	}
 }
 
@@ -157,6 +213,7 @@ export interface DnsFailoverAttemptParams<T, A extends { family: 4 | 6 }> {
 	budgetSignal: AbortSignal;
 	attempt: (answer: A) => Promise<T>;
 	onExhausted: () => void;
+	onEvent?: (event: DnsFailoverLogEvent) => void;
 }
 
 export async function executeDnsFailover<T, A extends { family: 4 | 6 }>(
@@ -178,11 +235,16 @@ export async function executeDnsFailover<T, A extends { family: 4 | 6 }>(
 		try {
 			const result = await params.attempt(answer);
 			if (offset > 0)
-				logRecovered(policy, state, {
-					family: answer.family,
-					attempts: offset + 1,
-					answerCount: count,
-				});
+				logRecovered(
+					policy,
+					state,
+					{
+						family: answer.family,
+						attempts: offset + 1,
+						answerCount: count,
+					},
+					params.onEvent,
+				);
 			return result;
 		} catch (error) {
 			lastError = error;

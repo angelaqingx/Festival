@@ -9,6 +9,7 @@ import type { ShopifyOrderProjectionService } from "../src/commerce/shopify-orde
 import { ShopifyWebhookService } from "../src/commerce/shopify-webhook-service.js";
 import { InMemoryOrganizationRepository } from "../src/repo/in-memory-organization-repository.js";
 import { buildApiRouter } from "../src/routes/api-router.js";
+import { buildPrivateRuntimeRouter } from "../src/routes/private-runtime.routes.js";
 import {
 	assertRouteSecurityInventory,
 	CURRENT_ROUTE_SECURITY,
@@ -389,6 +390,11 @@ describe("private runtime readiness, diagnostics, metrics, operator, and event-b
 				recoveredCount: 0,
 				recoveryOverflowCount: 0,
 			},
+			upstreamDnsFailover: {
+				recovered: 0,
+				exhausted: 0,
+				leaseEvicted: 0,
+			},
 		});
 
 		expect(
@@ -423,6 +429,11 @@ describe("private runtime readiness, diagnostics, metrics, operator, and event-b
 				pendingRecoveryCount: 0,
 				recoveredCount: 0,
 				recoveryOverflowCount: 0,
+			},
+			upstreamDnsFailover: {
+				recovered: 0,
+				exhausted: 0,
+				leaseEvicted: 0,
 			},
 		});
 
@@ -673,6 +684,58 @@ describe("private runtime readiness, diagnostics, metrics, operator, and event-b
 			pendingRecoveryCount: 0,
 			recoveredCount: 1,
 			recoveryOverflowCount: 1,
+		});
+	});
+
+	it("surfaces upstreamDnsFailover counters in GET /api/internal/metrics with zero defaults and live values", async () => {
+		const repository = new InMemoryOrganizationRepository();
+		const commerceRepository = new InMemoryMembershipCommerceRepository(
+			repository,
+		);
+		const projection = {
+			processDelivery: async () => "processed" as const,
+			reconcile: async () => ({ discoveredCount: 0, processedCount: 0 }),
+		} as unknown as ShopifyOrderProjectionService;
+		const runtimeToken = "runtime-token-000000000000000000";
+		const headers = { "X-Festival-Runtime-Token": runtimeToken };
+
+		const defaultRouter = buildPrivateRuntimeRouter({
+			env: { port: 3000, runtimeToken },
+			repository,
+			commerceRepository,
+			shopifyOrderProjectionService: projection,
+			hasShopifyKeyring: false,
+		});
+		const defaultRes = await defaultRouter.request("/metrics", { headers });
+		expect(defaultRes.status).toBe(200);
+		expect(await defaultRes.json()).toMatchObject({
+			upstreamDnsFailover: {
+				recovered: 0,
+				exhausted: 0,
+				leaseEvicted: 0,
+			},
+		});
+
+		const populatedRouter = buildPrivateRuntimeRouter({
+			env: { port: 3000, runtimeToken },
+			repository,
+			commerceRepository,
+			shopifyOrderProjectionService: projection,
+			hasShopifyKeyring: true,
+			getUpstreamDnsFailoverMetrics: () => ({
+				recovered: 3,
+				exhausted: 1,
+				leaseEvicted: 1,
+			}),
+		});
+		const populatedRes = await populatedRouter.request("/metrics", { headers });
+		expect(populatedRes.status).toBe(200);
+		expect(await populatedRes.json()).toMatchObject({
+			upstreamDnsFailover: {
+				recovered: 3,
+				exhausted: 1,
+				leaseEvicted: 1,
+			},
 		});
 	});
 });

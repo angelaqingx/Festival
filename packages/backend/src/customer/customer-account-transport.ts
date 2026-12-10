@@ -8,16 +8,28 @@ import { BlockList, isIP } from "node:net";
 import { AppError } from "@festival/common";
 import { BoundedAsyncCache } from "../lib/bounded-async-cache.js";
 import {
+	createDnsFailoverMetrics,
+	createMutableDnsFailoverMetrics,
 	createRequestBudgetSignal,
 	DEFAULT_DNS_FAILOVER_POLICY,
+	type DnsFailoverMetrics,
 	type DnsFailoverPolicy,
 	executeDnsFailover,
 	isConnectFallbackError,
 	markPostConnectError,
+	mergeDnsFailoverMetrics,
+	recordDnsFailoverEvent,
 	trackPostConnectErrors,
 } from "./customer-account-dns-failover.js";
 
-export { type DnsFailoverPolicy, isConnectFallbackError, markPostConnectError };
+export {
+	createDnsFailoverMetrics,
+	type DnsFailoverMetrics,
+	type DnsFailoverPolicy,
+	isConnectFallbackError,
+	markPostConnectError,
+	mergeDnsFailoverMetrics,
+};
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 512 * 1024;
@@ -293,6 +305,7 @@ export class CustomerAccountTransport {
 	private dnsFailoverPolicy: DnsFailoverPolicy;
 	private requestTimeoutMs: number;
 	private dns: BoundedAsyncCache<string, DnsLease>;
+	private readonly failoverMetrics = createMutableDnsFailoverMetrics();
 
 	constructor(options: CustomerAccountTransportOptions = {}) {
 		this.resolver = options.resolver ?? defaultResolver;
@@ -444,6 +457,7 @@ export class CustomerAccountTransport {
 				this.dns.deleteWhere(
 					(key, cached) => key === hostname && cached === lease,
 				),
+			onEvent: (event) => recordDnsFailoverEvent(this.failoverMetrics, event),
 		});
 	}
 
@@ -495,5 +509,9 @@ export class CustomerAccountTransport {
 
 	metrics() {
 		return this.dns.metrics();
+	}
+
+	dnsFailoverMetrics(): DnsFailoverMetrics {
+		return { ...this.failoverMetrics };
 	}
 }

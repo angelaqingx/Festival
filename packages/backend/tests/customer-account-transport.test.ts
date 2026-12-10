@@ -7,9 +7,11 @@ import {
 	CUSTOMER_ACCOUNT_TLS_OPTIONS,
 	type CustomerAccountRawResponse,
 	CustomerAccountTransport,
+	createDnsFailoverMetrics,
 	type DnsAnswer,
 	isGlobalAddress,
 	markPostConnectError,
+	mergeDnsFailoverMetrics,
 } from "../src/customer/customer-account-transport.js";
 
 const DUAL_STACK_ANSWERS: DnsAnswer[] = [
@@ -836,6 +838,136 @@ describe("CustomerAccountTransport", () => {
 					leaseEvicted: true,
 				},
 			]);
+		});
+	});
+
+	describe("DNS failover metrics counters", () => {
+		let warnSpy: ReturnType<typeof spyOn> | undefined;
+
+		afterEach(() => {
+			warnSpy?.mockRestore();
+			warnSpy = undefined;
+		});
+
+		function silenceWarn() {
+			warnSpy = spyOn(console, "warn").mockImplementation(() => {});
+		}
+
+		it("starts at all zeroes with only the 3 bounded numeric keys and returns a defensive copy", () => {
+			const transport = new CustomerAccountTransport();
+			const initial = transport.dnsFailoverMetrics();
+			expect(initial).toEqual({
+				recovered: 0,
+				exhausted: 0,
+				leaseEvicted: 0,
+			});
+			expect(Object.keys(initial).sort()).toEqual([
+				"exhausted",
+				"leaseEvicted",
+				"recovered",
+			]);
+			for (const value of Object.values(initial)) {
+				expect(typeof value).toBe("number");
+			}
+			Object.assign(initial, { recovered: 99 });
+			expect(transport.dnsFailoverMetrics().recovered).toBe(0);
+		});
+
+		it("increments recovered and exhausted counters, increments leaseEvicted only on exhausted, and leaves counters at 0 for non-logged failures", async () => {
+			silenceWarn();
+			const url = new URL("https://store.example.com/metadata");
+
+			const recoveredTransport = new CustomerAccountTransport({
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async (_url, answer) => {
+					if (answer.family === 6) throw errno("ECONNREFUSED");
+					return raw({ ok: true });
+				},
+			});
+			await recoveredTransport.json(url, "store.example.com");
+			expect(recoveredTransport.dnsFailoverMetrics()).toEqual({
+				...createDnsFailoverMetrics(),
+				recovered: 1,
+			});
+
+			const disabledTransport = new CustomerAccountTransport({
+				dnsFailoverPolicy: "none",
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async () => {
+					throw errno("ECONNREFUSED");
+				},
+			});
+			await expect(
+				disabledTransport.json(url, "store.example.com"),
+			).rejects.toThrow("ECONNREFUSED");
+			expect(disabledTransport.dnsFailoverMetrics()).toEqual(
+				createDnsFailoverMetrics(),
+			);
+
+			const postConnectTransport = new CustomerAccountTransport({
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async () => {
+					throw markPostConnectError(errno("ETIMEDOUT"));
+				},
+			});
+			await expect(
+				postConnectTransport.json(url, "store.example.com"),
+			).rejects.toThrow("ETIMEDOUT");
+			expect(postConnectTransport.dnsFailoverMetrics()).toEqual(
+				createDnsFailoverMetrics(),
+			);
+
+			const budgetAbortedTransport = new CustomerAccountTransport({
+				requestTimeoutMs: 30,
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async () => {
+					await new Promise((resolve) => setTimeout(resolve, 60));
+					throw errno("ETIMEDOUT");
+				},
+			});
+			await expect(
+				budgetAbortedTransport.json(url, "store.example.com"),
+			).rejects.toThrow("ETIMEDOUT");
+			expect(budgetAbortedTransport.dnsFailoverMetrics()).toEqual(
+				createDnsFailoverMetrics(),
+			);
+
+			const exhaustedTransport = new CustomerAccountTransport({
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async () => {
+					throw errno("ECONNREFUSED");
+				},
+			});
+			await expect(
+				exhaustedTransport.json(url, "store.example.com"),
+			).rejects.toThrow("ECONNREFUSED");
+			expect(exhaustedTransport.dnsFailoverMetrics()).toEqual({
+				...createDnsFailoverMetrics(),
+				exhausted: 1,
+				leaseEvicted: 1,
+			});
+		});
+
+		it("merges multiple DnsFailoverMetrics sources by summing all 3 fields", () => {
+			expect(mergeDnsFailoverMetrics([])).toEqual(createDnsFailoverMetrics());
+			expect(
+				mergeDnsFailoverMetrics([
+					{
+						recovered: 2,
+						exhausted: 1,
+						leaseEvicted: 1,
+					},
+					{
+						recovered: 4,
+						exhausted: 2,
+						leaseEvicted: 2,
+					},
+				]),
+			).toEqual({
+				recovered: 6,
+				exhausted: 3,
+				leaseEvicted: 3,
+			});
 		});
 	});
 });

@@ -54,6 +54,7 @@ export interface ClassCheckoutRepositories {
 }
 
 export interface ClassCheckoutComposition extends ClassCheckoutRepositories {
+	storefrontTransport?: CustomerAccountTransport;
 	membershipCheckoutService: MembershipCheckoutService | undefined;
 	classCheckoutService: ClassCheckoutService | undefined;
 	pendingClassCheckoutService: PendingClassCheckoutService | undefined;
@@ -245,6 +246,7 @@ function createCheckoutServices(params: {
 			listings: publicMembershipProductService,
 		});
 	return {
+		storefrontTransport,
 		membershipCheckoutService,
 		classCheckoutService,
 		pendingClassCheckoutService,

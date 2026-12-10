@@ -7,6 +7,10 @@ import type { ShopifyOrderProjectionService } from "../commerce/shopify-order-pr
 import type { ShopifyWebhookService } from "../commerce/shopify-webhook-service.js";
 import type { WebhookWorkerQueueStats } from "../commerce/webhook-worker-queue.js";
 import type { AppEnv } from "../config/env.js";
+import {
+	createDnsFailoverMetrics,
+	type DnsFailoverMetrics,
+} from "../customer/customer-account-dns-failover.js";
 import type { OrganizationRepository } from "../repo/organization-repository.js";
 import {
 	type CoLocatedRouteSecurity,
@@ -74,6 +78,7 @@ export interface PrivateRuntimeRoutesOptions {
 		Partial<Pick<ShopifyWebhookService, "reclaimOrganizationPending">>;
 	firebaseClaimsReconciliationService?: FirebaseClaimsReconciliationService;
 	hasShopifyKeyring: boolean;
+	getUpstreamDnsFailoverMetrics?: () => DnsFailoverMetrics;
 }
 
 const DEFAULT_WEBHOOK_QUEUE_STATS: WebhookWorkerQueueStats = {
@@ -398,6 +403,8 @@ function handleMetrics(c: Context, options: PrivateRuntimeRoutesOptions) {
 			),
 		},
 		shopifyWebhookQueue: readWebhookQueueStats(options.shopifyWebhookService),
+		upstreamDnsFailover:
+			options.getUpstreamDnsFailoverMetrics?.() ?? createDnsFailoverMetrics(),
 	});
 }
 
@@ -424,6 +431,8 @@ function handleOperatorStatus(
 			).length,
 		},
 		shopifyWebhookQueue: readWebhookQueueStats(options.shopifyWebhookService),
+		upstreamDnsFailover:
+			options.getUpstreamDnsFailoverMetrics?.() ?? createDnsFailoverMetrics(),
 	});
 }
 
