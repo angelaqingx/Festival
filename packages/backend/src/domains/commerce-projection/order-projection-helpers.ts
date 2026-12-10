@@ -38,7 +38,7 @@ export function safeOrderHash(shopifyOrderGid: string): string {
 		.slice(0, 12);
 }
 
-export function reconciliationPayloadSha256(shopifyOrderGid: string): string {
+export function reconciliationOrderIdSha256(shopifyOrderGid: string): string {
 	return createHash("sha256").update(shopifyOrderGid).digest("hex");
 }
 
