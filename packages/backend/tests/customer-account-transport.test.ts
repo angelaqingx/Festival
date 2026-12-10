@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { Agent } from "node:https";
 import { createSecureContext } from "node:tls";
 import { BoundedAsyncCache } from "../src/customer/bounded-async-cache.js";
@@ -659,6 +659,197 @@ describe("CustomerAccountTransport", () => {
 				ecdhCurve: "INVALID_CURVE_XYZ",
 			}),
 		).toThrow();
+	});
+
+	describe("DNS failover structured logging", () => {
+		let warnSpy: ReturnType<typeof spyOn> | undefined;
+
+		afterEach(() => {
+			warnSpy?.mockRestore();
+			warnSpy = undefined;
+		});
+
+		function captureFailoverLogs() {
+			const events: Record<string, unknown>[] = [];
+			warnSpy = spyOn(console, "warn").mockImplementation((...args) => {
+				const rawLine = args[0];
+				if (typeof rawLine !== "string") return;
+				const parsed = JSON.parse(rawLine) as Record<string, unknown>;
+				if (parsed.event === "customer_account_dns_failover") {
+					events.push(parsed);
+				}
+			});
+			return events;
+		}
+
+		it("emits no failover log on a healthy first attempt", async () => {
+			const events = captureFailoverLogs();
+			const transport = new CustomerAccountTransport({
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async () => raw({ ok: true }),
+			});
+			await expect(
+				transport.json(
+					new URL("https://store.example.com/metadata"),
+					"store.example.com",
+				),
+			).resolves.toEqual({ ok: true });
+			expect(events).toEqual([]);
+		});
+
+		it("emits recovered log when failover succeeds on a subsequent answer", async () => {
+			const events = captureFailoverLogs();
+			const transport = new CustomerAccountTransport({
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async (_url, answer) => {
+					if (answer.family === 6) throw errno("ECONNREFUSED");
+					return raw({ ok: true });
+				},
+			});
+			await expect(
+				transport.json(
+					new URL("https://store.example.com/metadata"),
+					"store.example.com",
+				),
+			).resolves.toEqual({ ok: true });
+			expect(events).toEqual([
+				{
+					event: "customer_account_dns_failover",
+					outcome: "recovered",
+					policy: "all-answers",
+					failedFamily: 6,
+					recoveredFamily: 4,
+					code: "ECONNREFUSED",
+					attempts: 2,
+					answerCount: 2,
+					leaseEvicted: false,
+				},
+			]);
+		});
+
+		it('emits disabled log when dnsFailoverPolicy is "none"', async () => {
+			const events = captureFailoverLogs();
+			const err = errno("ECONNREFUSED");
+			const transport = new CustomerAccountTransport({
+				dnsFailoverPolicy: "none",
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async () => {
+					throw err;
+				},
+			});
+			await expect(
+				transport.json(
+					new URL("https://store.example.com/metadata"),
+					"store.example.com",
+				),
+			).rejects.toBe(err);
+			expect(events).toEqual([
+				{
+					event: "customer_account_dns_failover",
+					outcome: "disabled",
+					policy: "none",
+					failedFamily: 6,
+					recoveredFamily: null,
+					code: "ECONNREFUSED",
+					attempts: 1,
+					answerCount: 2,
+					leaseEvicted: false,
+				},
+			]);
+		});
+
+		it("emits post_connect_error log on post-connect ETIMEDOUT", async () => {
+			const events = captureFailoverLogs();
+			const err = markPostConnectError(errno("ETIMEDOUT"));
+			const transport = new CustomerAccountTransport({
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async () => {
+					throw err;
+				},
+			});
+			await expect(
+				transport.json(
+					new URL("https://store.example.com/metadata"),
+					"store.example.com",
+				),
+			).rejects.toBe(err);
+			expect(events).toEqual([
+				{
+					event: "customer_account_dns_failover",
+					outcome: "post_connect_error",
+					policy: "all-answers",
+					failedFamily: 6,
+					recoveredFamily: null,
+					code: "ETIMEDOUT",
+					attempts: 1,
+					answerCount: 2,
+					leaseEvicted: false,
+				},
+			]);
+		});
+
+		it("emits budget_aborted log when shared requestTimeoutMs expires", async () => {
+			const events = captureFailoverLogs();
+			const err = errno("ETIMEDOUT");
+			const transport = new CustomerAccountTransport({
+				requestTimeoutMs: 30,
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async () => {
+					await new Promise((resolve) => setTimeout(resolve, 60));
+					throw err;
+				},
+			});
+			await expect(
+				transport.json(
+					new URL("https://store.example.com/metadata"),
+					"store.example.com",
+				),
+			).rejects.toBe(err);
+			expect(events).toEqual([
+				{
+					event: "customer_account_dns_failover",
+					outcome: "budget_aborted",
+					policy: "all-answers",
+					failedFamily: 6,
+					recoveredFamily: null,
+					code: "ETIMEDOUT",
+					attempts: 1,
+					answerCount: 2,
+					leaseEvicted: false,
+				},
+			]);
+		});
+
+		it("emits exhausted log with leaseEvicted true when all answers fail", async () => {
+			const events = captureFailoverLogs();
+			const firstErr = errno("ECONNREFUSED");
+			const secondErr = errno("ETIMEDOUT");
+			const transport = new CustomerAccountTransport({
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async (_url, answer) => {
+					throw answer.family === 6 ? firstErr : secondErr;
+				},
+			});
+			await expect(
+				transport.json(
+					new URL("https://store.example.com/metadata"),
+					"store.example.com",
+				),
+			).rejects.toBe(secondErr);
+			expect(events).toEqual([
+				{
+					event: "customer_account_dns_failover",
+					outcome: "exhausted",
+					policy: "all-answers",
+					failedFamily: 6,
+					recoveredFamily: null,
+					code: "ECONNREFUSED",
+					attempts: 2,
+					answerCount: 2,
+					leaseEvicted: true,
+				},
+			]);
+		});
 	});
 });
 
