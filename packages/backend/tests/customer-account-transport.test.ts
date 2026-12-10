@@ -727,7 +727,7 @@ describe("CustomerAccountTransport", () => {
 			]);
 		});
 
-		it('emits disabled log when dnsFailoverPolicy is "none"', async () => {
+		it('emits no failover log when dnsFailoverPolicy is "none"', async () => {
 			const events = captureFailoverLogs();
 			const err = errno("ECONNREFUSED");
 			const transport = new CustomerAccountTransport({
@@ -743,22 +743,10 @@ describe("CustomerAccountTransport", () => {
 					"store.example.com",
 				),
 			).rejects.toBe(err);
-			expect(events).toEqual([
-				{
-					event: "customer_account_dns_failover",
-					outcome: "disabled",
-					policy: "none",
-					failedFamily: 6,
-					recoveredFamily: null,
-					code: "ECONNREFUSED",
-					attempts: 1,
-					answerCount: 2,
-					leaseEvicted: false,
-				},
-			]);
+			expect(events).toEqual([]);
 		});
 
-		it("emits post_connect_error log on post-connect ETIMEDOUT", async () => {
+		it("emits no failover log on post-connect ETIMEDOUT", async () => {
 			const events = captureFailoverLogs();
 			const err = markPostConnectError(errno("ETIMEDOUT"));
 			const transport = new CustomerAccountTransport({
@@ -773,22 +761,10 @@ describe("CustomerAccountTransport", () => {
 					"store.example.com",
 				),
 			).rejects.toBe(err);
-			expect(events).toEqual([
-				{
-					event: "customer_account_dns_failover",
-					outcome: "post_connect_error",
-					policy: "all-answers",
-					failedFamily: 6,
-					recoveredFamily: null,
-					code: "ETIMEDOUT",
-					attempts: 1,
-					answerCount: 2,
-					leaseEvicted: false,
-				},
-			]);
+			expect(events).toEqual([]);
 		});
 
-		it("emits budget_aborted log when shared requestTimeoutMs expires", async () => {
+		it("emits no failover log when shared requestTimeoutMs expires", async () => {
 			const events = captureFailoverLogs();
 			const err = errno("ETIMEDOUT");
 			const transport = new CustomerAccountTransport({
@@ -805,19 +781,30 @@ describe("CustomerAccountTransport", () => {
 					"store.example.com",
 				),
 			).rejects.toBe(err);
-			expect(events).toEqual([
-				{
-					event: "customer_account_dns_failover",
-					outcome: "budget_aborted",
-					policy: "all-answers",
-					failedFamily: 6,
-					recoveredFamily: null,
-					code: "ETIMEDOUT",
-					attempts: 1,
-					answerCount: 2,
-					leaseEvicted: false,
+			expect(events).toEqual([]);
+		});
+
+		it("emits no failover log when caller aborts during fallback after an initial connect failure", async () => {
+			const events = captureFailoverLogs();
+			const controller = new AbortController();
+			const abortErr = new Error("Caller cancelled request.");
+			const transport = new CustomerAccountTransport({
+				requestTimeoutMs: 5_000,
+				resolver: async () => DUAL_STACK_ANSWERS,
+				requester: async (_url, answer) => {
+					if (answer.family === 6) throw errno("ECONNREFUSED");
+					controller.abort(abortErr);
+					throw abortErr;
 				},
-			]);
+			});
+			await expect(
+				transport.json(
+					new URL("https://store.example.com/metadata"),
+					"store.example.com",
+					{ signal: controller.signal },
+				),
+			).rejects.toBe(abortErr);
+			expect(events).toEqual([]);
 		});
 
 		it("emits exhausted log with leaseEvicted true when all answers fail", async () => {

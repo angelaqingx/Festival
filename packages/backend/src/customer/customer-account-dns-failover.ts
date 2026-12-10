@@ -15,12 +15,7 @@ import type { ClientRequest } from "node:http";
  */
 export type DnsFailoverPolicy = "all-answers" | "none";
 
-export type DnsFailoverOutcome =
-	| "recovered"
-	| "exhausted"
-	| "disabled"
-	| "budget_aborted"
-	| "post_connect_error";
+export type DnsFailoverOutcome = "recovered" | "exhausted";
 
 export interface DnsFailoverLogEvent {
 	event: "customer_account_dns_failover";
@@ -104,15 +99,6 @@ interface FailoverState {
 	firstFailedCode: string | null;
 }
 
-interface StopLogContext {
-	policy: DnsFailoverPolicy;
-	budgetAborted: boolean;
-	callerAborted: boolean;
-	family: 4 | 6;
-	attempts: number;
-	answerCount: number;
-}
-
 function logDnsFailoverEvent(event: Omit<DnsFailoverLogEvent, "event">): void {
 	console.warn(
 		JSON.stringify({
@@ -140,61 +126,26 @@ function logRecovered(
 	});
 }
 
-function logEarlyStop(
-	error: unknown,
-	state: FailoverState,
-	ctx: StopLogContext,
-): void {
-	const connectCode = getConnectFallbackCode(error);
-	const failedFamily = state.firstFailedFamily ?? ctx.family;
-	if (ctx.budgetAborted && (!ctx.callerAborted || state.connectFailures > 0)) {
-		logDnsFailoverEvent({
-			outcome: "budget_aborted",
-			policy: ctx.policy,
-			failedFamily,
-			recoveredFamily: null,
-			code: connectCode ?? state.firstFailedCode ?? "BUDGET_ABORTED",
-			attempts: ctx.attempts,
-			answerCount: ctx.answerCount,
-			leaseEvicted: false,
-		});
-		return;
-	}
-	if (isPostConnectError(error) && connectCode !== null) {
-		logDnsFailoverEvent({
-			outcome: "post_connect_error",
-			policy: ctx.policy,
-			failedFamily,
-			recoveredFamily: null,
-			code: connectCode,
-			attempts: ctx.attempts,
-			answerCount: ctx.answerCount,
-			leaseEvicted: false,
-		});
-	}
-}
-
 function finishFailoverFailure<T, A extends { family: 4 | 6 }>(
 	params: DnsFailoverAttemptParams<T, A>,
 	state: FailoverState,
 	answerCount: number,
 ): void {
 	if (!state.firstFailedFamily || !state.firstFailedCode) return;
-	const exhausted =
-		params.policy === "all-answers" && state.connectFailures === answerCount;
-	if (exhausted) {
+	if (
+		params.policy === "all-answers" &&
+		state.connectFailures === answerCount
+	) {
 		params.onExhausted();
-	}
-	if (exhausted || params.policy === "none") {
 		logDnsFailoverEvent({
-			outcome: exhausted ? "exhausted" : "disabled",
+			outcome: "exhausted",
 			policy: params.policy,
 			failedFamily: state.firstFailedFamily,
 			recoveredFamily: null,
 			code: state.firstFailedCode,
 			attempts: state.connectFailures,
 			answerCount,
-			leaseEvicted: exhausted,
+			leaseEvicted: true,
 		});
 	}
 }
@@ -204,7 +155,6 @@ export interface DnsFailoverAttemptParams<T, A extends { family: 4 | 6 }> {
 	startIndex: number;
 	policy: DnsFailoverPolicy;
 	budgetSignal: AbortSignal;
-	callerSignal?: AbortSignal | null;
 	attempt: (answer: A) => Promise<T>;
 	onExhausted: () => void;
 }
@@ -212,7 +162,7 @@ export interface DnsFailoverAttemptParams<T, A extends { family: 4 | 6 }> {
 export async function executeDnsFailover<T, A extends { family: 4 | 6 }>(
 	params: DnsFailoverAttemptParams<T, A>,
 ): Promise<T> {
-	const { answers, startIndex, policy, budgetSignal, callerSignal } = params;
+	const { answers, startIndex, policy, budgetSignal } = params;
 	const count = answers.length;
 	if (count === 0) throw new Error("Unsafe Customer Account DNS response.");
 	const maxAttempts = policy === "none" ? 1 : count;
@@ -238,14 +188,6 @@ export async function executeDnsFailover<T, A extends { family: 4 | 6 }>(
 			lastError = error;
 			const code = getConnectFallbackCode(error);
 			if (budgetSignal.aborted || isPostConnectError(error) || code === null) {
-				logEarlyStop(error, state, {
-					policy,
-					budgetAborted: budgetSignal.aborted,
-					callerAborted: Boolean(callerSignal?.aborted),
-					family: answer.family,
-					attempts: offset + 1,
-					answerCount: count,
-				});
 				throw error;
 			}
 			state.connectFailures++;

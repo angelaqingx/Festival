@@ -438,7 +438,6 @@ export class CustomerAccountTransport {
 			startIndex: lease.next++,
 			policy: this.dnsFailoverPolicy,
 			budgetSignal,
-			callerSignal: init?.signal,
 			attempt: (answer) =>
 				this.requester(url, answer, lease.agent, attemptInit),
 			onExhausted: () =>
