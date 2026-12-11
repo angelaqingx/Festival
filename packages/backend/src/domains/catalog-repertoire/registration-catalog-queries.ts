@@ -217,7 +217,8 @@ export async function queryFestivalClassesByIds(
 	if (classIds.length === 0) return [];
 	const rows = (await runner.unsafe(
 		`SELECT id, organization_id, festival_id, display_name, class_subtype_id, division_id,
-				minimum_age, maximum_age, price, maximum_performance_pieces,
+				minimum_age, maximum_age, minimum_performers, maximum_performers,
+				price, maximum_performance_pieces,
 				performance_minutes, capacity, is_active, shopify_product_gid, shopify_variant_gid,
 				created_at, updated_at
 		 FROM ${schema}.festival_class_configurations
@@ -238,7 +239,8 @@ export async function queryFestivalClassById(
 	if (maybeClassId !== undefined) {
 		const rows = (await runner.unsafe(
 			`SELECT id, organization_id, festival_id, display_name, class_subtype_id, division_id,
-					minimum_age, maximum_age, price, maximum_performance_pieces,
+					minimum_age, maximum_age, minimum_performers, maximum_performers,
+					price, maximum_performance_pieces,
 					performance_minutes, capacity, is_active, shopify_product_gid, shopify_variant_gid,
 					created_at, updated_at
 			 FROM ${schema}.festival_class_configurations
@@ -250,7 +252,8 @@ export async function queryFestivalClassById(
 	}
 	const rows = (await runner.unsafe(
 		`SELECT id, organization_id, festival_id, display_name, class_subtype_id, division_id,
-				minimum_age, maximum_age, price, maximum_performance_pieces,
+				minimum_age, maximum_age, minimum_performers, maximum_performers,
+				price, maximum_performance_pieces,
 				performance_minutes, capacity, is_active, shopify_product_gid, shopify_variant_gid,
 				created_at, updated_at
 		 FROM ${schema}.festival_class_configurations
@@ -271,7 +274,8 @@ export async function queryActiveFestivalClassByShortName(
 ): Promise<FestivalClassConfiguration | null> {
 	const rows = (await runner.unsafe(
 		`SELECT c.id, c.organization_id, c.festival_id, c.display_name, c.class_subtype_id, c.division_id,
-				c.minimum_age, c.maximum_age, c.price, c.maximum_performance_pieces,
+				c.minimum_age, c.maximum_age, c.minimum_performers, c.maximum_performers,
+				c.price, c.maximum_performance_pieces,
 				c.performance_minutes, c.capacity, c.is_active, c.shopify_product_gid, c.shopify_variant_gid,
 				c.created_at, c.updated_at
 		 FROM ${schema}.festival_class_configurations c
@@ -297,7 +301,8 @@ export async function queryFestivalClassesList(
 ): Promise<FestivalClassConfiguration[]> {
 	const rows = (await runner.unsafe(
 		`SELECT id, organization_id, festival_id, display_name, class_subtype_id, division_id,
-				minimum_age, maximum_age, price, maximum_performance_pieces,
+				minimum_age, maximum_age, minimum_performers, maximum_performers,
+				price, maximum_performance_pieces,
 				performance_minutes, capacity, is_active, shopify_product_gid, shopify_variant_gid,
 				created_at, updated_at
 		 FROM ${schema}.festival_class_configurations

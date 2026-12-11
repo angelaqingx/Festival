@@ -5,6 +5,7 @@ import {
 	type ClassRegistrationTransitionRecord,
 	type SchedulingEligibleRegistrationHandoff,
 } from "@festival/common";
+import type { InMemoryEnsembleRegistrationLifecycleHook } from "../ensemble-registration/index.js";
 import {
 	appendInMemoryTransition,
 	assertInMemoryNotCheckoutBlocked,
@@ -64,7 +65,14 @@ export class InMemoryClassRegistrationRepository
 
 	constructor(options?: InMemoryClassRegistrationRepositoryOptions) {
 		this.store.hasBlockingCheckout = options?.hasBlockingCheckout;
+		this.store.ensembleHooks = options?.ensembleHooks;
 		this.lockRunner = options?.withLock;
+	}
+
+	setEnsembleHooks(
+		hooks: InMemoryEnsembleRegistrationLifecycleHook | undefined,
+	): void {
+		this.store.ensembleHooks = hooks;
 	}
 
 	setBlockingCheckoutChecker(
@@ -244,6 +252,11 @@ export class InMemoryClassRegistrationRepository
 					childId: r.childId,
 					state: "registered" as const,
 					registeredAt: r.registeredAt,
+					ensembleGroup:
+						this.store.ensembleHooks?.getSchedulingGroupForRegistration(
+							r.organizationId,
+							r.id,
+						) ?? null,
 				};
 			});
 	}
@@ -405,6 +418,10 @@ export class InMemoryClassRegistrationRepository
 			record.state = "withdrawn";
 			record.withdrawnAt = now;
 			record.updatedAt = now;
+			this.store.ensembleHooks?.onRegistrationWithdrawn(
+				record.organizationId,
+				record.id,
+			);
 			const transition = appendInMemoryTransition(
 				this.store,
 				record,

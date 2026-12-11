@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { AppError, type ClassRegistrationState } from "@festival/common";
+import { discardEnsembleGroupByRegistrationTx } from "../ensemble-registration/index.js";
 import {
 	type ClassRegistrationRow,
 	mapClassRegistrationRow,
@@ -279,6 +280,12 @@ export async function discardDraftTx(
 		[input.organizationId, current.id],
 	)) as ClassRegistrationRow[];
 	if (!updatedRows[0]) throw new Error("Unable to discard draft registration.");
+	await discardEnsembleGroupByRegistrationTx(tx, schema, {
+		organizationId: input.organizationId,
+		classRegistrationId: current.id,
+		actorType: input.actor.actorType,
+		actorId: input.actor.actorId,
+	});
 	const transition = await insertTransitionTx(tx, schema, {
 		organizationId: input.organizationId,
 		registrationId: current.id,

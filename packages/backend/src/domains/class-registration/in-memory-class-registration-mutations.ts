@@ -179,6 +179,11 @@ export async function discardInMemoryDraft(
 	record.state = "discarded";
 	record.discardedAt = now;
 	record.updatedAt = now;
+	store.ensembleHooks?.onRegistrationDiscarded(
+		record.organizationId,
+		record.id,
+		input.actor,
+	);
 	const transition = appendInMemoryTransition(
 		store,
 		record,
@@ -254,6 +259,10 @@ function confirmExistingInMemoryRegistration(
 	if (input.details) {
 		saveInMemoryDetails(store, record, input.details, allocation.now);
 	}
+	store.ensembleHooks?.onRegistrationRegistered(
+		record.organizationId,
+		record.id,
+	);
 	const transition = appendInMemoryTransition(
 		store,
 		record,
@@ -300,6 +309,10 @@ function createRegisteredInMemoryRecord(
 	if (input.details) {
 		saveInMemoryDetails(store, record, input.details, allocation.now);
 	}
+	store.ensembleHooks?.onRegistrationRegistered(
+		record.organizationId,
+		record.id,
+	);
 	const transition = appendInMemoryTransition(
 		store,
 		record,
