@@ -1,4 +1,5 @@
 import { For, Show } from "solid-js";
+import { formatWaitlistPrerequisiteMessage } from "../domains/registration/registrationBlockers.js";
 import { checkoutRecoveryMessage } from "../pages/checkoutRecoveryPresentation.js";
 import { formatTotalDuration } from "../pages/festivalRegistrationHelpers.js";
 import {
@@ -182,8 +183,17 @@ export function FestivalRegistrationCartView(
 													class="field-error cart-item-ineligible-alert"
 													role="alert"
 												>
-													{result()?.message ||
-														"This registration is no longer eligible."}
+													<Show
+														when={result()?.waitlistRequiredPrerequisite}
+														fallback={
+															result()?.message ||
+															"This registration is no longer eligible."
+														}
+													>
+														{(prerequisite) =>
+															`Remove this class from your cart. ${formatWaitlistPrerequisiteMessage(prerequisite())}`
+														}
+													</Show>
 												</p>
 											</Show>
 											<Show

@@ -71,6 +71,7 @@ export interface ClassEligibilityResult {
 	satisfiedPrerequisites?: SubtypeDependencyDescriptor[];
 	lineItemId?: string;
 	waitlistEligible?: boolean;
+	waitlistRequiredPrerequisite?: SubtypeDependencyDescriptor;
 }
 
 export type PurchaseEligibilityItemResult = ClassEligibilityResult;
@@ -554,7 +555,26 @@ function evaluateItemEligibility(
 			itemIndex,
 			ctx,
 		);
-		if (soldOutResult) return soldOutResult;
+		if (soldOutResult) {
+			if (
+				dependencyDescriptor &&
+				!satisfiedPrerequisites?.some(
+					(entry) => entry.satisfiedBy === "entitlement",
+				) &&
+				!hasWaitlistPrerequisite(
+					ctx,
+					item,
+					targetClass,
+					dependencyDescriptor.requiredSubtypeId,
+				)
+			) {
+				return {
+					...soldOutResult,
+					waitlistRequiredPrerequisite: dependencyDescriptor,
+				};
+			}
+			return soldOutResult;
+		}
 	}
 
 	return {

@@ -268,6 +268,8 @@ export function FestivalAdminClassesPage(props: {
 						slug={props.slug}
 						festivalSlug={props.festivalSlug}
 						classItem={waitlistClass()}
+						classes={s.classes()}
+						classSubtypes={s.classSubtypes()}
 						getIdToken={async () =>
 							(await props.app.firebaseUser()?.getIdToken()) ?? null
 						}

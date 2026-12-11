@@ -324,6 +324,9 @@ export async function executeJoinWaitlist(
 		input.festivalClassId,
 		input.festivalId,
 	);
+	if (!classConfig.isActive) {
+		throw new AppError("This class is inactive.", 409, "class_inactive");
+	}
 	const prerequisite = await evaluateWaitlistPrerequisite(deps, {
 		organizationId: input.organizationId,
 		parentCustomerId: input.parentCustomerId,

@@ -369,6 +369,7 @@ export const ClassEligibilityResultSchema = v.object({
 	),
 	lineItemId: v.optional(v.string()),
 	waitlistEligible: v.optional(v.boolean()),
+	waitlistRequiredPrerequisite: v.optional(SubtypeDependencyDescriptorSchema),
 });
 
 export const EvaluateRegistrationEligibilityResponseSchema = v.object({

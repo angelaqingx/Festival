@@ -182,6 +182,23 @@ export async function getRegistrationChangeLog(
 	);
 }
 
+export async function getAdminRegistrationClassContext(
+	slug: string,
+	festivalShortName: string,
+	registrationId: string,
+	idToken: string,
+) {
+	const endpoint = adm(idToken).registrations[":id"].transitions;
+	const param = { ...fp(slug, festivalShortName), id: enc(registrationId) };
+	const response = await rpcCall<{
+		registration: Pick<
+			C.ClassRegistrationRecord,
+			"festivalClassId" | "childId"
+		>;
+	}>(endpoint.$get({ param }), endpoint.$path({ param }));
+	return response.registration;
+}
+
 export function getClassWaitlistRoster(
 	idToken: string,
 	slug: string,

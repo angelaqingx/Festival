@@ -19,6 +19,7 @@ import {
 } from "../../pages/registrationCartState.js";
 import type { useCartEligibility } from "../../pages/useCartEligibility.js";
 import type { useClassOptionEligibility } from "../../pages/useClassOptionEligibility.js";
+import { formatWaitlistPrerequisiteMessage } from "./registrationBlockers.js";
 
 export type RegistrationCart = ParentRegistrationWorkspace["cart"];
 
@@ -59,6 +60,7 @@ export interface AddToCartActionContext {
 	isPurchased: (classId: string) => boolean;
 	setCheckoutError: (err: string | null) => void;
 	setCapacityChanged: (val: boolean) => void;
+	recheckClassEligibility?: () => Promise<void>;
 	getFormRevision: () => number;
 	isDisposed: () => boolean;
 	setAllowLeave: (val: boolean) => void;
@@ -133,13 +135,16 @@ export function createAddToCartHandler(ctx: AddToCartActionContext) {
 				!result.isEligible ||
 				result.reasonCode !== "AVAILABLE"
 			) {
+				const prerequisite = result?.waitlistRequiredPrerequisite;
 				ctx.setCapacityChanged(
-					result?.reasonCode === "SOLD_OUT" ||
-						result?.waitlistEligible === true,
+					!prerequisite && result?.reasonCode === "SOLD_OUT",
 				);
+				void ctx.recheckClassEligibility?.();
 				throw new Error(
-					result?.message ||
-						"This registration could not be verified. Please try again.",
+					prerequisite
+						? formatWaitlistPrerequisiteMessage(prerequisite)
+						: result?.message ||
+								"This registration could not be verified. Please try again.",
 				);
 			}
 			ctx.cart.addItem(input);
@@ -458,11 +463,15 @@ export function canJoinCartWaitlistItem(
 		!cart.checkoutSubmission() &&
 		!eligibility.isEvaluating() &&
 		!eligibility.error() &&
-		result?.reasonCode === "SOLD_OUT" &&
-		typeof result.capacity === "number" &&
-		typeof result.placedCount === "number" &&
-		evaluateClassCapacityStatus(result.capacity, result.placedCount)
-			.availability === "waitlist"
+		!result?.waitlistRequiredPrerequisite &&
+		(result?.reasonCode === "MISSING_PREREQUISITE"
+			? result.waitlistEligible === true
+			: result?.reasonCode === "SOLD_OUT" &&
+				result.waitlistEligible !== false &&
+				typeof result.capacity === "number" &&
+				typeof result.placedCount === "number" &&
+				evaluateClassCapacityStatus(result.capacity, result.placedCount)
+					.availability === "waitlist")
 	);
 }
 

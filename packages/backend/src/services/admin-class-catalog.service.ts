@@ -5,6 +5,7 @@ import {
 	type FestivalClassCapacityAuditRecord,
 	type FestivalClassConfiguration,
 } from "@festival/common";
+import type { ClassRegistrationRepository } from "../domains/class-registration/index.js";
 import { AppError } from "../errors/app-error.js";
 import type { OrganizationRepository } from "../repo/organization-repository.js";
 import type { UpdateFestivalClassInput } from "./admin-class-catalog-types.js";
@@ -99,7 +100,47 @@ export class AdminClassCatalogService {
 		readonly repository: OrganizationRepository,
 		readonly shopifySync: AdminClassShopifySync,
 		private readonly commerce?: ClassCapacityCommerceSource,
+		private readonly classRegistrations?: Pick<
+			ClassRegistrationRepository,
+			"listByClass"
+		>,
 	) {}
+
+	private async getDeactivationWaitlistGuard(
+		existing: FestivalClassConfiguration,
+	): Promise<(() => Promise<void>) | undefined> {
+		const classRegistrations = this.classRegistrations;
+		if (!classRegistrations) return;
+		const subtypes = await this.repository.listRegistrationCatalogValues(
+			existing.organizationId,
+			"class_subtype",
+			false,
+		);
+		const protectsWaitlist = subtypes.some(
+			(subtype) =>
+				subtype.requiredSubtypeId?.trim() === existing.classSubtypeId,
+		);
+		if (!protectsWaitlist) return;
+		return async () => {
+			const registrations = await classRegistrations.listByClass(
+				existing.organizationId,
+				existing.id,
+			);
+			if (
+				registrations.some(
+					(row) =>
+						row.state === "waitlist" ||
+						row.state === "available_for_registration",
+				)
+			) {
+				throw new AppError(
+					"Resolve all waitlist entries and open offers before deactivating this class.",
+					409,
+					"class_waitlist_not_empty",
+				);
+			}
+		};
+	}
 
 	async listClasses(
 		orgSlug: string,
@@ -195,6 +236,11 @@ export class AdminClassCatalogService {
 				400,
 			);
 		}
+		const assertEmptyWaitlist =
+			existing.isActive && input.isActive === false
+				? await this.getDeactivationWaitlistGuard(existing)
+				: undefined;
+		await assertEmptyWaitlist?.();
 		await syncShopifyUpdates(
 			this.shopifySync,
 			org.id,
@@ -203,8 +249,8 @@ export class AdminClassCatalogService {
 			actorUid,
 		);
 		const commerce = this.commerce;
-		const updated =
-			await this.repository.updateFestivalClassConfigurationWithCapacityAudit(
+		try {
+			return await this.repository.updateFestivalClassConfigurationWithCapacityAudit(
 				{
 					...input,
 					id: classId,
@@ -215,8 +261,27 @@ export class AdminClassCatalogService {
 				commerce
 					? () => commerce.countConfirmedClassEntitlements(org.id, classId)
 					: undefined,
+				assertEmptyWaitlist,
 			);
-		return updated;
+		} catch (error) {
+			if (
+				error instanceof AppError &&
+				error.code === "class_waitlist_not_empty"
+			) {
+				await syncShopifyUpdates(
+					this.shopifySync,
+					org.id,
+					{
+						...existing,
+						isActive: false,
+						price: input.price ?? existing.price,
+					},
+					{ isActive: true, price: existing.price },
+					actorUid,
+				);
+			}
+			throw error;
+		}
 	}
 
 	async getClassCapacityStatus(
