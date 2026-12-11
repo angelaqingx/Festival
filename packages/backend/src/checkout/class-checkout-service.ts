@@ -16,6 +16,7 @@ import {
 	type ClassCheckoutStorefrontPort,
 	consoleClassCheckoutFailureLogger,
 	type EligibilityLookups,
+	type EligibilityWaitlistReadPort,
 	type EvaluatePurchaseEligibilityInput,
 	type PreflightRecoveryResult,
 	type StartClassCheckoutInput,
@@ -126,6 +127,7 @@ export class ClassCheckoutService {
 		repertoire?: RepertoireRepository,
 		classRegistrations?: ClassRegistrationRepository,
 		ensembleRegistrations?: EnsembleRegistrationRepository,
+		waitlistRepo?: EligibilityWaitlistReadPort,
 	) {
 		this.domain = new ClassCheckoutExecutionService({
 			organizations,
@@ -138,6 +140,7 @@ export class ClassCheckoutService {
 			repertoire,
 			classRegistrations,
 			ensembleRegistrations,
+			waitlistRepo,
 			now,
 			failureLogger,
 		});

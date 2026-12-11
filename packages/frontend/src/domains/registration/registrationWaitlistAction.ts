@@ -7,6 +7,8 @@ import {
 	type JoinClassWaitlistPayload,
 	joinClassWaitlist,
 } from "../../lib/api.js";
+import type { ClassOptionEligibilityState } from "../../pages/useClassOptionEligibility.js";
+import { formatWaitlistPrerequisiteMessage } from "./registrationBlockers.js";
 
 export interface WaitlistContactInput {
 	name: string;
@@ -27,6 +29,10 @@ export interface SharedFormWaitlistContext {
 	pieces: () => RepertoirePiece[];
 	pieceDirty: () => boolean;
 	isRegistrationBlocked: () => boolean;
+	classOptionEligibility?: Pick<
+		ClassOptionEligibilityState,
+		"getOption" | "isEvaluating" | "error"
+	>;
 	isSubmitting: () => boolean;
 	setIsSubmitting: (val: boolean) => void;
 	setError: (err: string | null) => void;
@@ -50,8 +56,17 @@ export function createSharedFormWaitlistHandler(
 			!cls ||
 			ctx.pieceDirty() ||
 			ctx.isSubmitting() ||
-			ctx.isRegistrationBlocked()
+			ctx.isRegistrationBlocked() ||
+			ctx.classOptionEligibility?.isEvaluating() ||
+			ctx.classOptionEligibility?.error()
 		) {
+			return false;
+		}
+		const prerequisite = ctx.classOptionEligibility?.getOption(
+			cls.id,
+		)?.waitlistRequiredPrerequisite;
+		if (prerequisite) {
+			ctx.setError(formatWaitlistPrerequisiteMessage(prerequisite));
 			return false;
 		}
 		if (!contact.consent) {

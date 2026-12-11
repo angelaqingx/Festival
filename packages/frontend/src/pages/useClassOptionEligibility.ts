@@ -1,4 +1,5 @@
 import type {
+	ClassAvailabilityStatus,
 	EligibilityReasonCode,
 	ProposedPurchaseLineItem,
 	RegistrationEligibleClass,
@@ -28,6 +29,9 @@ export interface ClassOptionEligibilityInfo {
 	formattedOption: string;
 	missingPrerequisite?: SubtypeDependencyDescriptor;
 	dependencyDescriptor?: SubtypeDependencyDescriptor;
+	availability?: ClassAvailabilityStatus;
+	waitlistEligible?: boolean;
+	waitlistRequiredPrerequisite?: SubtypeDependencyDescriptor;
 	serverMessage?: string;
 }
 
@@ -116,15 +120,22 @@ export function useClassOptionEligibility(
 			};
 		}
 
+		const serverResult = results().get(classId);
 		if (isWaitlist(classId)) {
 			const base = formatClassOption(cls);
 			return {
 				classId,
 				isEligible: false,
-				reasonCode: "SOLD_OUT",
+				reasonCode: serverResult?.reasonCode ?? "SOLD_OUT",
 				reasonText: "Waitlist",
 				badgeText: "Waitlist",
 				formattedOption: `${base} [Waitlist]`,
+				missingPrerequisite: serverResult?.missingPrerequisite,
+				dependencyDescriptor: serverResult?.dependencyDescriptor,
+				availability: serverResult?.availability ?? cls.availability,
+				waitlistEligible: serverResult?.waitlistEligible,
+				waitlistRequiredPrerequisite:
+					serverResult?.waitlistRequiredPrerequisite,
 			};
 		}
 
@@ -140,7 +151,6 @@ export function useClassOptionEligibility(
 			};
 		}
 
-		const serverResult = results().get(classId);
 		if (isEvaluating() || error() || !serverResult) {
 			const base = formatClassOption(cls);
 			return {
@@ -208,11 +218,17 @@ export function useClassOptionEligibility(
 	}
 
 	function isWaitlist(classId: string | undefined): boolean {
-		if (!classId) return false;
+		if (!classId || isEvaluating() || error()) return false;
 		const classList = options.classes();
 		const cls = classList.find((c) => c.id === classId);
 		const serverResult = results().get(classId);
 		if (!cls) return false;
+		if (serverResult?.waitlistEligible === true) {
+			return true;
+		}
+		if (serverResult?.waitlistEligible === false) {
+			return false;
+		}
 		if (
 			serverResult &&
 			!serverResult.eligible &&

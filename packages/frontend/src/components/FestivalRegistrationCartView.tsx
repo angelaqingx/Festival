@@ -3,6 +3,7 @@ import type {
 	EnsembleEligibilityBlocker,
 } from "@festival/common";
 import { For, Show } from "solid-js";
+import { formatWaitlistPrerequisiteMessage } from "../domains/registration/registrationBlockers.js";
 import { checkoutRecoveryMessage } from "../pages/checkoutRecoveryPresentation.js";
 import { formatTotalDuration } from "../pages/festivalRegistrationHelpers.js";
 import {
@@ -50,8 +51,17 @@ function CartItemBlockerMessage(props: { result?: ClassEligibilityResult }) {
 				when={props.result?.ensembleBlocker}
 				fallback={
 					<p class="field-error cart-item-ineligible-alert" role="alert">
-						{props.result?.message ||
-							"This registration is no longer eligible."}
+						<Show
+							when={props.result?.waitlistRequiredPrerequisite}
+							fallback={
+								props.result?.message ||
+								"This registration is no longer eligible."
+							}
+						>
+							{(prerequisite) =>
+								`Remove this class from your cart. ${formatWaitlistPrerequisiteMessage(prerequisite())}`
+							}
+						</Show>
 					</p>
 				}
 			>

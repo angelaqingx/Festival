@@ -5,7 +5,11 @@ import {
 	type FestivalClassWaitlistEntry,
 	type FestivalClassWaitlistEvent,
 } from "@festival/common";
-import { lockActivePerformersTx } from "../class-registration/index.js";
+import {
+	acquireClassCapacityLockTx,
+	assertWaitlistClassActiveTx,
+	lockActivePerformersTx,
+} from "../class-registration/index.js";
 import { ABANDONED_CART_CLEARED } from "./checkout-execution-types.js";
 import type { SqlRunner } from "./registration-metadata-queries.js";
 import type {
@@ -267,6 +271,14 @@ export async function createOrReactivateWaitlistEntryTx(
 	schema: string,
 	params: CreateOrReactivateWaitlistEntryParams,
 ): Promise<CreateOrReactivateWaitlistEntryResult> {
+	await acquireClassCapacityLockTx(tx, schema);
+	await assertWaitlistClassActiveTx(
+		tx,
+		schema,
+		params.organizationId,
+		params.festivalId,
+		params.festivalClassId,
+	);
 	await tx.unsafe(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [
 		params.organizationId,
 		`${params.festivalClassId}:${params.childId}`,

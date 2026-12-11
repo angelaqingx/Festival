@@ -250,6 +250,7 @@ function createCheckoutServices(params: {
 					repertoireRepository,
 					repositories.classRegistrationRepository,
 					repositories.ensembleRegistrationRepository,
+					repositories.waitlistRepository,
 				)
 			: undefined);
 	const pendingClassCheckoutService =

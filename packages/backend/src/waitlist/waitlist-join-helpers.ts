@@ -17,6 +17,7 @@ import {
 	validateActiveTeacherMembership,
 } from "../customer/teacher-membership-validation.js";
 import type { ClassRegistrationDetailsInput } from "../domains/class-registration/index.js";
+import { evaluateWaitlistPrerequisite } from "./waitlist-prerequisite-helpers.js";
 import {
 	assertChildBelongsToParent,
 	assertFestivalAndClass,
@@ -57,6 +58,7 @@ async function assertWaitlistJoinAllowed(
 	deps: WaitlistServiceDependencies,
 	classConfig: FestivalClassConfiguration,
 	childId: string,
+	allowOpenCapacityWaitlist = false,
 ): Promise<void> {
 	if (
 		await childHasActiveEntitlement(
@@ -80,27 +82,16 @@ async function assertWaitlistJoinAllowed(
 		classConfig.capacity,
 		placedCount,
 	);
-	if (capacityStatus.availability !== "waitlist") {
+	if (
+		capacityStatus.availability !== "waitlist" &&
+		!allowOpenCapacityWaitlist
+	) {
 		throw new AppError(
 			"Class has open capacity and does not require waitlist.",
 			400,
 			"waitlist_not_open",
 		);
 	}
-}
-
-async function resolveSubtype(
-	deps: WaitlistServiceDependencies,
-	organizationId: string,
-	classSubtypeId: string,
-): Promise<RegistrationCatalogValue | null> {
-	if (!deps.orgRepo.listRegistrationCatalogValues) return null;
-	const subtypes = await deps.orgRepo.listRegistrationCatalogValues(
-		organizationId,
-		"class_subtype",
-		false,
-	);
-	return subtypes.find((s) => s.id === classSubtypeId) ?? null;
 }
 
 async function resolveInstrumentSnapshot(
@@ -333,21 +324,28 @@ export async function executeJoinWaitlist(
 		input.festivalClassId,
 		input.festivalId,
 	);
-	await assertWaitlistJoinAllowed(deps, classConfig, validated.childId);
+	if (!classConfig.isActive) {
+		throw new AppError("This class is inactive.", 409, "class_inactive");
+	}
+	const prerequisite = await evaluateWaitlistPrerequisite(deps, {
+		organizationId: input.organizationId,
+		parentCustomerId: input.parentCustomerId,
+		childId: validated.childId,
+		classConfig,
+	});
+	await assertWaitlistJoinAllowed(
+		deps,
+		classConfig,
+		validated.childId,
+		prerequisite.allowOpenCapacityWaitlist,
+	);
 	const validatedTeacher = await resolveWaitlistTeacher(
 		deps,
 		input.organizationId,
 		classConfig.divisionId,
 		input.teacherMembershipId,
 	);
-	const subtype =
-		input.pieces !== undefined || deps.classRegistrations
-			? await resolveSubtype(
-					deps,
-					input.organizationId,
-					classConfig.classSubtypeId,
-				)
-			: null;
+	const subtype = prerequisite.subtype;
 	const canonicalPieces =
 		input.pieces !== undefined
 			? await validateAndCanonicalizeRepertoirePieces({

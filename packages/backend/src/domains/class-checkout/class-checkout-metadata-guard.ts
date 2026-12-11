@@ -31,6 +31,7 @@ import { verifyLegacyCartEvidence } from "./class-checkout-replay-helpers.js";
 import {
 	buildEligibilityRejectionError,
 	type ClassEligibilityService,
+	type EligibilityWaitlistReadPort,
 } from "./class-eligibility-service.js";
 import type { ClassCheckoutEventBus } from "./events.js";
 import type {
@@ -54,6 +55,7 @@ export interface ClassCheckoutExecutionServiceDeps {
 	repertoire?: CheckoutRepertoireReadPort;
 	classRegistrations?: ClassRegistrationRepository;
 	ensembleRegistrations?: EnsembleRegistrationRepository;
+	waitlistRepo?: EligibilityWaitlistReadPort;
 	eventBus?: ClassCheckoutEventBus;
 	now?: () => Date;
 	failureLogger?: ClassCheckoutFailureLogger;

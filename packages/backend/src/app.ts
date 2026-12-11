@@ -177,6 +177,7 @@ export async function composeAppDependencies(
 		repository: tenantOrgRepos.repository,
 		adminClassShopifySync: commerceProjection.adminClassShopifySync,
 		commerceRepository: commerceProjection.commerceRepository,
+		classRegistrationRepository: checkoutRepos.classRegistrationRepository,
 		repertoireRepository,
 	});
 	const customerIdentity = createCustomerIdentityComposition({

@@ -249,7 +249,6 @@ export function FestivalAdminClassesPage(props: {
 						onToggleActive={(item) => void handleToggleActive(item)}
 						onViewWaitlist={(item) => setWaitlistClass(item)}
 					/>
-
 					<AdminEnsembleReportPanel
 						isOpen={s.isEnsembleReportOpen()}
 						slug={props.slug}
@@ -284,12 +283,13 @@ export function FestivalAdminClassesPage(props: {
 						onSave={s.editingClass() ? handleEditClass : handleCreateClass}
 						onClose={s.closeModal}
 					/>
-
 					<FestivalClassRegistrationsModal
 						isOpen={Boolean(waitlistClass())}
 						slug={props.slug}
 						festivalSlug={props.festivalSlug}
 						classItem={waitlistClass()}
+						classes={s.classes()}
+						classSubtypes={s.classSubtypes()}
 						getIdToken={getIdToken}
 						onClose={() => setWaitlistClass(null)}
 					/>

@@ -11,6 +11,7 @@ import {
 import {
 	assertNoBlockingCheckoutTx,
 	assertParentOwnership,
+	assertWaitlistClassActiveTx,
 	insertTransitionTx,
 	isPgUniqueViolation,
 	lockActivePerformersTx,
@@ -238,6 +239,13 @@ export async function submitDraftToWaitlistTx(
 	assertValidClassRegistrationTransition(
 		current.state as ClassRegistrationState,
 		"waitlist",
+	);
+	await assertWaitlistClassActiveTx(
+		tx,
+		schema,
+		current.organization_id,
+		current.festival_id,
+		current.festival_class_id,
 	);
 	await assertNoBlockingCheckoutTx(
 		tx,

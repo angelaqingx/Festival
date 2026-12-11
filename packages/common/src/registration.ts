@@ -381,6 +381,8 @@ export const ClassEligibilityResultSchema = v.object({
 	),
 	ensembleBlocker: v.optional(RegistrationEnsembleBlockerSchema),
 	lineItemId: v.optional(v.string()),
+	waitlistEligible: v.optional(v.boolean()),
+	waitlistRequiredPrerequisite: v.optional(SubtypeDependencyDescriptorSchema),
 });
 
 export const EvaluateRegistrationEligibilityResponseSchema = v.object({

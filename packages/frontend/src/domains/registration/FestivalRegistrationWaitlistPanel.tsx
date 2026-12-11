@@ -3,6 +3,7 @@ import { Button } from "../../components/Button.js";
 import { FestivalWaitlistCard } from "../../components/FestivalWaitlistCard.js";
 import { customerFestivalRegistrationSignInPath } from "../../lib/api.js";
 import type { RegistrationViewProps } from "./FestivalRegistrationForm.js";
+import { formatWaitlistPrerequisiteMessage } from "./registrationBlockers.js";
 
 export function FestivalRegistrationWaitlistPanel(
 	props: RegistrationViewProps,
@@ -28,35 +29,50 @@ export function FestivalRegistrationWaitlistPanel(
 					>
 						Close waitlist
 					</Button>
-					<FestivalWaitlistCard
-						orgSlug={page.slug}
-						festivalSlug={page.festivalSlug}
-						classId={target.classId}
-						className={target.className}
-						childId={target.childId}
-						childName={target.childName}
-						isAuthenticated={state.authenticated()}
-						csrfToken={state.getCsrf()}
-						draft={state.waitlistDraft(target.childId, target.classId)}
-						onDraftChange={(d) =>
-							state.setWaitlistDraft(target.childId, target.classId, d)
+					<Show
+						when={
+							state.eligibility.getResult(target.childId, target.classId)
+								?.waitlistRequiredPrerequisite
 						}
-						initialProfile={{
-							name: state.sessionProfile()?.name ?? "",
-							email: state.sessionProfile()?.email ?? "",
-							phone: state.sessionProfile()?.phone ?? "",
-						}}
-						onSignInRequest={() =>
-							window.location.assign(
-								customerFestivalRegistrationSignInPath(
-									page.slug,
-									page.festivalSlug,
-								),
-							)
+						fallback={
+							<FestivalWaitlistCard
+								orgSlug={page.slug}
+								festivalSlug={page.festivalSlug}
+								classId={target.classId}
+								className={target.className}
+								childId={target.childId}
+								childName={target.childName}
+								isAuthenticated={state.authenticated()}
+								csrfToken={state.getCsrf()}
+								draft={state.waitlistDraft(target.childId, target.classId)}
+								onDraftChange={(d) =>
+									state.setWaitlistDraft(target.childId, target.classId, d)
+								}
+								initialProfile={{
+									name: state.sessionProfile()?.name ?? "",
+									email: state.sessionProfile()?.email ?? "",
+									phone: state.sessionProfile()?.phone ?? "",
+								}}
+								onSignInRequest={() =>
+									window.location.assign(
+										customerFestivalRegistrationSignInPath(
+											page.slug,
+											page.festivalSlug,
+										),
+									)
+								}
+								existingEntry={state.currentWaitlistEntry()}
+								onEntryChanged={state.handleWaitlistEntryChanged}
+							/>
 						}
-						existingEntry={state.currentWaitlistEntry()}
-						onEntryChanged={state.handleWaitlistEntryChanged}
-					/>
+					>
+						{(prerequisite) => (
+							<p class="parent-note" role="status">
+								Remove this class from your cart.{" "}
+								{formatWaitlistPrerequisiteMessage(prerequisite())}
+							</p>
+						)}
+					</Show>
 				</div>
 			)}
 		</Show>

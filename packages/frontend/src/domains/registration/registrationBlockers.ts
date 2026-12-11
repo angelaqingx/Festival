@@ -86,6 +86,31 @@ export function formatPrerequisiteBlockerMessage(
 	return `${prefix}${prereqName}, but no matching class is available in this festival catalog. Please contact the festival organizer for assistance.`;
 }
 
+export function formatWaitlistPrerequisiteMessage(
+	descriptor: SubtypeDependencyDescriptor,
+): string {
+	const prerequisite =
+		descriptor.requiredSubtypeName?.trim() || "the prerequisite class";
+	return `Complete checkout for ${prerequisite} first, then come back to join this waitlist.`;
+}
+
+function formatWaitlistedPrerequisiteMessage(
+	info: ClassOptionEligibilityInfo,
+	className?: string,
+): string {
+	const descriptor = info.missingPrerequisite ?? info.dependencyDescriptor;
+	const prerequisite =
+		descriptor?.requiredSubtypeName?.trim() || "the prerequisite class";
+	const target = className ? `the ${className} waitlist` : "this waitlist";
+	const capacityMessage =
+		info.availability === "waitlist"
+			? className
+				? `${className} is full. `
+				: "Class full. "
+			: "";
+	return `${capacityMessage}You can join ${target} while your performer is on the waitlist for ${prerequisite}.`;
+}
+
 function collectRepertoireBlockers(
 	input: CollectRegistrationBlockersInput,
 	blockers: RegistrationBlocker[],
@@ -193,6 +218,8 @@ function collectClassEligibilityBlockers(
 	if (input.isOfferCompletion) return;
 
 	const info = input.selectedClassEligibility;
+	const hasWaitlistedPrerequisite =
+		info?.reasonCode === "MISSING_PREREQUISITE" && info.waitlistEligible;
 	if (
 		info?.reasonCode === "ALREADY_REGISTERED" &&
 		!input.isSelectedClassPurchased
@@ -203,7 +230,21 @@ function collectClassEligibilityBlockers(
 			message: "This performer is already registered for this class.",
 		});
 	}
-	if (info?.reasonCode === "MISSING_PREREQUISITE") {
+	if (info?.waitlistRequiredPrerequisite) {
+		blockers.push({
+			id: "waitlist-prerequisite-checkout",
+			category: "prerequisite",
+			message: formatWaitlistPrerequisiteMessage(
+				info.waitlistRequiredPrerequisite,
+			),
+		});
+	} else if (hasWaitlistedPrerequisite) {
+		blockers.push({
+			id: "waitlisted-prerequisite",
+			category: "prerequisite",
+			message: formatWaitlistedPrerequisiteMessage(info),
+		});
+	} else if (info?.reasonCode === "MISSING_PREREQUISITE") {
 		blockers.push({
 			id: "prerequisite-missing",
 			category: "prerequisite",
@@ -214,9 +255,11 @@ function collectClassEligibilityBlockers(
 		});
 	}
 	if (
-		input.capacityChanged ||
-		input.isSelectedClassWaitlist ||
-		info?.reasonCode === "SOLD_OUT"
+		!info?.waitlistRequiredPrerequisite &&
+		(input.capacityChanged ||
+			input.isSelectedClassWaitlist ||
+			info?.reasonCode === "SOLD_OUT") &&
+		!hasWaitlistedPrerequisite
 	) {
 		blockers.push({
 			id: "capacity-sold-out",
@@ -243,7 +286,22 @@ function collectWorkspaceClassBlockers(
 ) {
 	for (const cls of classes) {
 		const info = cls.info;
-		if (info?.reasonCode === "MISSING_PREREQUISITE") {
+		if (info?.waitlistRequiredPrerequisite) {
+			blockers.push({
+				id: `waitlist-prerequisite-checkout-${cls.classId}`,
+				category: "prerequisite",
+				message: `${cls.className}. ${formatWaitlistPrerequisiteMessage(info.waitlistRequiredPrerequisite)}`,
+			});
+		} else if (
+			info?.reasonCode === "MISSING_PREREQUISITE" &&
+			info.waitlistEligible
+		) {
+			blockers.push({
+				id: `waitlisted-prerequisite-${cls.classId}`,
+				category: "prerequisite",
+				message: formatWaitlistedPrerequisiteMessage(info, cls.className),
+			});
+		} else if (info?.reasonCode === "MISSING_PREREQUISITE") {
 			blockers.push({
 				id: `prerequisite-${cls.classId}`,
 				category: "prerequisite",

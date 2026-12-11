@@ -336,7 +336,6 @@ export function useFestivalRegistrationPage(
 		!divisions.loading &&
 		!divisions.error &&
 		(!selectedAccompanistId() || Boolean(selectedAccompanist()));
-
 	const handleAddToCart = createAddToCartHandler({
 		slug: props.slug,
 		festivalSlug: props.festivalSlug,
@@ -360,6 +359,7 @@ export function useFestivalRegistrationPage(
 		isPurchased,
 		setCheckoutError,
 		setCapacityChanged,
+		recheckClassEligibility: classOptionEligibility.recheck,
 		getFormRevision: () => formRevision,
 		isDisposed: () => disposed,
 		isRegistrationBlocked,
@@ -380,6 +380,7 @@ export function useFestivalRegistrationPage(
 		pieces,
 		pieceDirty,
 		isRegistrationBlocked,
+		classOptionEligibility,
 		onEntryChanged: waitlist.handleWaitlistEntryChanged,
 		clearWaitlistDraft: completeClassWaitlist,
 	});
@@ -413,7 +414,6 @@ export function useFestivalRegistrationPage(
 				() => cart.completeCheckout(submission),
 			),
 	});
-
 	const handleResumePendingCheckout = createResumePendingCheckoutHandler({
 		slug: props.slug,
 		festivalSlug: props.festivalSlug,

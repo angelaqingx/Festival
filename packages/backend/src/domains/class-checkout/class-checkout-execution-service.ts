@@ -57,6 +57,7 @@ export class ClassCheckoutExecutionService {
 			this.now,
 			deps.classRegistrations,
 			deps.ensembleRegistrations,
+			deps.waitlistRepo,
 		);
 	}
 
