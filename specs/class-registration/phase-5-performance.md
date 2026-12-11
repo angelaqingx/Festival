@@ -1,6 +1,6 @@
 # Phase 5 Performance and defense in depth
 
-> **Status:** Open (`#496` and `#247` remain open). Prerequisite Phases 1–3 and Phase 4a are now merged on `main` (PRs `#514`, `#517`, `#525`, `#528`).
+> **Status:** Pre-launch concurrency and 500-user burst gate completed (`#496` closed via PR `#569`: Burst 1 `busiest-open` 500 concurrent P95 `1635.6ms`, Burst 2 `contended-last-seat` P95 `784.1ms`, Burst 3 `ensemble-cap-6` P95 `196.6ms`, 0 unexpected failures, 0 stranded/duplicate checkouts); `#247` remains deferred and post-launch sustained measurements remain documented in this spec. Prerequisite Phases 1–3 and Phase 4a are merged on `main` (PRs `#514`, `#517`, `#525`, `#528`).
 
 Before registration opens on January 12, run small concurrency tests for lifecycle correctness and one 500-user burst on the busiest class path. After launch, run the complete registration journey at 500 concurrent users and a separate 1,000-request mixed burst.
 

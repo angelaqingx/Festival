@@ -53,6 +53,8 @@ function createClass(
 		divisionId: DIVISION_PIANO,
 		minimumAge: 8,
 		maximumAge: 10,
+		minimumPerformers: 3,
+		maximumPerformers: 6,
 		price: "50.00",
 		maximumPerformancePieces: 1,
 		performanceMinutes: 10,

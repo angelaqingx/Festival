@@ -18,6 +18,8 @@ export {
 export interface RegistrationCartItem {
 	lineId: string;
 	classRegistrationId?: string;
+	collaborative?: boolean;
+	performingGroupName?: string;
 	childId: string;
 	childName: string;
 	divisionId: string;
@@ -78,6 +80,7 @@ export function buildCartItemInput(
 		id: string;
 		displayName: string;
 		classSubtypeId?: string | null;
+		collaborative?: boolean;
 		minimumAge?: number;
 		maximumAge?: number;
 		price: string;
@@ -86,9 +89,12 @@ export function buildCartItemInput(
 	pieces: RepertoirePiece[],
 	instrument?: { id: string; displayName: string } | null,
 	classRegistrationId?: string,
+	performingGroupName?: string,
 ): AddRegistrationCartItemInput {
 	return {
 		...(classRegistrationId ? { classRegistrationId } : {}),
+		...(cls.collaborative ? { collaborative: true } : {}),
+		...(performingGroupName ? { performingGroupName } : {}),
 		childId: child.id,
 		childName: child.displayName,
 		divisionId,
@@ -141,6 +147,10 @@ export interface RegistrationCartState {
 	totalPriceFormatted: () => string;
 	hasItem: (childId: string, classId: string) => boolean;
 	addItem: (input: AddRegistrationCartItemInput) => RegistrationCartItem;
+	updateItemByRegistrationId: (
+		classRegistrationId: string,
+		updater: (item: RegistrationCartItem) => RegistrationCartItem,
+	) => void;
 	removeItem: (lineId: string) => void;
 	removeItems: (lineIds: string[]) => void;
 	hydrateItems: (items: RegistrationCartItem[]) => void;
@@ -323,6 +333,23 @@ export function createRegistrationCart(
 		return newItem;
 	}
 
+	function updateItemByRegistrationId(
+		classRegistrationId: string,
+		updater: (item: RegistrationCartItem) => RegistrationCartItem,
+	): void {
+		if (!classRegistrationId || checkoutSubmission()) return;
+		const current = items();
+		if (
+			!current.some((item) => item.classRegistrationId === classRegistrationId)
+		)
+			return;
+		updateItems(
+			current.map((item) =>
+				item.classRegistrationId === classRegistrationId ? updater(item) : item,
+			),
+		);
+	}
+
 	function removeItem(lineId: string): void {
 		assertEditable();
 		updateItems(items().filter((item) => item.lineId !== lineId));
@@ -352,6 +379,7 @@ export function createRegistrationCart(
 		totalPriceFormatted,
 		hasItem,
 		addItem,
+		updateItemByRegistrationId,
 		removeItem,
 		removeItems,
 		hydrateItems,

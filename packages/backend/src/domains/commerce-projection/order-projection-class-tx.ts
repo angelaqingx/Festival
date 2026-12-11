@@ -5,6 +5,7 @@ import {
 	type ClassRegistrationState,
 	type CreateClassEntitlementInput,
 } from "@festival/common";
+import { closeEnsembleJoinCodeByRegistrationTx } from "../ensemble-registration/index.js";
 import {
 	CLASS_ENTITLEMENT_COLUMNS,
 	classEntitlementFromRow,
@@ -135,6 +136,14 @@ async function promoteExistingRegistrationTx(
 	)) as Array<Record<string, unknown>>;
 	if (!updatedRows[0]) {
 		throw new Error("Class registration promotion failed.");
+	}
+	if (nextState === "registered") {
+		await closeEnsembleJoinCodeByRegistrationTx(
+			tx,
+			schema,
+			item.organizationId,
+			String(target.id),
+		);
 	}
 	await recordRegistrationTransitionTx(tx, schema, {
 		organizationId: item.organizationId,

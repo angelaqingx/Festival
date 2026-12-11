@@ -1,10 +1,13 @@
 import {
 	type ClassCapacityStatus,
+	DEFAULT_ENSEMBLE_MAX_PERFORMERS,
+	DEFAULT_ENSEMBLE_MIN_PERFORMERS,
 	DEFAULT_FESTIVAL_CLASS_CAPACITY,
 	evaluateClassCapacityStatus,
 	type FestivalClassCapacityAuditRecord,
 	type FestivalClassConfiguration,
 } from "@festival/common";
+import { attachCatalogPrerequisiteWarnings } from "../domains/catalog-repertoire/index.js";
 import type { ClassRegistrationRepository } from "../domains/class-registration/index.js";
 import { AppError } from "../errors/app-error.js";
 import type { OrganizationRepository } from "../repo/organization-repository.js";
@@ -152,10 +155,20 @@ export class AdminClassCatalogService {
 			orgSlug,
 			festivalShortName,
 		);
-		return this.repository.listFestivalClassConfigurations(
+		const allClasses = await this.repository.listFestivalClassConfigurations(
 			org.id,
 			festival.id,
-			!includeInactive,
+			false,
+		);
+		const visibleClasses = includeInactive
+			? allClasses
+			: allClasses.filter((cls) => cls.isActive);
+		return attachCatalogPrerequisiteWarnings(
+			this.repository,
+			org.id,
+			festival.id,
+			visibleClasses,
+			allClasses,
 		);
 	}
 
@@ -191,6 +204,10 @@ export class AdminClassCatalogService {
 						...input,
 						organizationId: org.id,
 						festivalId: festival.id,
+						minimumPerformers:
+							input.minimumPerformers ?? DEFAULT_ENSEMBLE_MIN_PERFORMERS,
+						maximumPerformers:
+							input.maximumPerformers ?? DEFAULT_ENSEMBLE_MAX_PERFORMERS,
 						maximumPerformancePieces: input.maximumPerformancePieces ?? 1,
 						capacity: input.capacity ?? DEFAULT_FESTIVAL_CLASS_CAPACITY,
 						shopifyProductGid: gids.shopifyProductGid,
@@ -198,7 +215,13 @@ export class AdminClassCatalogService {
 					},
 					actorUid,
 				);
-			return created;
+			const [withWarning] = await attachCatalogPrerequisiteWarnings(
+				this.repository,
+				org.id,
+				festival.id,
+				[created],
+			);
+			return withWarning ?? created;
 		} catch (error) {
 			await this.shopifySync.tryCleanupProductGid(
 				org.id,
@@ -236,6 +259,16 @@ export class AdminClassCatalogService {
 				400,
 			);
 		}
+		const effectiveMinPerformers =
+			input.minimumPerformers ?? existing.minimumPerformers;
+		const effectiveMaxPerformers =
+			input.maximumPerformers ?? existing.maximumPerformers;
+		if (effectiveMaxPerformers < effectiveMinPerformers) {
+			throw new AppError(
+				"Maximum performers must be greater than or equal to minimum performers.",
+				400,
+			);
+		}
 		const assertEmptyWaitlist =
 			existing.isActive && input.isActive === false
 				? await this.getDeactivationWaitlistGuard(existing)
@@ -250,19 +283,27 @@ export class AdminClassCatalogService {
 		);
 		const commerce = this.commerce;
 		try {
-			return await this.repository.updateFestivalClassConfigurationWithCapacityAudit(
-				{
-					...input,
-					id: classId,
-					organizationId: org.id,
-					festivalId: festival.id,
-				},
-				actorUid,
-				commerce
-					? () => commerce.countConfirmedClassEntitlements(org.id, classId)
-					: undefined,
-				assertEmptyWaitlist,
+			const updated =
+				await this.repository.updateFestivalClassConfigurationWithCapacityAudit(
+					{
+						...input,
+						id: classId,
+						organizationId: org.id,
+						festivalId: festival.id,
+					},
+					actorUid,
+					commerce
+						? () => commerce.countConfirmedClassEntitlements(org.id, classId)
+						: undefined,
+					assertEmptyWaitlist,
+				);
+			const [withWarning] = await attachCatalogPrerequisiteWarnings(
+				this.repository,
+				org.id,
+				festival.id,
+				[updated],
 			);
+			return withWarning ?? updated;
 		} catch (error) {
 			if (
 				error instanceof AppError &&

@@ -167,11 +167,18 @@ export function useClassOptionEligibility(
 			};
 		}
 
-		const isEligible = Boolean(
-			serverResult.isEligible &&
-				serverResult.eligible &&
-				serverResult.reasonCode === "AVAILABLE",
+		const isCollaborativePendingDraft = Boolean(
+			cls.collaborative &&
+				serverResult.reasonCode === "CLASS_NOT_AVAILABLE" &&
+				serverResult.ensembleBlocker?.kind === "missing_draft",
 		);
+		const isEligible =
+			isCollaborativePendingDraft ||
+			Boolean(
+				serverResult.isEligible &&
+					serverResult.eligible &&
+					serverResult.reasonCode === "AVAILABLE",
+			);
 
 		let reasonText = "";
 		if (!isEligible) {
@@ -198,7 +205,9 @@ export function useClassOptionEligibility(
 		return {
 			classId,
 			isEligible,
-			reasonCode: serverResult.reasonCode,
+			reasonCode: isCollaborativePendingDraft
+				? "AVAILABLE"
+				: serverResult.reasonCode,
 			reasonText,
 			badgeText: reasonText,
 			formattedOption,

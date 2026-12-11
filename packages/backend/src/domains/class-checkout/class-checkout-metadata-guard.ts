@@ -1,21 +1,33 @@
 import { randomUUID } from "node:crypto";
 import {
 	AppError,
+	type ClassRegistrationRecord,
 	type FestivalRecord,
 	isFestivalRegistrationOpen,
 	type RegistrationCatalogValue,
 } from "@festival/common";
 import type { ClassRegistrationRepository } from "../class-registration/index.js";
-import type { ClassCheckoutClaim } from "./checkout-execution-types.js";
+import type { EnsembleRegistrationRepository } from "../ensemble-registration/index.js";
+import type {
+	ClassCheckoutClaim,
+	ClassCheckoutExecution,
+	ClassCheckoutStorefrontBinding,
+} from "./checkout-execution-types.js";
+import { requireClassCheckoutIntentLineMapping } from "./checkout-line-helpers.js";
 import type {
 	CheckoutIntentRecord,
 	CheckoutRepository,
 } from "./checkout-types.js";
+import {
+	resolveStorefrontBinding,
+	sameStorefrontBinding,
+} from "./class-checkout-cart-handoff.js";
 import type {
 	ClassCheckoutFailureLogger,
 	StartClassCheckoutInput,
 } from "./class-checkout-errors.js";
 import type { ValidatedClassLineData } from "./class-checkout-line-runner.js";
+import { verifyLegacyCartEvidence } from "./class-checkout-replay-helpers.js";
 import {
 	buildEligibilityRejectionError,
 	type ClassEligibilityService,
@@ -42,6 +54,7 @@ export interface ClassCheckoutExecutionServiceDeps {
 	commerce?: CheckoutCommerceReadPort;
 	repertoire?: CheckoutRepertoireReadPort;
 	classRegistrations?: ClassRegistrationRepository;
+	ensembleRegistrations?: EnsembleRegistrationRepository;
 	waitlistRepo?: EligibilityWaitlistReadPort;
 	eventBus?: ClassCheckoutEventBus;
 	now?: () => Date;
@@ -99,10 +112,20 @@ export async function assertCartEligibility(
 	params: {
 		input: StartClassCheckoutInput;
 		festivalId: string;
+		festival?: FestivalRecord;
+		timezone?: string;
 		validatedLines: ValidatedClassLineData[];
 		subtypes?: RegistrationCatalogValue[];
+		classRegistrations?: ClassRegistrationRecord[];
 	},
 ): Promise<void> {
+	const children = new Map(
+		params.validatedLines.map((line) => [line.child.id, line.child]),
+	);
+	const isRegistrationOpen =
+		params.festival && params.timezone
+			? isFestivalRegistrationOpen(params.festival, ctx.now(), params.timezone)
+			: undefined;
 	const evalResult = await ctx.eligibility.evaluateEligibility(
 		{
 			organizationId: params.input.organizationId,
@@ -119,8 +142,16 @@ export async function assertCartEligibility(
 			mode: "cart",
 		},
 		{
+			children,
+			...(params.festival && params.input.festivalShortName
+				? { festival: params.festival }
+				: {}),
+			...(isRegistrationOpen !== undefined ? { isRegistrationOpen } : {}),
 			classes: params.validatedLines.map((l) => l.festivalClass),
 			...(params.subtypes ? { subtypes: params.subtypes } : {}),
+			...(params.classRegistrations
+				? { classRegistrations: params.classRegistrations }
+				: {}),
 		},
 	);
 	if (!evalResult.isEligible) {
@@ -341,6 +372,83 @@ export async function persistMetadataAndFinalWindowGuard(
 		);
 	}
 	await assertFinalRegistrationWindow(ctx, params);
+}
+
+export async function verifyLineMappingAndBinding(
+	ctx: ExecutionRuntimeCtx,
+	params: {
+		organizationId: string;
+		intent: CheckoutIntentRecord;
+		shopifyCustomerGid: string | null;
+		expectedLineSpecs: Array<{
+			festivalClassId: string;
+			childId: string;
+			shopifyProductGid: string;
+			shopifyVariantGid: string;
+			amount: string;
+			currencyCode: string;
+		}>;
+		knownCartId: string | null;
+		claim?: ClassCheckoutClaim;
+		execution: ClassCheckoutExecution | null;
+	},
+): Promise<ClassCheckoutStorefrontBinding> {
+	if (!params.knownCartId) {
+		try {
+			requireClassCheckoutIntentLineMapping(
+				params.intent,
+				params.expectedLineSpecs,
+			);
+		} catch {
+			await releasePreparedRetryable(ctx, params.claim);
+			throw new AppError(
+				"Checkout intent line persistence is incomplete.",
+				503,
+				"checkout_retryable_upstream",
+			);
+		}
+	}
+	let binding: ClassCheckoutStorefrontBinding;
+	try {
+		binding = resolveStorefrontBinding(
+			await ctx.deps.organizations.getShopifyIntegration(params.organizationId),
+		);
+	} catch (error) {
+		await releasePreparedRetryable(ctx, params.claim);
+		throw error;
+	}
+	if (
+		params.claim &&
+		params.execution &&
+		params.knownCartId &&
+		params.execution.storefrontBinding === null
+	) {
+		await verifyLegacyCartEvidence(
+			{
+				organizations: ctx.deps.organizations,
+				checkout: ctx.deps.checkout,
+				storefront: ctx.deps.storefront,
+				now: ctx.now,
+				resolveBinding: resolveStorefrontBinding,
+				sameBinding: sameStorefrontBinding,
+			},
+			{
+				intent: params.intent,
+				shopifyCartId: params.knownCartId,
+				shopifyCustomerGid: params.shopifyCustomerGid,
+				binding,
+				execution: params.execution,
+				claim: params.claim,
+			},
+		);
+		await ctx.deps.checkout.classExecutions?.transition({
+			claim: params.claim,
+			checkpoint: params.execution.checkpoint,
+			storefrontBinding: binding,
+			eventType: "storefront_verified",
+		});
+	}
+	return binding;
 }
 
 export function emitCheckoutEvents(

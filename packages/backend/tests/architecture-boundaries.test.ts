@@ -8,6 +8,7 @@ export const BOUNDED_CONTEXTS = [
 	"customer-identity",
 	"teacher-directory",
 	"volunteers-comms",
+	"ensemble-registration",
 	"class-registration",
 	"class-checkout",
 	"commerce-projection",
@@ -29,17 +30,24 @@ export const ALLOWED_UPSTREAM_CONTEXTS: Readonly<
 		"customer-identity",
 	],
 	"volunteers-comms": ["tenant-org", "catalog-repertoire", "customer-identity"],
+	"ensemble-registration": [
+		"tenant-org",
+		"catalog-repertoire",
+		"customer-identity",
+	],
 	"class-registration": [
 		"tenant-org",
 		"catalog-repertoire",
 		"customer-identity",
 		"teacher-directory",
+		"ensemble-registration",
 	],
 	"class-checkout": [
 		"tenant-org",
 		"catalog-repertoire",
 		"customer-identity",
 		"teacher-directory",
+		"ensemble-registration",
 		"class-registration",
 	],
 	"commerce-projection": [
@@ -47,6 +55,7 @@ export const ALLOWED_UPSTREAM_CONTEXTS: Readonly<
 		"catalog-repertoire",
 		"customer-identity",
 		"teacher-directory",
+		"ensemble-registration",
 		"class-registration",
 		"class-checkout",
 	],
@@ -342,7 +351,7 @@ const rulesOf = (files: Readonly<Record<string, string>>): BoundaryRuleId[] =>
 	analyzeArchitectureBoundaries(files).map((v) => v.rule);
 
 test("verifies the canonical bounded contexts form a strict acyclic DAG", () => {
-	expect(BOUNDED_CONTEXTS).toHaveLength(8);
+	expect(BOUNDED_CONTEXTS).toHaveLength(9);
 	expect(Object.keys(ALLOWED_UPSTREAM_CONTEXTS)).toEqual([...BOUNDED_CONTEXTS]);
 	expect(findGraphCycles(ALLOWED_UPSTREAM_CONTEXTS)).toEqual([]);
 	expect(findGraphCycles({ a: ["b"], b: ["a"] })).toEqual(["a -> b -> a"]);

@@ -13,6 +13,7 @@ import {
 } from "./class-checkout-errors.js";
 import {
 	type ClassCheckoutResult,
+	type StartClassCheckoutOptions,
 	startClassCheckout,
 } from "./class-checkout-execution-runner.js";
 import type {
@@ -23,6 +24,7 @@ import {
 	findUnissuedCartRestartOp,
 	listRecoveriesOp,
 	preflightRecoveryOp,
+	preflightRecoveryWithResult,
 	recoveryStatusOp,
 	resolveRecoveryOp,
 	restartUnissuedCartOp,
@@ -33,7 +35,11 @@ import {
 	type EvaluatePurchaseEligibilityInput,
 } from "./class-eligibility-service.js";
 
-export type { ClassCheckoutExecutionServiceDeps, ClassCheckoutResult };
+export type {
+	ClassCheckoutExecutionServiceDeps,
+	ClassCheckoutResult,
+	StartClassCheckoutOptions,
+};
 
 export class ClassCheckoutExecutionService {
 	private readonly eligibility: ClassEligibilityService;
@@ -50,6 +56,7 @@ export class ClassCheckoutExecutionService {
 			deps.commerce,
 			this.now,
 			deps.classRegistrations,
+			deps.ensembleRegistrations,
 			deps.waitlistRepo,
 		);
 	}
@@ -65,9 +72,19 @@ export class ClassCheckoutExecutionService {
 		return preflightRecoveryOp(this.recoveryDeps(), input);
 	}
 
-	async start(input: StartClassCheckoutInput): Promise<ClassCheckoutResult> {
-		return startClassCheckout(this.runtimeCtx(), input, (inp) =>
-			this.preflightRecovery(inp),
+	async preflightRecoveryWithResult(input: StartClassCheckoutInput) {
+		return preflightRecoveryWithResult(this.recoveryDeps(), input);
+	}
+
+	async start(
+		input: StartClassCheckoutInput,
+		options?: StartClassCheckoutOptions,
+	): Promise<ClassCheckoutResult> {
+		return startClassCheckout(
+			this.runtimeCtx(),
+			input,
+			(inp) => preflightRecoveryWithResult(this.recoveryDeps(), inp),
+			options,
 		);
 	}
 

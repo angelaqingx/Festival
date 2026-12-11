@@ -1,6 +1,7 @@
 import {
 	AppError,
 	type ClassRegistrationSnapshot,
+	type EnsembleEligibilityBlocker,
 	type FestivalClassConfiguration,
 	type FestivalRecord,
 	isFestivalRegistrationOpen,
@@ -16,6 +17,7 @@ export interface ClassCheckoutFailureLineDetail {
 	message?: string;
 	capacity?: number;
 	placedCount?: number;
+	ensembleBlocker?: EnsembleEligibilityBlocker;
 	lineItemId?: string;
 }
 
@@ -29,6 +31,7 @@ export function buildEligibilityRejectionError(
 		availability?: "open" | "waitlist";
 		capacity?: number;
 		placedCount?: number;
+		ensembleBlocker?: EnsembleEligibilityBlocker;
 		lineItemId?: string;
 	}>,
 ): AppError {
@@ -43,6 +46,9 @@ export function buildEligibilityRejectionError(
 			: {}),
 		...(r.capacity !== undefined ? { capacity: r.capacity } : {}),
 		...(r.placedCount !== undefined ? { placedCount: r.placedCount } : {}),
+		...(r.ensembleBlocker !== undefined
+			? { ensembleBlocker: r.ensembleBlocker }
+			: {}),
 		...(r.lineItemId !== undefined ? { lineItemId: r.lineItemId } : {}),
 	}));
 	const waitlistedClassIds = [

@@ -25,6 +25,10 @@ import {
 	buildAdminClassRegistrationsRoutes,
 } from "./admin-registration/admin-class-registrations.routes.js";
 import {
+	ADMIN_ENSEMBLE_ROUTE_SECURITY,
+	buildAdminEnsembleRoutes,
+} from "./admin-registration/admin-ensemble.routes.js";
+import {
 	ADMIN_REGISTRATION_ACTIONS_ROUTE_SECURITY,
 	buildAdminRegistrationActionsRoutes,
 } from "./admin-registration/admin-registration.routes.js";
@@ -65,6 +69,10 @@ import {
 	buildCustomerChildrenRoutes,
 	CUSTOMER_CHILDREN_ROUTE_SECURITY,
 } from "./customer/customer-children.routes.js";
+import {
+	buildCustomerEnsembleRoutes,
+	CUSTOMER_ENSEMBLE_ROUTE_SECURITY,
+} from "./customer/customer-ensemble.routes.js";
 import {
 	buildCustomerRegistrationRoutes,
 	CUSTOMER_REGISTRATION_ROUTE_SECURITY,
@@ -308,11 +316,16 @@ export function buildDirectoryGroupRoutes(options: ApiRouterOptions) {
 export const REGISTRATION_GROUP_ROUTE_SECURITY = [
 	...ADMIN_REGISTRATION_ACTIONS_ROUTE_SECURITY,
 	...ADMIN_CLASS_REGISTRATIONS_ROUTE_SECURITY,
+	...ADMIN_ENSEMBLE_ROUTE_SECURITY,
 	...REGISTRAR_LOOKUP_ROUTE_SECURITY,
 	...ADMIN_WAITLIST_ROUTE_SECURITY,
 	...withRouteSecurity(
 		"/organizations/:slug/customer",
 		CUSTOMER_REGISTRATION_ROUTE_SECURITY,
+	),
+	...withRouteSecurity(
+		"/organizations/:slug/customer",
+		CUSTOMER_ENSEMBLE_ROUTE_SECURITY,
 	),
 	...withRouteSecurity(
 		"/organizations/:slug/customer",
@@ -325,6 +338,7 @@ export function buildRegistrationGroupRoutes(options: ApiRouterOptions) {
 		organizationService,
 		authVerifier,
 		classRegistrationService,
+		ensembleRegistrationService,
 		registrationChangeRepository,
 		waitlistService,
 		customerAccountService,
@@ -352,6 +366,14 @@ export function buildRegistrationGroupRoutes(options: ApiRouterOptions) {
 		)
 		.route(
 			"/",
+			buildAdminEnsembleRoutes({
+				organizationService,
+				authVerifier,
+				ensembleRegistrationService,
+			}),
+		)
+		.route(
+			"/",
 			buildRegistrarLookupRoutes({
 				organizationService,
 				authVerifier,
@@ -372,6 +394,13 @@ export function buildRegistrationGroupRoutes(options: ApiRouterOptions) {
 				classCheckoutService,
 				pendingClassCheckoutService,
 				classRegistrationService,
+			}),
+		)
+		.route(
+			"/organizations/:slug/customer",
+			buildCustomerEnsembleRoutes({
+				customerAccountService,
+				ensembleRegistrationService,
 			}),
 		)
 		.route(

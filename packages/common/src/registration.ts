@@ -12,6 +12,7 @@ import type {
 import {
 	type ClassEligibilityResult,
 	ELIGIBILITY_REASON_CODES,
+	ENSEMBLE_BLOCKER_KINDS,
 	type ProposedPurchaseLineItem,
 } from "./purchase-eligibility.js";
 import {
@@ -352,6 +353,17 @@ const SubtypeDependencyDescriptorSchema = v.object({
 	sourceLineItemId: v.optional(v.string()),
 });
 
+const RegistrationEnsembleBlockerSchema = v.object({
+	kind: v.picklist(ENSEMBLE_BLOCKER_KINDS),
+	groupName: v.string(),
+	currentCount: v.number(),
+	requiredMinimum: v.number(),
+	requiredMaximum: v.number(),
+	oldestAge: v.nullable(v.number()),
+	classMinimumAge: v.number(),
+	classMaximumAge: v.number(),
+});
+
 export const ClassEligibilityResultSchema = v.object({
 	childId: v.string(),
 	festivalClassId: v.string(),
@@ -367,6 +379,7 @@ export const ClassEligibilityResultSchema = v.object({
 	satisfiedPrerequisites: v.optional(
 		v.array(SubtypeDependencyDescriptorSchema),
 	),
+	ensembleBlocker: v.optional(RegistrationEnsembleBlockerSchema),
 	lineItemId: v.optional(v.string()),
 	waitlistEligible: v.optional(v.boolean()),
 	waitlistRequiredPrerequisite: v.optional(SubtypeDependencyDescriptorSchema),

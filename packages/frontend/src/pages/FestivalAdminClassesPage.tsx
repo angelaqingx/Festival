@@ -9,6 +9,7 @@ import {
 } from "solid-js";
 import type { FestivalAppController } from "../app/useFestivalAppController.js";
 import { AccessDeniedPanel } from "../components/AccessDeniedPanel.js";
+import { AdminEnsembleReportPanel } from "../components/AdminEnsembleReportPanel.js";
 import { Button } from "../components/Button.js";
 import { FestivalClassModal } from "../components/FestivalClassModal.js";
 import { FestivalClassRegistrationsModal } from "../components/FestivalClassRegistrationsModal.js";
@@ -180,6 +181,8 @@ export function FestivalAdminClassesPage(props: {
 
 	const dashboardPath = () =>
 		buildFestivalAdminPath(props.slug, props.festivalSlug);
+	const getIdToken = async () =>
+		(await props.app.firebaseUser()?.getIdToken()) ?? null;
 
 	return (
 		<Show
@@ -205,9 +208,20 @@ export function FestivalAdminClassesPage(props: {
 							<h2>{readyFestival()?.festival.name} classes</h2>
 							<p>Class catalog management is scoped to this Festival.</p>
 						</div>
-						<Button type="button" onClick={s.openCreateModal}>
-							Create class
-						</Button>
+						<div class="listing-table-actions">
+							<Button
+								type="button"
+								variant="secondary"
+								onClick={() => s.setIsEnsembleReportOpen((v) => !v)}
+							>
+								{s.isEnsembleReportOpen()
+									? "Hide ensembles"
+									: "Ensemble rosters"}
+							</Button>
+							<Button type="button" onClick={s.openCreateModal}>
+								Create class
+							</Button>
+						</div>
 					</header>
 					<Show when={s.isLoadingData()}>
 						<p class="muted">Loading class catalog...</p>
@@ -235,6 +249,13 @@ export function FestivalAdminClassesPage(props: {
 						onToggleActive={(item) => void handleToggleActive(item)}
 						onViewWaitlist={(item) => setWaitlistClass(item)}
 					/>
+					<AdminEnsembleReportPanel
+						isOpen={s.isEnsembleReportOpen()}
+						slug={props.slug}
+						festivalSlug={props.festivalSlug}
+						getIdToken={getIdToken}
+						onClose={() => s.setIsEnsembleReportOpen(false)}
+					/>
 
 					<Button
 						type="button"
@@ -244,7 +265,6 @@ export function FestivalAdminClassesPage(props: {
 					>
 						Back to Festival dashboard
 					</Button>
-
 					<FestivalClassModal
 						isOpen={s.isCreateModalOpen() || Boolean(s.editingClass())}
 						mode={s.editingClass() ? "edit" : "create"}
@@ -257,12 +277,12 @@ export function FestivalAdminClassesPage(props: {
 							s.classSubtypes(),
 						)}
 						initialDraft={getModalInitialDraft(s.editingClass())}
+						isCollaborative={s.editingModalCollaborative()}
 						isSaving={s.isSavingModal()}
 						error={s.modalError()}
 						onSave={s.editingClass() ? handleEditClass : handleCreateClass}
 						onClose={s.closeModal}
 					/>
-
 					<FestivalClassRegistrationsModal
 						isOpen={Boolean(waitlistClass())}
 						slug={props.slug}
@@ -270,9 +290,7 @@ export function FestivalAdminClassesPage(props: {
 						classItem={waitlistClass()}
 						classes={s.classes()}
 						classSubtypes={s.classSubtypes()}
-						getIdToken={async () =>
-							(await props.app.firebaseUser()?.getIdToken()) ?? null
-						}
+						getIdToken={getIdToken}
 						onClose={() => setWaitlistClass(null)}
 					/>
 				</section>

@@ -33,6 +33,7 @@ import {
 	resolveCustomerCheckoutSessionFlow,
 	resolveCustomerReadAccessFlow,
 	resolveFormAccessFlow,
+	resolveFormAndDeferredCheckoutAccessFlow,
 	type SessionGuardContext,
 	validateSessionRecord,
 } from "./customer-session-guard.js";
@@ -364,6 +365,14 @@ export class CustomerOAuthSessionService {
 			string | undefined,
 		]
 	) => resolveFormAccessFlow(this.guardCtx(), ...args);
+	formAndDeferredCheckoutAccess = (
+		...args: [
+			string,
+			string | undefined,
+			string | undefined,
+			string | undefined,
+		]
+	) => resolveFormAndDeferredCheckoutAccessFlow(this.guardCtx(), ...args);
 	customerSession = (
 		...args: [
 			string,

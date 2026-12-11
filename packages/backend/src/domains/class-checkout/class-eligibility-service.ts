@@ -13,7 +13,9 @@ import {
 	type RegistrationCatalogValue,
 } from "@festival/common";
 import type { ClassRegistrationRepository } from "../class-registration/index.js";
+import type { EnsembleRegistrationRepository } from "../ensemble-registration/index.js";
 import { buildEligibilityRejectionError } from "./class-checkout-validation-helpers.js";
+import { applyEnsembleEligibilityChecks } from "./class-eligibility-ensemble-helpers.js";
 import {
 	type ActiveWaitlistEntryRef,
 	applyOfferedRegistrationBypasses,
@@ -69,6 +71,7 @@ export class ClassEligibilityService {
 		private readonly commerce?: CheckoutCommerceReadPort,
 		now: () => Date = () => new Date(),
 		private readonly classRegistrations?: EligibilityClassRegistrationReadPort,
+		private readonly ensembleRegistrations?: EnsembleRegistrationRepository,
 		private readonly waitlistRepo?: EligibilityWaitlistReadPort,
 	) {
 		this.now = now;
@@ -124,7 +127,7 @@ export class ClassEligibilityService {
 			input.customerId,
 			targetFestival.id,
 		);
-		return evaluatePurchaseEligibility({
+		const baseEligibility = evaluatePurchaseEligibility({
 			organizationId: input.organizationId,
 			festivalId: targetFestival.id,
 			items: resolvedItems,
@@ -134,6 +137,16 @@ export class ClassEligibilityService {
 			activeWaitlistEntries,
 			isRegistrationOpen,
 			mode: input.mode,
+		});
+		return applyEnsembleEligibilityChecks({
+			organizationId: input.organizationId,
+			items: resolvedItems,
+			results: baseEligibility.results,
+			classes,
+			subtypes,
+			isRegistrationOpen,
+			mode: input.mode,
+			ensembleRegistrations: this.ensembleRegistrations,
 		});
 	}
 
@@ -398,6 +411,14 @@ export class ClassEligibilityService {
 		childIds: string[],
 	): Promise<ClassEntitlement[]> {
 		if (!this.commerce) return [];
+		if (childIds.length > 0 && this.commerce.supportsClassOrChildFilter) {
+			return this.commerce.listClassEntitlements({
+				organizationId,
+				festivalId,
+				festivalClassIds: classIds,
+				orChildIds: childIds,
+			});
+		}
 		const [byClasses, byChildren] = await Promise.all([
 			this.commerce.listClassEntitlements({
 				organizationId,

@@ -6,6 +6,7 @@ import {
 	mergeDnsFailoverMetrics,
 } from "../customer/customer-account-dns-failover.js";
 import type { DomainCacheInvalidator } from "../lib/domain-cache-invalidator.js";
+import { PostgresOrganizationRepository } from "../repo/postgres-organization-repository.js";
 import { buildApiRouter } from "../routes/api-router.js";
 import { buildAuthRouter } from "../routes/auth-router.js";
 import {
@@ -47,6 +48,9 @@ export function bindDomainCacheInvalidators(deps: RuntimeDependencies): void {
 		customerIdentity,
 		commerceProjection,
 	} = deps;
+	if (tenantOrg.repository instanceof PostgresOrganizationRepository) {
+		tenantOrg.repository.bindCacheInvalidator(cacheInvalidator);
+	}
 	tenantOrg.organizationService.bindCacheInvalidator?.(cacheInvalidator);
 	catalogRepertoire.repertoireService.bindCacheInvalidator(cacheInvalidator);
 	customerIdentity.customerAccountService?.bindCacheInvalidator?.(
@@ -62,6 +66,9 @@ export function bindDomainCacheInvalidators(deps: RuntimeDependencies): void {
 		cacheInvalidator,
 	);
 	commerceProjection.shopifyWebhookService.bindCacheInvalidator?.(
+		cacheInvalidator,
+	);
+	commerceProjection.shopifyOrderProjectionService?.bindCacheInvalidator?.(
 		cacheInvalidator,
 	);
 }
@@ -140,6 +147,7 @@ function mountApiRouter(app: Hono, deps: RuntimeDependencies): void {
 			repertoireRepository: catalogRepertoire.repertoireRepository,
 			repertoireService: catalogRepertoire.repertoireService,
 			classRegistrationService: classCheckout.classRegistrationService,
+			ensembleRegistrationService: classCheckout.ensembleRegistrationService,
 			registrationChangeRepository: classCheckout.registrationChangeRepository,
 			billingReconciliationService:
 				commerceProjection.billingReconciliationService,

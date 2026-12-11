@@ -44,5 +44,6 @@ export type {
 	ReverseOfferInput,
 	SchedulingEligibleRegistrationHandoff,
 	SubmitDraftToWaitlistInput,
+	UpdateDraftDetailsInput,
 	WithdrawRegistrationInput,
 } from "./types.js";

@@ -12,6 +12,8 @@ import {
 } from "../../pages/festivalRegistrationHelpers.js";
 import { AvailableOffersSection } from "./AvailableOffersSection.js";
 import { ClassRegistrationSummarySidebar } from "./ClassRegistrationSummarySidebar.js";
+import { EnsembleDraftPanel } from "./EnsembleDraftPanel.js";
+import { EnsembleWorkspaceSection } from "./EnsembleWorkspaceSection.js";
 import { RegistrationBlockersPanel } from "./RegistrationBlockersPanel.js";
 import {
 	collectRegistrationBlockers,
@@ -146,6 +148,12 @@ function WorkspaceClassRow(props: {
 			<div class="parent-row-main">
 				<div class="parent-row-heading">
 					<h3>{cls.displayName}</h3>
+					<Show when={cls.collaborative}>
+						<span class="parent-badge parent-status-neutral">
+							Ensemble ({cls.minimumPerformers ?? 3}–
+							{cls.maximumPerformers ?? 6})
+						</span>
+					</Show>
 					<span
 						class={`parent-badge ${rowStatus() === "Available" || rowStatus() === "Waitlist confirmed" ? "parent-status-available" : rowStatus() === "Waitlist" ? "parent-status-waitlist" : "parent-status-neutral"}`}
 					>
@@ -269,6 +277,7 @@ export function FestivalRegistrationWorkspaceView(
 				Class availability is checked again at checkout. Adding a class does not
 				reserve a place.
 			</p>
+			<EnsembleWorkspaceSection page={page} state={state} />
 		</>
 	);
 }
@@ -437,8 +446,12 @@ export function FestivalRegistrationClassView(props: RegistrationViewProps) {
 									readOnly={state.hasJoinedClassWaitlist()}
 								/>
 							</fieldset>
+							<Show when={cls.collaborative && !state.completingOffer()}>
+								<EnsembleDraftPanel page={page} state={state} cls={cls} />
+							</Show>
 							<Show
 								when={
+									!cls.collaborative &&
 									state.isSharedWaitlistMode() &&
 									!state.hasJoinedClassWaitlist()
 								}

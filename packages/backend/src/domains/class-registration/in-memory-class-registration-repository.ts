@@ -5,6 +5,7 @@ import {
 	type ClassRegistrationTransitionRecord,
 	type SchedulingEligibleRegistrationHandoff,
 } from "@festival/common";
+import type { InMemoryEnsembleRegistrationLifecycleHook } from "../ensemble-registration/index.js";
 import {
 	appendInMemoryTransition,
 	assertInMemoryNotCheckoutBlocked,
@@ -28,6 +29,7 @@ import {
 	createInMemoryDraft,
 	discardInMemoryDraft,
 	submitInMemoryDraftToWaitlist,
+	updateInMemoryDraftDetails,
 } from "./in-memory-class-registration-mutations.js";
 import {
 	assertValidClassRegistrationTransition,
@@ -46,6 +48,7 @@ import type {
 	OfferWaitlistRegistrationInput,
 	ReverseOfferInput,
 	SubmitDraftToWaitlistInput,
+	UpdateDraftDetailsInput,
 	WithdrawRegistrationInput,
 } from "./types.js";
 
@@ -64,7 +67,14 @@ export class InMemoryClassRegistrationRepository
 
 	constructor(options?: InMemoryClassRegistrationRepositoryOptions) {
 		this.store.hasBlockingCheckout = options?.hasBlockingCheckout;
+		this.store.ensembleHooks = options?.ensembleHooks;
 		this.lockRunner = options?.withLock;
+	}
+
+	setEnsembleHooks(
+		hooks: InMemoryEnsembleRegistrationLifecycleHook | undefined,
+	): void {
+		this.store.ensembleHooks = hooks;
 	}
 
 	setBlockingCheckoutChecker(
@@ -244,6 +254,11 @@ export class InMemoryClassRegistrationRepository
 					childId: r.childId,
 					state: "registered" as const,
 					registeredAt: r.registeredAt,
+					ensembleGroup:
+						this.store.ensembleHooks?.getSchedulingGroupForRegistration(
+							r.organizationId,
+							r.id,
+						) ?? null,
 				};
 			});
 	}
@@ -258,6 +273,14 @@ export class InMemoryClassRegistrationRepository
 		input: ChangeDraftClassInput,
 	): Promise<ClassRegistrationMutationResult> {
 		return this.runWithLock(() => changeInMemoryDraftClass(this.store, input));
+	}
+
+	updateDraftDetails(
+		input: UpdateDraftDetailsInput,
+	): Promise<ClassRegistrationDetailsRecord> {
+		return this.runWithLock(() =>
+			updateInMemoryDraftDetails(this.store, input),
+		);
 	}
 
 	submitDraftToWaitlist(
@@ -405,6 +428,10 @@ export class InMemoryClassRegistrationRepository
 			record.state = "withdrawn";
 			record.withdrawnAt = now;
 			record.updatedAt = now;
+			this.store.ensembleHooks?.onRegistrationWithdrawn(
+				record.organizationId,
+				record.id,
+			);
 			const transition = appendInMemoryTransition(
 				this.store,
 				record,

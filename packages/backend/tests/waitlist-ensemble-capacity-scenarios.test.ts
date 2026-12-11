@@ -208,6 +208,7 @@ async function createFixture(
 		undefined,
 		new InMemoryRepertoireRepository(),
 		undefined,
+		undefined,
 		waitlistRepo,
 	);
 	const waitlistSvc = new WaitlistService({

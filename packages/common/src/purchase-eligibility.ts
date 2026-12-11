@@ -2,6 +2,27 @@ import type {
 	ClassEntitlement,
 	ClassEntitlementStatus,
 } from "./entitlements.js";
+
+export const ENSEMBLE_BLOCKER_KINDS = [
+	"below_minimum",
+	"above_maximum",
+	"age_band_mismatch",
+	"missing_draft",
+] as const;
+
+export type EnsembleBlockerKind = (typeof ENSEMBLE_BLOCKER_KINDS)[number];
+
+export interface EnsembleEligibilityBlocker {
+	kind: EnsembleBlockerKind;
+	groupName: string;
+	currentCount: number;
+	requiredMinimum: number;
+	requiredMaximum: number;
+	oldestAge: number | null;
+	classMinimumAge: number;
+	classMaximumAge: number;
+}
+
 import type {
 	ClassAvailabilityStatus,
 	FestivalClassConfiguration,
@@ -69,6 +90,7 @@ export interface ClassEligibilityResult {
 	dependencyDescriptor?: SubtypeDependencyDescriptor;
 	missingPrerequisite?: SubtypeDependencyDescriptor;
 	satisfiedPrerequisites?: SubtypeDependencyDescriptor[];
+	ensembleBlocker?: EnsembleEligibilityBlocker;
 	lineItemId?: string;
 	waitlistEligible?: boolean;
 	waitlistRequiredPrerequisite?: SubtypeDependencyDescriptor;
@@ -189,9 +211,15 @@ export function countPlacedEntitlementsForClass(
 	).length;
 }
 
-function matchesDivisionAndAge(
-	candidate: FestivalClassConfiguration,
-	target: FestivalClassConfiguration,
+export function matchesDivisionAndAge(
+	candidate: Pick<
+		FestivalClassConfiguration,
+		"divisionId" | "minimumAge" | "maximumAge"
+	>,
+	target: Pick<
+		FestivalClassConfiguration,
+		"divisionId" | "minimumAge" | "maximumAge"
+	>,
 ): boolean {
 	return (
 		candidate.divisionId === target.divisionId &&
@@ -706,3 +734,5 @@ export function evaluatePurchaseEligibility(
 	}
 	return evaluateCartPurchaseEligibility(input);
 }
+
+export * from "./catalog-prerequisite-warnings.js";

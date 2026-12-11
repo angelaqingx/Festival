@@ -1,5 +1,7 @@
 import {
 	AppError,
+	DEFAULT_ENSEMBLE_MAX_PERFORMERS,
+	DEFAULT_ENSEMBLE_MIN_PERFORMERS,
 	DEFAULT_FESTIVAL_CLASS_CAPACITY,
 	divisionNameUniquenessKey,
 	type FestivalClassConfiguration,
@@ -85,6 +87,10 @@ export async function createClassDirect(
 	return catalog.createFestivalClassConfigurationWithCapacityAudit(
 		{
 			...validated,
+			minimumPerformers:
+				validated.minimumPerformers ?? DEFAULT_ENSEMBLE_MIN_PERFORMERS,
+			maximumPerformers:
+				validated.maximumPerformers ?? DEFAULT_ENSEMBLE_MAX_PERFORMERS,
 			maximumPerformancePieces: validated.maximumPerformancePieces ?? 1,
 			capacity: validated.capacity ?? DEFAULT_FESTIVAL_CLASS_CAPACITY,
 			organizationId,

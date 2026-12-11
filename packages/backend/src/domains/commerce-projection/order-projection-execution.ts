@@ -74,6 +74,12 @@ export async function finalizeAndEmitEvent(
 			customerId: result.decision.customerId,
 		});
 	}
+	if (!result.existing && input.grant) {
+		deps.cacheInvalidator?.emit({
+			type: "MembershipChanged",
+			organizationId: delivery.organizationId,
+		});
+	}
 	return result;
 }
 

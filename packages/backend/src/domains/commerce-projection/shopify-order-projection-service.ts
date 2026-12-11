@@ -1,4 +1,7 @@
-import type { ShopifySecretKeyring } from "../../infra/s11-infra.js";
+import type {
+	DomainCacheInvalidator,
+	ShopifySecretKeyring,
+} from "../../infra/s11-infra.js";
 import type { CheckoutIntentRecord } from "../class-checkout/index.js";
 import { ClassOrderProjectionValidator } from "./class-order-projection-validator.js";
 import type { CommerceProjectionEventBus } from "./events.js";
@@ -91,6 +94,17 @@ export class ShopifyOrderProjectionService {
 
 	bindEventBus(eventBus: CommerceProjectionEventBus): void {
 		this.eventBus = eventBus;
+	}
+
+	bindCacheInvalidator(invalidator: DomainCacheInvalidator): void {
+		this.deps.cacheInvalidator = invalidator;
+	}
+
+	notifyMembershipChanged(organizationId: string): void {
+		this.deps.cacheInvalidator?.emit({
+			type: "MembershipChanged",
+			organizationId,
+		});
 	}
 
 	async processDelivery(deliveryId: string): Promise<ProcessingResult> {
