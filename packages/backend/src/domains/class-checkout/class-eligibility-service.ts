@@ -5,6 +5,7 @@ import {
 	type EvaluatePurchaseEligibilityResponse,
 	evaluatePurchaseEligibility,
 	type FestivalClassConfiguration,
+	type FestivalClassWaitlistEntry,
 	type FestivalRecord,
 	isFestivalRegistrationOpen,
 	type ProposedPurchaseLineItem,
@@ -13,6 +14,12 @@ import {
 } from "@festival/common";
 import type { ClassRegistrationRepository } from "../class-registration/index.js";
 import { buildEligibilityRejectionError } from "./class-checkout-validation-helpers.js";
+import {
+	type ActiveWaitlistEntryRef,
+	applyOfferedRegistrationBypasses,
+	collectActiveWaitlistEntries,
+	mergeRegisteredEntitlements,
+} from "./class-eligibility-helpers.js";
 import type {
 	CheckoutCatalogReadPort,
 	CheckoutChildRecord,
@@ -20,10 +27,16 @@ import type {
 	CheckoutCustomerIdentityPort,
 	CheckoutOrganizationReadPort,
 } from "./ports.js";
+import type { WaitlistRepository } from "./waitlist-repository.js";
 
 export type EligibilityClassRegistrationReadPort = Pick<
 	ClassRegistrationRepository,
 	"listByParent"
+>;
+
+export type EligibilityWaitlistReadPort = Pick<
+	WaitlistRepository,
+	"listEntriesForParent"
 >;
 
 export interface EvaluatePurchaseEligibilityInput {
@@ -43,101 +56,7 @@ export interface EligibilityLookups {
 	subtypes?: RegistrationCatalogValue[];
 	entitlements?: ClassEntitlement[];
 	classRegistrations?: ClassRegistrationRecord[];
-}
-
-function registrationToConfirmedEntitlement(
-	reg: ClassRegistrationRecord,
-): ClassEntitlement {
-	return {
-		id: reg.id,
-		organizationId: reg.organizationId,
-		festivalId: reg.festivalId,
-		festivalClassId: reg.festivalClassId,
-		parentCustomerId: reg.parentCustomerId,
-		childId: reg.childId,
-		checkoutIntentId: reg.checkoutIntentId ?? "",
-		checkoutIntentLineId: reg.checkoutIntentLineId,
-		shopifyOrderGid: reg.shopifyOrderGid ?? "",
-		shopifyOrderLineGid: reg.shopifyOrderLineGid ?? "",
-		paidAmountCents: reg.paidAmountCents ?? 0,
-		paidCurrencyCode: reg.paidCurrencyCode ?? "USD",
-		status: "confirmed",
-		admittedCartReference: reg.admittedCartReference,
-		capacityAtAllocation: reg.capacityAtAllocation,
-		placedCountBeforeAllocation: reg.placedCountBeforeAllocation,
-		createdAt: reg.createdAt,
-		updatedAt: reg.updatedAt,
-	};
-}
-
-function mergeRegisteredEntitlements(
-	baseEntitlements: ClassEntitlement[],
-	registrations: ClassRegistrationRecord[],
-): ClassEntitlement[] {
-	if (registrations.length === 0) return baseEntitlements;
-	const merged = [...baseEntitlements];
-	const existingIds = new Set(baseEntitlements.map((e) => e.id));
-	const existingOrderLines = new Set(
-		baseEntitlements.map((e) => e.shopifyOrderLineGid).filter(Boolean),
-	);
-	const confirmedKeys = new Set(
-		baseEntitlements
-			.filter((e) => e.status === "confirmed")
-			.map((e) => `${e.festivalId}:${e.festivalClassId}:${e.childId}`),
-	);
-	for (const reg of registrations) {
-		if (reg.state !== "registered") continue;
-		const key = `${reg.festivalId}:${reg.festivalClassId}:${reg.childId}`;
-		if (
-			existingIds.has(reg.id) ||
-			confirmedKeys.has(key) ||
-			(reg.shopifyOrderLineGid &&
-				existingOrderLines.has(reg.shopifyOrderLineGid))
-		) {
-			continue;
-		}
-		merged.push(registrationToConfirmedEntitlement(reg));
-		existingIds.add(reg.id);
-		confirmedKeys.add(key);
-		if (reg.shopifyOrderLineGid) {
-			existingOrderLines.add(reg.shopifyOrderLineGid);
-		}
-	}
-	return merged;
-}
-
-function applyOfferedRegistrationBypasses(
-	items: ProposedPurchaseLineItem[],
-	registrations: ClassRegistrationRecord[],
-	parentCustomerId: string,
-	festivalId: string,
-): ProposedPurchaseLineItem[] {
-	if (registrations.length === 0) return items;
-	const offeredById = new Map<string, ClassRegistrationRecord>();
-	for (const reg of registrations) {
-		if (
-			reg.state === "available_for_registration" &&
-			reg.parentCustomerId === parentCustomerId &&
-			reg.festivalId === festivalId
-		) {
-			offeredById.set(reg.id, reg);
-		}
-	}
-	if (offeredById.size === 0) return items;
-	return items.map((item) => {
-		if (item.bypassWindowAndCapacity) return item;
-		const registrationId = item.classRegistrationId?.trim();
-		if (!registrationId) return item;
-		const matched = offeredById.get(registrationId);
-		if (
-			matched &&
-			matched.childId === item.childId &&
-			matched.festivalClassId === item.festivalClassId
-		) {
-			return { ...item, bypassWindowAndCapacity: true };
-		}
-		return item;
-	});
+	waitlistEntries?: FestivalClassWaitlistEntry[];
 }
 
 export class ClassEligibilityService {
@@ -150,6 +69,7 @@ export class ClassEligibilityService {
 		private readonly commerce?: CheckoutCommerceReadPort,
 		now: () => Date = () => new Date(),
 		private readonly classRegistrations?: EligibilityClassRegistrationReadPort,
+		private readonly waitlistRepo?: EligibilityWaitlistReadPort,
 	) {
 		this.now = now;
 	}
@@ -186,13 +106,18 @@ export class ClassEligibilityService {
 				input.organizationId,
 				targetFestival,
 			));
-		const { classes, subtypes, activeEntitlements, parentRegistrations } =
-			await this.loadEligibilityResources(
-				input,
-				targetFestival.id,
-				uniqueChildIds,
-				preloaded,
-			);
+		const {
+			classes,
+			subtypes,
+			activeEntitlements,
+			parentRegistrations,
+			activeWaitlistEntries,
+		} = await this.loadEligibilityResources(
+			input,
+			targetFestival.id,
+			uniqueChildIds,
+			preloaded,
+		);
 		const resolvedItems = applyOfferedRegistrationBypasses(
 			input.items,
 			parentRegistrations,
@@ -206,6 +131,7 @@ export class ClassEligibilityService {
 			classes,
 			subtypes,
 			activeEntitlements,
+			activeWaitlistEntries,
 			isRegistrationOpen,
 			mode: input.mode,
 		});
@@ -220,37 +146,54 @@ export class ClassEligibilityService {
 		const uniqueClassIds = Array.from(
 			new Set(input.items.map((item) => item.festivalClassId)),
 		);
-		const [initialClasses, subtypes, legacyEntitlements, parentRegistrations] =
-			await Promise.all([
-				preloaded?.classes
-					? Promise.resolve(preloaded.classes)
-					: this.loadClasses(input.organizationId, festivalId, uniqueClassIds),
-				preloaded?.subtypes
-					? Promise.resolve(preloaded.subtypes)
-					: this.catalog.listRegistrationCatalogValues(
-							input.organizationId,
-							"class_subtype",
-							false,
-						),
-				preloaded?.entitlements
-					? Promise.resolve(preloaded.entitlements)
-					: this.loadEntitlements(
-							input.organizationId,
-							festivalId,
-							uniqueClassIds,
-							uniqueChildIds,
-						),
-				preloaded?.classRegistrations
-					? Promise.resolve(preloaded.classRegistrations)
-					: this.loadParentRegistrations(
-							input.organizationId,
-							input.customerId,
-							festivalId,
-						),
-			]);
+		const [
+			initialClasses,
+			subtypes,
+			legacyEntitlements,
+			parentRegistrations,
+			parentWaitlistEntries,
+		] = await Promise.all([
+			preloaded?.classes
+				? Promise.resolve(preloaded.classes)
+				: this.loadClasses(input.organizationId, festivalId, uniqueClassIds),
+			preloaded?.subtypes
+				? Promise.resolve(preloaded.subtypes)
+				: this.catalog.listRegistrationCatalogValues(
+						input.organizationId,
+						"class_subtype",
+						false,
+					),
+			preloaded?.entitlements
+				? Promise.resolve(preloaded.entitlements)
+				: this.loadEntitlements(
+						input.organizationId,
+						festivalId,
+						uniqueClassIds,
+						uniqueChildIds,
+					),
+			preloaded?.classRegistrations
+				? Promise.resolve(preloaded.classRegistrations)
+				: this.loadParentRegistrations(
+						input.organizationId,
+						input.customerId,
+						festivalId,
+					),
+			preloaded?.waitlistEntries
+				? Promise.resolve(preloaded.waitlistEntries)
+				: this.loadParentWaitlistEntries(
+						input.organizationId,
+						input.customerId,
+						festivalId,
+					),
+		]);
 		const activeEntitlements = mergeRegisteredEntitlements(
 			legacyEntitlements,
 			parentRegistrations,
+		);
+		const activeWaitlistEntries = collectActiveWaitlistEntries(
+			parentRegistrations,
+			parentWaitlistEntries,
+			activeEntitlements,
 		);
 		const classes = await this.collectEligibilityClasses(
 			input.organizationId,
@@ -258,12 +201,14 @@ export class ClassEligibilityService {
 			initialClasses,
 			subtypes,
 			activeEntitlements,
+			activeWaitlistEntries,
 		);
 		return {
 			classes,
 			subtypes,
 			activeEntitlements,
 			parentRegistrations,
+			activeWaitlistEntries,
 		};
 	}
 
@@ -273,6 +218,7 @@ export class ClassEligibilityService {
 		initialClasses: FestivalClassConfiguration[],
 		subtypes: RegistrationCatalogValue[],
 		activeEntitlements: ClassEntitlement[],
+		activeWaitlistEntries: ActiveWaitlistEntryRef[],
 	): Promise<FestivalClassConfiguration[]> {
 		const classesById = new Map<string, FestivalClassConfiguration>();
 		for (const item of initialClasses) {
@@ -306,9 +252,10 @@ export class ClassEligibilityService {
 		}
 		const extraClassIds = Array.from(
 			new Set(
-				activeEntitlements
-					.map((ent) => ent.festivalClassId)
-					.filter((id) => !classesById.has(id)),
+				[
+					...activeEntitlements.map((ent) => ent.festivalClassId),
+					...activeWaitlistEntries.map((entry) => entry.festivalClassId),
+				].filter((id) => !classesById.has(id)),
 			),
 		);
 		const extraClasses =
@@ -328,6 +275,19 @@ export class ClassEligibilityService {
 	): Promise<ClassRegistrationRecord[]> {
 		if (!this.classRegistrations) return [];
 		return this.classRegistrations.listByParent(
+			organizationId,
+			parentCustomerId,
+			festivalId,
+		);
+	}
+
+	private async loadParentWaitlistEntries(
+		organizationId: string,
+		parentCustomerId: string,
+		festivalId: string,
+	): Promise<FestivalClassWaitlistEntry[]> {
+		if (!this.waitlistRepo) return [];
+		return this.waitlistRepo.listEntriesForParent(
 			organizationId,
 			parentCustomerId,
 			festivalId,

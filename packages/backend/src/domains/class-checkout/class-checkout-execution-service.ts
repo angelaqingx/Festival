@@ -50,6 +50,7 @@ export class ClassCheckoutExecutionService {
 			deps.commerce,
 			this.now,
 			deps.classRegistrations,
+			deps.waitlistRepo,
 		);
 	}
 

@@ -70,6 +70,7 @@ export interface ClassEligibilityResult {
 	missingPrerequisite?: SubtypeDependencyDescriptor;
 	satisfiedPrerequisites?: SubtypeDependencyDescriptor[];
 	lineItemId?: string;
+	waitlistEligible?: boolean;
 }
 
 export type PurchaseEligibilityItemResult = ClassEligibilityResult;
@@ -85,6 +86,10 @@ export interface EvaluatePurchaseEligibilityInput {
 		| FestivalClassConfiguration[];
 	subtypes: Map<string, RegistrationCatalogValue> | RegistrationCatalogValue[];
 	activeEntitlements: ClassEntitlement[];
+	activeWaitlistEntries?: ReadonlyArray<{
+		childId: string;
+		festivalClassId: string;
+	}>;
 	isRegistrationOpen?: boolean;
 	mode?: PurchaseEligibilityMode;
 }
@@ -129,6 +134,10 @@ interface EvaluationContext {
 	classesMap: Map<string, FestivalClassConfiguration>;
 	subtypesMap: Map<string, RegistrationCatalogValue>;
 	activeEntitlements: ClassEntitlement[];
+	activeWaitlistEntries?: ReadonlyArray<{
+		childId: string;
+		festivalClassId: string;
+	}>;
 	items: ProposedPurchaseLineItem[];
 }
 
@@ -236,6 +245,28 @@ function hasProposedItemPrerequisite(
 		return (
 			otherClass.classSubtypeId === requiredSubtypeId &&
 			matchesDivisionAndAge(otherClass, targetClass)
+		);
+	});
+}
+
+function hasWaitlistPrerequisite(
+	ctx: EvaluationContext,
+	item: ProposedPurchaseLineItem,
+	targetClass: FestivalClassConfiguration,
+	requiredSubtypeId: string,
+): boolean {
+	if (!ctx.activeWaitlistEntries || ctx.activeWaitlistEntries.length === 0) {
+		return false;
+	}
+	return ctx.activeWaitlistEntries.some((entry) => {
+		if (entry.childId !== item.childId) return false;
+		const prereqClass = ctx.classesMap.get(entry.festivalClassId);
+		if (!prereqClass?.isActive) return false;
+		return (
+			prereqClass.organizationId === ctx.organizationId &&
+			prereqClass.festivalId === ctx.festivalId &&
+			prereqClass.classSubtypeId === requiredSubtypeId &&
+			matchesDivisionAndAge(prereqClass, targetClass)
 		);
 	});
 }
@@ -378,6 +409,7 @@ function checkCapacitySoldOut(
 			availability: "waitlist",
 			capacity: capacityMetadata.capacity,
 			placedCount: capacityMetadata.placedCount,
+			waitlistEligible: true,
 			...(item.id ? { lineItemId: item.id } : {}),
 		};
 	}
@@ -457,6 +489,12 @@ function evaluateItemEligibility(
 			ctx,
 		);
 		if (!satisfiedByEntitlement && !satisfiedByProposed) {
+			const hasWaitlistPrereq = hasWaitlistPrerequisite(
+				ctx,
+				item,
+				targetClass,
+				requiredSubtypeId,
+			);
 			return {
 				childId: item.childId,
 				festivalClassId: item.festivalClassId,
@@ -464,6 +502,7 @@ function evaluateItemEligibility(
 				isEligible: false,
 				reasonCode: "MISSING_PREREQUISITE",
 				message: `Missing prerequisite: class requires subtype "${descriptor.requiredSubtypeName ?? requiredSubtypeId}" in the same division and age group.`,
+				waitlistEligible: hasWaitlistPrereq,
 				...(capacityMetadata ?? {}),
 				dependencyDescriptor: descriptor,
 				missingPrerequisite: descriptor,
@@ -577,6 +616,7 @@ function evaluateCartPurchaseEligibility(
 		classesMap: normalizeClasses(input.classes),
 		subtypesMap: normalizeSubtypes(input.subtypes),
 		activeEntitlements: input.activeEntitlements,
+		activeWaitlistEntries: input.activeWaitlistEntries,
 		items: cartItems,
 	};
 	const results = cartItems.map((item, index) =>
@@ -598,6 +638,7 @@ function evaluateAdvisoryCandidateEligibility(
 		classesMap: normalizeClasses(input.classes),
 		subtypesMap: normalizeSubtypes(input.subtypes),
 		activeEntitlements: input.activeEntitlements,
+		activeWaitlistEntries: input.activeWaitlistEntries,
 		items: input.items,
 	};
 

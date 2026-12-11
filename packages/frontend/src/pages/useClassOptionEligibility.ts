@@ -121,7 +121,7 @@ export function useClassOptionEligibility(
 			return {
 				classId,
 				isEligible: false,
-				reasonCode: "SOLD_OUT",
+				reasonCode: results().get(classId)?.reasonCode ?? "SOLD_OUT",
 				reasonText: "Waitlist",
 				badgeText: "Waitlist",
 				formattedOption: `${base} [Waitlist]`,
@@ -204,6 +204,15 @@ export function useClassOptionEligibility(
 		const cls = classList.find((c) => c.id === classId);
 		const serverResult = results().get(classId);
 		if (!cls) return false;
+		if (serverResult?.waitlistEligible === true) {
+			return true;
+		}
+		if (serverResult?.waitlistEligible === false) {
+			return false;
+		}
+		if (!serverResult && isEvaluating()) {
+			return false;
+		}
 		if (
 			serverResult &&
 			!serverResult.eligible &&

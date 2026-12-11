@@ -135,7 +135,7 @@ export function createAddToCartHandler(ctx: AddToCartActionContext) {
 			) {
 				ctx.setCapacityChanged(
 					result?.reasonCode === "SOLD_OUT" ||
-						result?.availability === "waitlist",
+						result?.waitlistEligible === true,
 				);
 				throw new Error(
 					result?.message ||

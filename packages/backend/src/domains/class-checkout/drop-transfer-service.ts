@@ -24,6 +24,7 @@ import {
 	assertTargetClassInFestival,
 	assertTransferableEntitlement,
 	type ClassCapacityResolver,
+	type DropTransferOrgRepo,
 } from "./drop-transfer-validation.js";
 import type { ClassCheckoutEventBus } from "./events.js";
 import type { CheckoutCommerceReadPort } from "./ports.js";
@@ -37,6 +38,7 @@ export type {
 } from "./drop-transfer-fees.js";
 export type {
 	ClassCapacityResolver,
+	DropTransferOrgRepo,
 	FestivalClassQueryCapability,
 } from "./drop-transfer-validation.js";
 export { AsyncLock };
@@ -45,6 +47,7 @@ export interface DropTransferServiceOptions {
 	entitlements: CheckoutCommerceReadPort;
 	changeRepo: RegistrationChangeRepository;
 	capacityResolver?: ClassCapacityResolver;
+	orgRepo?: DropTransferOrgRepo;
 	refundProvider?: ShopifyRefundProvider;
 	eventBus?: ClassCheckoutEventBus;
 	now?: () => Date;
@@ -63,6 +66,7 @@ export class DropTransferService {
 			entitlements: options.entitlements,
 			changeRepo: options.changeRepo,
 			capacityResolver: options.capacityResolver,
+			orgRepo: options.orgRepo,
 			refundProvider: options.refundProvider,
 			eventBus: options.eventBus,
 		};

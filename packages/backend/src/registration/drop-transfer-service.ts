@@ -20,6 +20,7 @@ import {
 	type ShopifyLineTargetedRefundResult,
 	type ShopifyRefundProvider,
 } from "../domains/class-checkout/index.js";
+import type { OrganizationRepository } from "../repo/organization-repository.js";
 import type { ShopifyAdminClient } from "../shopify/shopify-admin-client.js";
 import type { RegistrationChangeRepository } from "./registration-change-repository.js";
 
@@ -39,6 +40,12 @@ export interface DropTransferServiceOptions {
 	changes: RegistrationChangeRepository;
 	shopifyAdminClient?: ShopifyAdminClient | ShopifyRefundProvider | null;
 	classQuery?: ClassCapacityResolver | null;
+	orgRepo?: Pick<
+		OrganizationRepository,
+		| "findFestivalClassConfigurationById"
+		| "listFestivalClassConfigurations"
+		| "listRegistrationCatalogValues"
+	> | null;
 	now?: () => Date;
 }
 
@@ -66,6 +73,7 @@ export class DropTransferService {
 						shopifyAdminClient:
 							entitlementsOrOptions.shopifyAdminClient ?? null,
 						classQuery: entitlementsOrOptions.classQuery ?? null,
+						orgRepo: entitlementsOrOptions.orgRepo ?? null,
 						now: entitlementsOrOptions.now ?? (() => new Date()),
 					}
 				: (() => {
@@ -76,6 +84,7 @@ export class DropTransferService {
 							changes,
 							shopifyAdminClient: shopifyAdminClient ?? null,
 							classQuery: classQuery ?? null,
+							orgRepo: null,
 							now,
 						};
 					})();
@@ -86,6 +95,7 @@ export class DropTransferService {
 			entitlements: opts.entitlements,
 			changeRepo: opts.changes,
 			capacityResolver: opts.classQuery ?? undefined,
+			orgRepo: opts.orgRepo ?? undefined,
 			refundProvider: isLineTargetedRefundProvider(opts.shopifyAdminClient)
 				? opts.shopifyAdminClient
 				: undefined,

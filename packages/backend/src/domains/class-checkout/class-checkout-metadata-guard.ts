@@ -19,6 +19,7 @@ import type { ValidatedClassLineData } from "./class-checkout-line-runner.js";
 import {
 	buildEligibilityRejectionError,
 	type ClassEligibilityService,
+	type EligibilityWaitlistReadPort,
 } from "./class-eligibility-service.js";
 import type { ClassCheckoutEventBus } from "./events.js";
 import type {
@@ -41,6 +42,7 @@ export interface ClassCheckoutExecutionServiceDeps {
 	commerce?: CheckoutCommerceReadPort;
 	repertoire?: CheckoutRepertoireReadPort;
 	classRegistrations?: ClassRegistrationRepository;
+	waitlistRepo?: EligibilityWaitlistReadPort;
 	eventBus?: ClassCheckoutEventBus;
 	now?: () => Date;
 	failureLogger?: ClassCheckoutFailureLogger;
