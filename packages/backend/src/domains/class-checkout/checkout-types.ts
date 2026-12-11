@@ -164,7 +164,12 @@ export type CreateCheckoutIntentInput = Omit<
 	divisionNameSnapshot?: string | null;
 	staffAccessConsent?: boolean;
 	lines?: CreateCheckoutIntentLineInput[];
-	classExecution?: { fingerprint: string; requestSnapshot: unknown };
+	classExecution?: {
+		fingerprint: string;
+		requestSnapshot: unknown;
+		claimOwner?: string;
+		leaseExpiresAtIso?: string;
+	};
 };
 
 export type BlockingCheckoutState =
@@ -173,6 +178,9 @@ export type BlockingCheckoutState =
 	| "needs_review_or_paid";
 
 export interface CheckoutRepository {
+	readonly handlesCapacityCutoffInTransaction?: boolean;
+	readonly handlesCompleteExecutionOnAttach?: boolean;
+	readonly handlesClaimOnCreate?: boolean;
 	classExecutions?: ClassCheckoutExecutionRepository;
 	hasBlockingCheckoutForRegistration?(
 		organizationId: string,
@@ -212,6 +220,7 @@ export interface CheckoutRepository {
 			intentId: string;
 			capacityCheck?: () => Promise<AppError | null>;
 			executionClaim?: ClassCheckoutClaim;
+			completeExecution?: boolean;
 		},
 	): Promise<CheckoutCartRecord>;
 	markIntentReady?(
@@ -219,6 +228,7 @@ export interface CheckoutRepository {
 			intentId: string;
 			capacityCheck?: () => Promise<AppError | null>;
 			executionClaim?: ClassCheckoutClaim;
+			completeExecution?: boolean;
 		},
 	): Promise<CheckoutCartRecord>;
 	markCheckoutStarted(intentId: string): Promise<void>;

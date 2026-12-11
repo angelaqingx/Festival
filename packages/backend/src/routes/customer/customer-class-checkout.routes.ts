@@ -186,6 +186,7 @@ export async function readValidJsonOrBody<T>(
 interface CheckoutAccessInput {
 	organizationId: string;
 	customerId: string;
+	shopifyCustomerGid?: string | null;
 	sessionId?: string;
 	integrationVersion?: number;
 	shopifyCustomerAccessToken?: string;
@@ -320,6 +321,27 @@ async function resolveFormAccess(options: {
 	const svc = requireCheckoutServices(c, cas, ccs);
 	const csrfToken = c.req.header("X-CSRF-Token");
 	const origin = resolveRequestOrigin(c);
+	const useCombinedAccess =
+		!Object.hasOwn(svc.cas, "formAccess") &&
+		!Object.hasOwn(svc.cas, "checkoutAccess") &&
+		typeof svc.cas.formAndDeferredCheckoutAccess === "function";
+	if (useCombinedAccess) {
+		const combined = await svc.cas.formAndDeferredCheckoutAccess(
+			svc.slug,
+			svc.sessionCookie,
+			csrfToken,
+			origin,
+		);
+		const ctx: FormAccessContext = {
+			ccs: svc.ccs,
+			sessionCookie: svc.sessionCookie,
+			access: combined.formAccess,
+			idempotencyKey: requireIdempotency ? requireIdempotencyKey(c) : "",
+			getCheckoutAccess: combined.getCheckoutAccess,
+		};
+		formAccessCache.set(c.req.raw, ctx);
+		return ctx;
+	}
 	const ctx: FormAccessContext = {
 		ccs: svc.ccs,
 		sessionCookie: svc.sessionCookie,
@@ -370,12 +392,45 @@ export async function handleClassCheckout(
 				idempotencyKey: ctx.idempotencyKey,
 				festivalShortName,
 			});
-		if (ctx.ccs.preflightRecovery) {
-			await ctx.ccs.preflightRecovery(
-				inputFor({ ...ctx.access, sessionId: ctx.sessionCookie ?? "" }),
-			);
+		let preflighted = false;
+		let preflight:
+			| Awaited<ReturnType<ClassCheckoutService["preflightRecoveryWithResult"]>>
+			| undefined;
+		const preflightInput = inputFor({
+			...ctx.access,
+			sessionId: ctx.sessionCookie ?? "",
+		});
+		if (
+			!Object.hasOwn(ctx.ccs, "preflightRecovery") &&
+			ctx.ccs.preflightRecoveryWithResult
+		) {
+			preflight = await ctx.ccs.preflightRecoveryWithResult(preflightInput);
+			preflighted = true;
+		} else if (ctx.ccs.preflightRecovery) {
+			await ctx.ccs.preflightRecovery(preflightInput);
+			preflighted = true;
 		}
-		const result = await ctx.ccs.start(inputFor(await ctx.getCheckoutAccess()));
+		const checkoutAccess = await ctx.getCheckoutAccess();
+		const hasStartOptions =
+			preflighted ||
+			preflight !== undefined ||
+			checkoutAccess.shopifyCustomerGid !== undefined;
+		const result = await ctx.ccs.start(
+			inputFor(checkoutAccess),
+			hasStartOptions
+				? {
+						...(preflighted ? { preflighted: true } : {}),
+						...(preflight ? { preflight } : {}),
+						...(checkoutAccess.shopifyCustomerGid !== undefined
+							? {
+									verifiedCustomer: {
+										shopifyCustomerGid: checkoutAccess.shopifyCustomerGid,
+									},
+								}
+							: {}),
+					}
+				: undefined,
+		);
 		c.header("Cache-Control", "no-store");
 		return c.json({
 			checkoutUrl: result.checkoutUrl,

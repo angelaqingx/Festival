@@ -1,6 +1,8 @@
 import { defaultPostgresSchemaName } from "../infra/s09-infra.js";
+import type { DomainCacheInvalidator } from "../lib/domain-cache-invalidator.js";
 import type { OrganizationRepository } from "./organization-repository.js";
 import { PostgresMembershipGrantDelegate } from "./postgres-membership-grant-delegate.js";
+import { PostgresOrgReadCache } from "./postgres-org-read-cache.js";
 import { PostgresProfileDirectoryDelegate } from "./postgres-profile-directory-delegate.js";
 import { PostgresShopifyIntegrationDelegate } from "./postgres-shopify-integration-delegate.js";
 import { PostgresTenantCatalogFacade } from "./postgres-tenant-catalog-facade.js";
@@ -13,6 +15,7 @@ export class PostgresOrganizationRepository
 	private readonly shopifyDelegate: PostgresShopifyIntegrationDelegate;
 	private readonly grantDelegate: PostgresMembershipGrantDelegate;
 	private readonly profileDelegate: PostgresProfileDirectoryDelegate;
+	private readonly readCache = new PostgresOrgReadCache();
 
 	constructor(schema = defaultPostgresSchemaName()) {
 		super(schema);
@@ -30,30 +33,175 @@ export class PostgresOrganizationRepository
 		);
 	}
 
+	bindCacheInvalidator(invalidator: DomainCacheInvalidator): void {
+		this.readCache.bind(invalidator);
+	}
+
+	override findOrganizationById(
+		...args: Parameters<OrganizationRepository["findOrganizationById"]>
+	) {
+		return this.readCache.getOrLoadOrgById(args[0], () =>
+			super.findOrganizationById(...args),
+		);
+	}
+
+	override getOrganizationTimezone(
+		...args: Parameters<OrganizationRepository["getOrganizationTimezone"]>
+	) {
+		return this.readCache.getOrLoadTimezone(args[0], () =>
+			super.getOrganizationTimezone(...args),
+		);
+	}
+
+	override async updateOrganizationTimezone(
+		...args: Parameters<OrganizationRepository["updateOrganizationTimezone"]>
+	) {
+		const res = await super.updateOrganizationTimezone(...args);
+		this.readCache.invalidateOrg(args[0]);
+		return res;
+	}
+
+	override listDivisions(
+		...args: Parameters<OrganizationRepository["listDivisions"]>
+	) {
+		return this.readCache.getOrLoadDivisions(args[0], args[1], () =>
+			super.listDivisions(...args),
+		);
+	}
+
+	override async createDivision(
+		...args: Parameters<OrganizationRepository["createDivision"]>
+	) {
+		const res = await super.createDivision(...args);
+		this.readCache.invalidateCatalog(args[0].organizationId);
+		return res;
+	}
+
+	override async updateDivision(
+		...args: Parameters<OrganizationRepository["updateDivision"]>
+	) {
+		const res = await super.updateDivision(...args);
+		this.readCache.invalidateCatalog(args[0].organizationId);
+		return res;
+	}
+
+	override async reorderDivisions(
+		...args: Parameters<OrganizationRepository["reorderDivisions"]>
+	) {
+		const res = await super.reorderDivisions(...args);
+		this.readCache.invalidateCatalog(args[0]);
+		return res;
+	}
+
+	override findFestivalByShortName(
+		...args: Parameters<OrganizationRepository["findFestivalByShortName"]>
+	) {
+		return this.readCache.getOrLoadFestivalByShortName(args[0], args[1], () =>
+			super.findFestivalByShortName(...args),
+		);
+	}
+
+	override async createFestival(
+		...args: Parameters<OrganizationRepository["createFestival"]>
+	) {
+		const res = await super.createFestival(...args);
+		this.readCache.invalidateCatalog(args[0].organizationId);
+		return res;
+	}
+
+	override async setPrimaryFestival(
+		...args: Parameters<OrganizationRepository["setPrimaryFestival"]>
+	) {
+		const res = await super.setPrimaryFestival(...args);
+		this.readCache.invalidateCatalog(args[0]);
+		return res;
+	}
+
+	override async updateFestivalRegistrationWindow(
+		...args: Parameters<
+			OrganizationRepository["updateFestivalRegistrationWindow"]
+		>
+	) {
+		const res = await super.updateFestivalRegistrationWindow(...args);
+		this.readCache.invalidateCatalog(args[0]);
+		return res;
+	}
+
+	override listRegistrationCatalogValues(
+		...args: Parameters<OrganizationRepository["listRegistrationCatalogValues"]>
+	) {
+		return this.readCache.getOrLoadCatalogValues(
+			args[0],
+			args[1],
+			args[2],
+			() => super.listRegistrationCatalogValues(...args),
+		);
+	}
+
+	override async createRegistrationCatalogValue(
+		...args: Parameters<
+			OrganizationRepository["createRegistrationCatalogValue"]
+		>
+	) {
+		const res = await super.createRegistrationCatalogValue(...args);
+		this.readCache.invalidateCatalog(args[0].organizationId);
+		return res;
+	}
+
+	override async updateRegistrationCatalogValue(
+		...args: Parameters<
+			OrganizationRepository["updateRegistrationCatalogValue"]
+		>
+	) {
+		const res = await super.updateRegistrationCatalogValue(...args);
+		this.readCache.invalidateCatalog(args[0].organizationId);
+		return res;
+	}
+
+	override async reorderRegistrationCatalogValues(
+		...args: Parameters<
+			OrganizationRepository["reorderRegistrationCatalogValues"]
+		>
+	) {
+		const res = await super.reorderRegistrationCatalogValues(...args);
+		this.readCache.invalidateCatalog(args[0]);
+		return res;
+	}
+
 	getShopifyIntegration(
 		...args: Parameters<OrganizationRepository["getShopifyIntegration"]>
 	) {
-		return this.shopifyDelegate.getShopifyIntegration(...args);
+		return this.readCache.getOrLoadShopifyIntegration(args[0], () =>
+			this.shopifyDelegate.getShopifyIntegration(...args),
+		);
 	}
 	getPublicShopifyCatalogDomain(
 		...args: Parameters<OrganizationRepository["getPublicShopifyCatalogDomain"]>
 	) {
 		return this.shopifyDelegate.getPublicShopifyCatalogDomain(...args);
 	}
-	upsertShopifyIntegration(
+	async upsertShopifyIntegration(
 		...args: Parameters<OrganizationRepository["upsertShopifyIntegration"]>
 	) {
-		return this.shopifyDelegate.upsertShopifyIntegration(...args);
+		const res = await this.shopifyDelegate.upsertShopifyIntegration(...args);
+		this.readCache.invalidateShopify(args[0].organizationId);
+		return res;
 	}
-	updateShopifyVerification(
+	async updateShopifyVerification(
 		...args: Parameters<OrganizationRepository["updateShopifyVerification"]>
 	) {
-		return this.shopifyDelegate.updateShopifyVerification(...args);
+		const res = await this.shopifyDelegate.updateShopifyVerification(...args);
+		this.readCache.invalidateShopify(args[0].organizationId);
+		return res;
 	}
-	updateShopifyWebhookReadiness(
+	async updateShopifyWebhookReadiness(
 		...args: Parameters<OrganizationRepository["updateShopifyWebhookReadiness"]>
 	) {
-		return this.shopifyDelegate.updateShopifyWebhookReadiness(...args);
+		const res = await this.shopifyDelegate.updateShopifyWebhookReadiness(
+			...args,
+		);
+		this.readCache.invalidateShopify(args[0].organizationId);
+		return res;
 	}
 	createMembershipProductRecord(
 		...args: Parameters<OrganizationRepository["createMembershipProductRecord"]>
@@ -112,19 +260,25 @@ export class PostgresOrganizationRepository
 	) {
 		return this.shopifyDelegate.findProductRecordByShopifyVariantGid(...args);
 	}
-	createEntitlementGrantSnapshot(
+	async createEntitlementGrantSnapshot(
 		...args: Parameters<
 			OrganizationRepository["createEntitlementGrantSnapshot"]
 		>
 	) {
-		return this.grantDelegate.createEntitlementGrantSnapshot(...args);
+		const res = await this.grantDelegate.createEntitlementGrantSnapshot(
+			...args,
+		);
+		this.readCache.invalidateMembership(args[0].organizationId);
+		return res;
 	}
 	findActiveTeacherEntitlementGrant(
 		...args: Parameters<
 			OrganizationRepository["findActiveTeacherEntitlementGrant"]
 		>
 	) {
-		return this.grantDelegate.findActiveTeacherEntitlementGrant(...args);
+		return this.readCache.getOrLoadTeacherGrant(args[0], () =>
+			this.grantDelegate.findActiveTeacherEntitlementGrant(...args),
+		);
 	}
 	listEntitlementGrantSnapshots(
 		...args: Parameters<OrganizationRepository["listEntitlementGrantSnapshots"]>
@@ -136,12 +290,16 @@ export class PostgresOrganizationRepository
 			OrganizationRepository["findMembershipCustomerContacts"]
 		>
 	) {
-		return this.grantDelegate.findMembershipCustomerContacts(...args);
+		return this.readCache.getOrLoadMembershipContacts(args[0], args[1], () =>
+			this.grantDelegate.findMembershipCustomerContacts(...args),
+		);
 	}
-	revokeEntitlement(
+	async revokeEntitlement(
 		...args: Parameters<OrganizationRepository["revokeEntitlement"]>
 	) {
-		return this.grantDelegate.revokeEntitlement(...args);
+		const res = await this.grantDelegate.revokeEntitlement(...args);
+		this.readCache.invalidateMembership(args[0].organizationId);
+		return res;
 	}
 	listActiveTeachersForDivision(
 		...args: Parameters<OrganizationRepository["listActiveTeachersForDivision"]>
@@ -173,12 +331,15 @@ export class PostgresOrganizationRepository
 	) {
 		return this.profileDelegate.updateTeacherProfileDivisions(...args);
 	}
-	assignActiveTeacherMembershipDivision(
+	async assignActiveTeacherMembershipDivision(
 		...args: Parameters<
 			OrganizationRepository["assignActiveTeacherMembershipDivision"]
 		>
 	) {
-		return this.profileDelegate.assignActiveTeacherMembershipDivision(...args);
+		const res =
+			await this.profileDelegate.assignActiveTeacherMembershipDivision(...args);
+		this.readCache.invalidateMembership(args[0]);
+		return res;
 	}
 	listTeacherProfiles(
 		...args: Parameters<OrganizationRepository["listTeacherProfiles"]>

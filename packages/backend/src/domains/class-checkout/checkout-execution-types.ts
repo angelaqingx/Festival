@@ -84,6 +84,8 @@ export interface PrepareClassCheckoutExecution {
 	intentId: string;
 	fingerprint: string;
 	requestSnapshot: unknown;
+	claimOwner?: string;
+	leaseExpiresAtIso?: string;
 }
 
 export interface TransitionClassCheckoutExecution {
@@ -231,6 +233,11 @@ export interface ClassCheckoutExecutionRepository {
 	isUnissuedCartReplacementBlocked(
 		input: UnissuedCartReplacementInput,
 	): Promise<boolean>;
+	preflightCleanCheck?(input: {
+		organizationId: string;
+		customerId: string;
+		idempotencyKey: string;
+	}): Promise<boolean>;
 	observePayment(input: {
 		organizationId: string;
 		intentId: string;

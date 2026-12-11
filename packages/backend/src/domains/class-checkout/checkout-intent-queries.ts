@@ -328,22 +328,24 @@ export async function markCheckoutStartedTx(
 	intentId: string,
 ): Promise<void> {
 	const updated = (await tx.unsafe(
-		`UPDATE ${schema}.checkout_intents
-		SET status = 'checkout_started'
-		WHERE id = $1 AND status = 'ready'
-		RETURNING cart_reference`,
+		`WITH updated AS (
+			UPDATE ${schema}.checkout_intents
+			SET status = 'checkout_started'
+			WHERE id = $1 AND status = 'ready'
+			RETURNING cart_reference
+		),
+		cart_updated AS (
+			UPDATE ${schema}.checkout_carts
+			SET status = 'checkout_started'
+			WHERE reference IN (
+				SELECT cart_reference FROM updated WHERE cart_reference IS NOT NULL
+			)
+		)
+		SELECT cart_reference FROM updated`,
 		[intentId],
 	)) as Array<{ cart_reference: string | null }>;
 	if (updated.length === 0) {
 		throw new Error("Checkout intent is not ready.");
-	}
-	if (updated[0].cart_reference) {
-		await tx.unsafe(
-			`UPDATE ${schema}.checkout_carts
-			SET status = 'checkout_started'
-			WHERE reference = $1`,
-			[updated[0].cart_reference],
-		);
 	}
 }
 

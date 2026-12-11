@@ -451,6 +451,14 @@ export class ClassEligibilityService {
 		childIds: string[],
 	): Promise<ClassEntitlement[]> {
 		if (!this.commerce) return [];
+		if (childIds.length > 0 && this.commerce.supportsClassOrChildFilter) {
+			return this.commerce.listClassEntitlements({
+				organizationId,
+				festivalId,
+				festivalClassIds: classIds,
+				orChildIds: childIds,
+			});
+		}
 		const [byClasses, byChildren] = await Promise.all([
 			this.commerce.listClassEntitlements({
 				organizationId,

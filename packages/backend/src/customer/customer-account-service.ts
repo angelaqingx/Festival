@@ -169,6 +169,11 @@ export class CustomerAccountService {
 	formAccess = (
 		...args: Parameters<CustomerOAuthSessionService["formAccess"]>
 	) => this.oauth.formAccess(...args);
+	formAndDeferredCheckoutAccess = (
+		...args: Parameters<
+			CustomerOAuthSessionService["formAndDeferredCheckoutAccess"]
+		>
+	) => this.oauth.formAndDeferredCheckoutAccess(...args);
 	customerReadAccess = (
 		...args: Parameters<CustomerOAuthSessionService["customerReadAccess"]>
 	) => this.oauth.customerReadAccess(...args);
