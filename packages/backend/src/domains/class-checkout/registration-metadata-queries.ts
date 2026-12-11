@@ -201,8 +201,8 @@ export async function insertRegistrationMetadataQuery(
 	const normalizedSnapshot = params.registrationSnapshot
 		? normalizeClassRegistrationSnapshot(params.registrationSnapshot)
 		: null;
-	const inserted = await sql.begin(async (tx) => {
-		const rows = (await tx.unsafe(
+	if (items.length === 0) {
+		const rows = (await sql.unsafe(
 			`INSERT INTO ${safeSchema}.registration_metadata (
 				id, organization_id, festival_id, checkout_intent_id,
 				checkout_intent_line_id, class_registration_id, teacher_membership_id,
@@ -222,16 +222,85 @@ export async function insertRegistrationMetadataQuery(
 				normalizedSnapshot,
 			],
 		)) as RegistrationMetadataRow[];
-		await insertRepertoireItemsTx(
-			tx,
-			safeSchema,
-			params.organizationId,
+		return mapRegistrationMetadataRow(rows[0], items);
+	}
+	const itemRows = items.map((item) => ({
+		id: item.id,
+		organization_id: params.organizationId,
+		registration_metadata_id: params.id,
+		repertoire_work_id: item.catalogWorkId ?? null,
+		title_snapshot: item.titleSnapshot,
+		performed_movement_text: item.performedMovementText ?? null,
+		duration_seconds: item.durationSeconds,
+		display_order: item.displayOrder,
+	}));
+	const contribRows = items.flatMap((item) =>
+		item.contributors.map((c) => ({
+			id: c.id,
+			organization_id: params.organizationId,
+			registration_repertoire_item_id: item.id,
+			repertoire_contributor_id: c.catalogContributorId ?? null,
+			display_name_snapshot: c.displayNameSnapshot,
+			contributor_role: c.role,
+			position: c.displayOrder,
+		})),
+	);
+	const rows = (await sql.unsafe(
+		`WITH ins_meta AS (
+			INSERT INTO ${safeSchema}.registration_metadata (
+				id, organization_id, festival_id, checkout_intent_id,
+				checkout_intent_line_id, class_registration_id, teacher_membership_id,
+				accompanist_membership_id, repertoire_json, registration_snapshot
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb)
+			RETURNING *
+		),
+		ins_items AS (
+			INSERT INTO ${safeSchema}.registration_repertoire_items (
+				id, organization_id, registration_metadata_id,
+				repertoire_work_id, title_snapshot, performed_movement_text,
+				duration_seconds, display_order
+			)
+			SELECT x.id, x.organization_id, m.id, x.repertoire_work_id,
+				x.title_snapshot, x.performed_movement_text, x.duration_seconds, x.display_order
+			FROM ins_meta m
+			CROSS JOIN jsonb_to_recordset($11::jsonb) AS x(
+				id text, organization_id text, registration_metadata_id text,
+				repertoire_work_id text, title_snapshot text,
+				performed_movement_text text, duration_seconds int, display_order int
+			)
+			RETURNING id
+		),
+		ins_contribs AS (
+			INSERT INTO ${safeSchema}.registration_repertoire_item_contributors (
+				id, organization_id, registration_repertoire_item_id,
+				repertoire_contributor_id, display_name_snapshot, contributor_role, position
+			)
+			SELECT c.id, c.organization_id, i.id, c.repertoire_contributor_id,
+				c.display_name_snapshot, c.contributor_role, c.position
+			FROM ins_items i
+			JOIN jsonb_to_recordset($12::jsonb) AS c(
+				id text, organization_id text, registration_repertoire_item_id text,
+				repertoire_contributor_id text, display_name_snapshot text,
+				contributor_role text, position int
+			) ON c.registration_repertoire_item_id = i.id
+		)
+		SELECT * FROM ins_meta`,
+		[
 			params.id,
-			items,
-		);
-		return rows[0];
-	});
-	return mapRegistrationMetadataRow(inserted, items);
+			params.organizationId,
+			params.festivalId,
+			params.checkoutIntentId ?? null,
+			params.checkoutIntentLineId ?? null,
+			params.classRegistrationId ?? null,
+			params.teacherMembershipId,
+			params.accompanistMembershipId ?? null,
+			params.repertoireJson,
+			normalizedSnapshot,
+			itemRows,
+			contribRows,
+		],
+	)) as RegistrationMetadataRow[];
+	return mapRegistrationMetadataRow(rows[0], items);
 }
 
 export async function updateRegistrationMetadataQuery(

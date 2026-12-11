@@ -145,7 +145,7 @@ function resolveRuntimeEnv(options: CreateAppOptions): AppEnv {
 	return env;
 }
 
-async function composeAppDependencies(
+export async function composeAppDependencies(
 	options: CreateAppOptions,
 	env: AppEnv,
 ): Promise<RuntimeDependencies> {

@@ -7,6 +7,7 @@ import {
 	TEACHER_MEMBERSHIP_RENEWAL_WINDOW_DAYS,
 } from "@festival/common";
 import {
+	type DomainCacheInvalidator,
 	lifecycleForEntitlementRead,
 	SHOPIFY_CLIENT_SECRET_PURPOSE,
 	type ShopifySecretKeyring,
@@ -68,6 +69,7 @@ export interface ProjectionServiceDeps {
 	secretKeyring: ShopifySecretKeyring | undefined;
 	customers?: CommerceCustomerPort;
 	now: () => Date;
+	cacheInvalidator?: DomainCacheInvalidator;
 }
 
 const REVIEW_REASONS = new Set<MembershipReasonCode>([

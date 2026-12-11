@@ -94,6 +94,10 @@ export async function resolveFestivalByShortNameLookup(
 }> {
 	let resolvedFestivalId = input.festivalId ?? "";
 	let resolvedFestival: FestivalRecord | undefined;
+	const festivalPromise = catalog.findFestivalByShortName(
+		input.organizationId,
+		trimmedShortName,
+	);
 	for (const line of lineInputs) {
 		if (preResolvedClasses.has(line.festivalClassId)) continue;
 		const result = await catalog.findActiveFestivalClassByShortName?.(
@@ -114,6 +118,9 @@ export async function resolveFestivalByShortNameLookup(
 		}
 		resolvedFestivalId = fc.festivalId;
 		preResolvedClasses.set(line.festivalClassId, fc);
+	}
+	if (!resolvedFestival) {
+		resolvedFestival = (await festivalPromise) ?? undefined;
 	}
 	return {
 		festival: resolvedFestival,

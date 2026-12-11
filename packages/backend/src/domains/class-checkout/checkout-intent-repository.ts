@@ -19,7 +19,6 @@ import {
 	findIntentByIdQuery,
 	getCartQuery,
 	hasActiveProcessingIntentQuery,
-	hasUnresolvedIssuedClassIntentQuery,
 	loadCartByReference,
 	markCheckoutStartedTx,
 	markIntentFailedQuery,
@@ -27,7 +26,10 @@ import {
 	queryReplayState,
 	resolveIntentQuery,
 } from "./checkout-intent-queries.js";
-import { queryBlockingCheckoutStateForRegistration } from "./checkout-intent-registration-queries.js";
+import {
+	hasClassEntryProcessingIntentQuery,
+	queryBlockingCheckoutStateForRegistration,
+} from "./checkout-intent-registration-queries.js";
 import type {
 	BlockingCheckoutState,
 	CheckoutCartRecord,
@@ -49,9 +51,16 @@ import {
 	updateRegistrationMetadataQuery,
 } from "./registration-metadata-queries.js";
 
+const MAX_CONCURRENT_ATTACH_TX = 4;
+
 export class PostgresCheckoutRepository implements CheckoutRepository {
+	readonly handlesCapacityCutoffInTransaction = true;
+	readonly handlesCompleteExecutionOnAttach = true;
+	readonly handlesClaimOnCreate = true;
 	readonly classExecutions: PostgresClassCheckoutExecutionRepository;
 	private readonly schema: string;
+	private attachInFlight = 0;
+	private readonly attachWaiters: Array<() => void> = [];
 
 	constructor(
 		schema: string,
@@ -149,9 +158,22 @@ export class PostgresCheckoutRepository implements CheckoutRepository {
 			intentId: string;
 			capacityCheck?: () => Promise<AppError | null>;
 			executionClaim?: ClassCheckoutClaim;
+			completeExecution?: boolean;
 		},
 	): Promise<CheckoutCartRecord> {
-		return sql.begin((tx) => attachCartTx(tx, this.schema, input));
+		if (this.attachInFlight >= MAX_CONCURRENT_ATTACH_TX) {
+			await new Promise<void>((resolve) => {
+				this.attachWaiters.push(resolve);
+			});
+		}
+		this.attachInFlight += 1;
+		try {
+			return await sql.begin((tx) => attachCartTx(tx, this.schema, input));
+		} finally {
+			this.attachInFlight -= 1;
+			const next = this.attachWaiters.shift();
+			if (next) next();
+		}
 	}
 
 	async markIntentReady(
@@ -159,13 +181,14 @@ export class PostgresCheckoutRepository implements CheckoutRepository {
 			intentId: string;
 			capacityCheck?: () => Promise<AppError | null>;
 			executionClaim?: ClassCheckoutClaim;
+			completeExecution?: boolean;
 		},
 	): Promise<CheckoutCartRecord> {
 		return this.attachCart(input);
 	}
 
 	async markCheckoutStarted(intentId: string): Promise<void> {
-		await sql.begin((tx) => markCheckoutStartedTx(tx, this.schema, intentId));
+		await markCheckoutStartedTx(sql, this.schema, intentId);
 	}
 
 	async markFailed(intentId: string): Promise<void> {
@@ -234,17 +257,14 @@ export class PostgresCheckoutRepository implements CheckoutRepository {
 		nowIso: string,
 		intentType: CheckoutIntentType = "class_entry",
 	): Promise<boolean> {
-		if (
-			intentType === "class_entry" &&
-			((await this.classExecutions.findBlocking(organizationId, customerId)) ||
-				(await hasUnresolvedIssuedClassIntentQuery(
-					sql,
-					this.schema,
-					organizationId,
-					customerId,
-				)))
-		) {
-			return true;
+		if (intentType === "class_entry") {
+			return hasClassEntryProcessingIntentQuery(
+				sql,
+				this.schema,
+				organizationId,
+				customerId,
+				nowIso,
+			);
 		}
 		return hasActiveProcessingIntentQuery(
 			sql,

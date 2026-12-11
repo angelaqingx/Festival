@@ -312,3 +312,67 @@ export async function linkIntentLinesToRegistrationsTx(
 		);
 	}
 }
+
+export async function hasClassEntryProcessingIntentQuery(
+	runner: SqlRunner,
+	schema: string,
+	organizationId: string,
+	customerId: string,
+	nowIso: string,
+): Promise<boolean> {
+	const rows = (await runner.unsafe(
+		`SELECT (
+			EXISTS (
+				SELECT 1
+				FROM ${schema}.class_checkout_executions e
+				JOIN ${schema}.checkout_intents i
+					ON i.id = e.intent_id AND i.organization_id = e.organization_id
+				WHERE e.organization_id = $1
+					AND e.customer_id = $2
+					AND NOT (
+						i.status = 'superseded' AND e.state = 'rejected'
+						AND e.result_code IS NOT DISTINCT FROM $4
+					)
+					AND (
+						(i.status <> 'approved' AND (i.cart_reference IS NOT NULL OR e.checkpoint = 'attached'))
+						OR (i.status = 'needs_review' AND e.checkpoint <> 'prepared')
+						OR (i.status NOT IN ('approved', 'rejected', 'needs_review', 'superseded') AND (
+							e.state = 'recovery_required'
+							OR (e.state = 'running' AND e.lease_expires_at > clock_timestamp())
+							OR (
+								e.checkpoint IN ('create_dispatched', 'remote_cart_known')
+								AND e.state NOT IN ('completed', 'rejected')
+							)
+							OR (
+								e.checkpoint = 'attached'
+								AND e.state IN ('ready', 'retryable', 'completed', 'running')
+								AND i.expires_at <= clock_timestamp()
+							)
+						))
+					)
+			)
+			OR EXISTS (
+				SELECT 1 FROM ${schema}.checkout_intents i
+				WHERE i.organization_id = $1 AND i.customer_id = $2
+					AND i.intent_type = 'class_entry' AND i.status <> 'approved'
+					AND i.cart_reference IS NOT NULL
+					AND NOT (
+						i.status = 'superseded' AND EXISTS (
+							SELECT 1 FROM ${schema}.class_checkout_executions e
+							WHERE e.organization_id = i.organization_id AND e.intent_id = i.id
+								AND e.state = 'rejected' AND e.result_code = $4
+						)
+					)
+			)
+			OR EXISTS (
+				SELECT 1 FROM ${schema}.checkout_intents
+				WHERE organization_id = $1
+					AND customer_id = $2
+					AND expires_at > $3::timestamptz
+					AND status IN ('creating', 'ready', 'checkout_started')
+			)
+		) AS active`,
+		[organizationId, customerId, nowIso, ABANDONED_CART_CLEARED],
+	)) as Array<{ active: boolean }>;
+	return Boolean(rows[0]?.active);
+}

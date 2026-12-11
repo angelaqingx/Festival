@@ -22,10 +22,18 @@ export function isPgUniqueViolation(
 	constraintName?: string,
 ): boolean {
 	if (!error || typeof error !== "object") return false;
-	const candidate = error as { code?: unknown; constraint?: unknown };
-	if (candidate.code !== "23505") return false;
+	const candidate = error as {
+		code?: unknown;
+		errno?: unknown;
+		constraint?: unknown;
+		message?: unknown;
+	};
+	if (candidate.code !== "23505" && candidate.errno !== "23505") return false;
 	if (!constraintName) return true;
-	return candidate.constraint === constraintName;
+	return (
+		candidate.constraint === constraintName ||
+		String(candidate.message ?? "").includes(constraintName)
+	);
 }
 
 export function assertParentOwnership(

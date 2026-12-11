@@ -227,13 +227,37 @@ export async function resolveReplacementCheckoutInput(
 		: input;
 }
 
-export async function preflightRecoveryOp(
+export interface PreflightRecoveryResult {
+	input: StartClassCheckoutInput;
+	existingIntent: CheckoutIntentRecord | null;
+	blockingCleared: boolean;
+	cleanPreflight?: boolean;
+}
+
+export async function preflightRecoveryWithResult(
 	deps: RecoveryOpsDeps,
 	input: StartClassCheckoutInput,
-): Promise<void> {
-	input = await resolveReplacementCheckoutInput(deps.checkout, input);
+): Promise<PreflightRecoveryResult> {
 	const executions = deps.checkout.classExecutions;
-	if (!executions || !deps.checkout.findIntentByKey) return;
+	if (executions?.preflightCleanCheck) {
+		const clean = await executions.preflightCleanCheck({
+			organizationId: input.organizationId,
+			customerId: input.customerId,
+			idempotencyKey: input.idempotencyKey,
+		});
+		if (clean) {
+			return {
+				input,
+				existingIntent: null,
+				blockingCleared: true,
+				cleanPreflight: true,
+			};
+		}
+	}
+	input = await resolveReplacementCheckoutInput(deps.checkout, input);
+	if (!executions || !deps.checkout.findIntentByKey) {
+		return { input, existingIntent: null, blockingCleared: false };
+	}
 	if (
 		await executions.isUnissuedCartReplacementBlocked({
 			organizationId: input.organizationId,
@@ -261,6 +285,14 @@ export async function preflightRecoveryOp(
 		intentId: intent?.id,
 		fingerprint,
 	});
+	return { input, existingIntent: intent, blockingCleared: true };
+}
+
+export async function preflightRecoveryOp(
+	deps: RecoveryOpsDeps,
+	input: StartClassCheckoutInput,
+): Promise<void> {
+	await preflightRecoveryWithResult(deps, input);
 }
 
 export interface ReadyRecoveryInput {

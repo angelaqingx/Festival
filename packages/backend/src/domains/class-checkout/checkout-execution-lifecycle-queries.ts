@@ -1,11 +1,15 @@
+import { randomUUID } from "node:crypto";
 import { rowToExecution } from "./checkout-execution-helpers.js";
 import {
 	advisoryLockExecutionTx,
 	appendExecutionEventTx,
-	dbClockNowIso,
 	selectExecutionRow,
+	selectExecutionRowWithClock,
 } from "./checkout-execution-queries.js";
-import type { ClassCheckoutExecution } from "./checkout-execution-types.js";
+import type {
+	ClassCheckoutExecution,
+	TransitionClassCheckoutExecution,
+} from "./checkout-execution-types.js";
 import type { SqlRunner } from "./registration-metadata-queries.js";
 
 export async function listRecoveryExecutionsQuery(
@@ -50,7 +54,7 @@ export async function reapOneExpiredExecutionTx(
 	intentId: string,
 ): Promise<number> {
 	await advisoryLockExecutionTx(tx, organizationId, intentId);
-	const row = await selectExecutionRow(
+	const { row, nowIso } = await selectExecutionRowWithClock(
 		tx,
 		schema,
 		organizationId,
@@ -59,7 +63,6 @@ export async function reapOneExpiredExecutionTx(
 	);
 	if (!row) return 0;
 	const current = rowToExecution(row);
-	const nowIso = await dbClockNowIso(tx);
 	if (
 		current.state !== "running" ||
 		!current.leaseExpiresAtIso ||
@@ -211,4 +214,75 @@ export async function recordApplicationExpiryTx(
 		evidence: { stage: exec.checkpoint, code: "checkout_expired" },
 	});
 	return rows[0] ? rowToExecution(rows[0]) : null;
+}
+
+export async function transitionExecutionSingleQuery(
+	runner: SqlRunner,
+	schema: string,
+	input: TransitionClassCheckoutExecution,
+): Promise<boolean> {
+	const rows = (await runner.unsafe(
+		`WITH lk AS (
+			SELECT pg_advisory_xact_lock(hashtextextended($1, 0))
+		),
+		updated AS (
+			UPDATE ${schema}.class_checkout_executions e
+			SET checkpoint = COALESCE($4, e.checkpoint),
+				state = COALESCE($5, e.state),
+				lease_owner = CASE
+					WHEN ($6::boolean OR COALESCE($5, e.state) <> 'running') THEN NULL
+					ELSE e.lease_owner
+				END,
+				lease_expires_at = CASE
+					WHEN ($6::boolean OR COALESCE($5, e.state) <> 'running') THEN NULL
+					ELSE e.lease_expires_at
+				END,
+				shopify_cart_id = CASE WHEN $7::boolean THEN $8 ELSE e.shopify_cart_id END,
+				storefront_binding = CASE WHEN $9::boolean THEN $10::jsonb ELSE e.storefront_binding END,
+				result_code = CASE WHEN $11::boolean THEN $12 ELSE e.result_code END,
+				recovery_recorded_at = CASE
+					WHEN COALESCE($5, e.state) = 'recovery_required'
+					THEN COALESCE(e.recovery_recorded_at, clock_timestamp())
+					ELSE e.recovery_recorded_at
+				END,
+				updated_at = clock_timestamp()
+			FROM lk
+			WHERE e.organization_id = $2
+				AND e.intent_id = $3
+				AND e.state = 'running'
+				AND e.generation = $13
+				AND e.lease_owner = $14
+				AND e.lease_expires_at > clock_timestamp()
+			RETURNING e.organization_id, e.intent_id
+		),
+		ev AS (
+			INSERT INTO ${schema}.class_checkout_execution_events (
+				id, organization_id, intent_id, generation, event_type, evidence
+			)
+			SELECT $15, organization_id, intent_id, $13, $16, $17::jsonb
+			FROM updated
+			WHERE $16::text IS NOT NULL
+		)
+		SELECT intent_id FROM updated`,
+		[
+			`${input.claim.organizationId}:checkout:${input.claim.intentId}`,
+			input.claim.organizationId,
+			input.claim.intentId,
+			input.checkpoint ?? null,
+			input.state ?? null,
+			Boolean(input.releaseLease),
+			input.shopifyCartId !== undefined,
+			input.shopifyCartId ?? null,
+			input.storefrontBinding !== undefined,
+			input.storefrontBinding ?? null,
+			input.resultCode !== undefined,
+			input.resultCode ?? null,
+			input.claim.generation,
+			input.claim.owner,
+			randomUUID(),
+			input.eventType ?? null,
+			input.evidence ?? {},
+		],
+	)) as Array<{ intent_id: string }>;
+	return rows.length > 0;
 }

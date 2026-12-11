@@ -27,6 +27,7 @@ import type { MembershipCommerceRepository } from "./membership-commerce-reposit
 export class PostgresMembershipCommerceRepository
 	implements MembershipCommerceRepository
 {
+	readonly supportsClassOrChildFilter = true;
 	private readonly schema: string;
 	private readonly deliveries: PostgresWebhookDeliveryRepository;
 	private readonly projections: PostgresOrderProjectionRepository;

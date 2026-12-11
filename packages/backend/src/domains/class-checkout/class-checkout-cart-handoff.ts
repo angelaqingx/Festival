@@ -230,6 +230,9 @@ export async function attachCartAndStartCheckout(
 		claim?: ClassCheckoutClaim;
 	},
 ): Promise<{ cart: CheckoutCartRecord; checkoutUrl: string }> {
+	const completeInAttach = Boolean(
+		params.claim && deps.checkout.handlesCompleteExecutionOnAttach,
+	);
 	const attachInput = {
 		intentId: params.intent.id,
 		shopifyCartId: params.shopifyCartId,
@@ -243,6 +246,7 @@ export async function attachCartAndStartCheckout(
 		),
 		capacityCheck: params.capacityCheck,
 		executionClaim: params.claim,
+		...(completeInAttach ? { completeExecution: true } : {}),
 	};
 	let cart: CheckoutCartRecord;
 	try {
@@ -252,7 +256,7 @@ export async function attachCartAndStartCheckout(
 	} catch (error) {
 		return handleAttachCartFailure(deps, params, error);
 	}
-	if (params.claim && deps.checkout.classExecutions) {
+	if (params.claim && deps.checkout.classExecutions && !completeInAttach) {
 		await deps.checkout.classExecutions.transition({
 			claim: params.claim,
 			checkpoint: "attached",
