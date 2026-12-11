@@ -69,10 +69,10 @@ Ensemble scheduling reuses the [Phase 4 scheduling workflow](class-registration/
 
 ## Implementation sequence
 
-Both phases target the January 12, 2027 registration opening.
+Both phases targeted the January 12, 2027 registration opening and are now implemented and closed.
 
-1. **[Schema and data representation](https://github.com/pafenorthwest/Festival/issues/494).** Define the Ensemble class size settings and defaults, and link the stable group identity, join code, and roster to the shared registration from Draft onward. Reuse the persisted Collaborative flag and Draft state from the shared lifecycle. Use one owning parent and one primary performer, and reuse the existing festival-age snapshots for roster members.
-2. **[Backend API and frontend](https://github.com/pafenorthwest/Festival/issues/493).** Implement create and join, roster changes and ownership checks, cart and checkout behavior, the admin roster report, and the frontend flows. Apply the shared registration and payment lifecycle.
+1. **[Schema and data representation](https://github.com/pafenorthwest/Festival/issues/494) — Merged (closed via [PR #566](https://github.com/pafenorthwest/Festival/pull/566)).** Define the Ensemble class size settings and defaults, and link the stable group identity, join code, and roster to the shared registration from Draft onward. Reuse the persisted Collaborative flag and Draft state from the shared lifecycle. Use one owning parent and one primary performer, and reuse the existing festival-age snapshots for roster members.
+2. **[Backend API and frontend](https://github.com/pafenorthwest/Festival/issues/493) — Merged (closed via [PR #568](https://github.com/pafenorthwest/Festival/pull/568)).** Implement create and join, roster changes and ownership checks, cart and checkout behavior, the admin roster report, and the frontend flows. Apply the shared registration and payment lifecycle.
 
 ## Related work
 
