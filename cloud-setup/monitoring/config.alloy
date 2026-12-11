@@ -77,7 +77,7 @@ loki.process "nginx_metrics" {
 
   stage.template {
     source   = "route_group"
-    template = "{{ if eq .uri \"/healthz\" }}/healthz{{ else if hasPrefix \"/api/organizations\" .uri }}/api/organizations{{ else if hasPrefix \"/api/auth\" .uri }}/api/auth{{ else if hasPrefix \"/api/shopify\" .uri }}/api/shopify{{ else if hasPrefix \"/api/admin\" .uri }}/api/admin{{ else if hasPrefix \"/api\" .uri }}/api{{ else if hasPrefix \"/assets\" .uri }}/assets{{ else }}/spa{{ end }}"
+    template = "{{ if eq .uri \"/healthz\" }}/healthz{{ else if hasPrefix \"/api/organizations\" .uri }}/api/organizations{{ else if hasPrefix \"/api/auth\" .uri }}/api/auth{{ else if hasPrefix \"/api/shopify\" .uri }}/api/shopify{{ else if hasPrefix \"/api/admin\" .uri }}/api/admin{{ else if hasPrefix \"/api/customer\" .uri }}/api/customer{{ else if hasPrefix \"/api/checkout\" .uri }}/api/checkout{{ else if hasPrefix \"/api\" .uri }}/api{{ else if hasPrefix \"/assets\" .uri }}/assets{{ else }}/spa{{ end }}"
   }
 
   stage.labels {
@@ -122,7 +122,7 @@ loki.process "nginx_security_metrics" {
 
   stage.template {
     source   = "route_group"
-    template = "{{ if eq .uri \"/healthz\" }}/healthz{{ else if hasPrefix \"/api/shopify/webhooks/\" .uri }}/api/shopify/webhooks{{ else if hasPrefix \"/api/organizations\" .uri }}/api/organizations{{ else if hasPrefix \"/api/auth\" .uri }}/api/auth{{ else if hasPrefix \"/api/shopify\" .uri }}/api/shopify{{ else if hasPrefix \"/api/admin\" .uri }}/api/admin{{ else if hasPrefix \"/api\" .uri }}/api{{ else if hasPrefix \"/assets\" .uri }}/assets{{ else }}/spa{{ end }}"
+    template = "{{ if eq .uri \"/healthz\" }}/healthz{{ else if hasPrefix \"/api/shopify/webhooks/\" .uri }}/api/shopify/webhooks{{ else if hasPrefix \"/api/organizations\" .uri }}/api/organizations{{ else if hasPrefix \"/api/auth\" .uri }}/api/auth{{ else if hasPrefix \"/api/shopify\" .uri }}/api/shopify{{ else if hasPrefix \"/api/admin\" .uri }}/api/admin{{ else if hasPrefix \"/api/customer\" .uri }}/api/customer{{ else if hasPrefix \"/api/checkout\" .uri }}/api/checkout{{ else if hasPrefix \"/api\" .uri }}/api{{ else if hasPrefix \"/assets\" .uri }}/assets{{ else }}/spa{{ end }}"
   }
 
   stage.template {
@@ -157,6 +157,147 @@ loki.process "nginx_security_metrics" {
   forward_to = []
 }
 
+discovery.relabel "backend_container" {
+  targets = discovery.docker.frontend.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/festival-cloud-backend-1"
+    action        = "keep"
+  }
+}
+
+discovery.relabel "backend_stderr" {
+  targets = []
+
+  rule {
+    source_labels = ["__meta_docker_container_log_stream"]
+    regex         = "stderr"
+    action        = "keep"
+  }
+}
+
+loki.source.docker "backend_dns_failover" {
+  host          = "tcp://docker-socket-proxy:2375"
+  targets       = discovery.relabel.backend_container.output
+  relabel_rules = discovery.relabel.backend_stderr.rules
+  forward_to    = [loki.process.backend_dns_failover_metrics.receiver, loki.process.backend_dns_lease_exhausted_metrics.receiver]
+}
+
+loki.process "backend_dns_failover_metrics" {
+  stage.json {
+    expressions = {
+      event        = "event",
+      outcome      = "outcome",
+      failedFamily = "failedFamily",
+      code         = "code",
+    }
+  }
+
+  stage.template {
+    source   = "family"
+    template = "{{ if eq .failedFamily \"4\" }}4{{ else if eq .failedFamily \"6\" }}6{{ else }}other{{ end }}"
+  }
+
+  stage.template {
+    source   = "code"
+    template = "{{ if eq .code \"ECONNREFUSED\" }}ECONNREFUSED{{ else if eq .code \"ENETUNREACH\" }}ENETUNREACH{{ else if eq .code \"EHOSTUNREACH\" }}EHOSTUNREACH{{ else if eq .code \"EADDRNOTAVAIL\" }}EADDRNOTAVAIL{{ else if eq .code \"ETIMEDOUT\" }}ETIMEDOUT{{ else }}other{{ end }}"
+  }
+
+  stage.template {
+    source   = "outcome"
+    template = "{{ if eq .outcome \"recovered\" }}recovered{{ else if eq .outcome \"exhausted\" }}exhausted{{ else }}other{{ end }}"
+  }
+
+  stage.labels {
+    values = {
+      event   = "",
+      family  = "",
+      code    = "",
+      outcome = "",
+    }
+  }
+
+  stage.match {
+    selector = "{event!=\"customer_account_dns_failover\"}"
+    action   = "drop"
+  }
+
+  stage.label_drop {
+    values = ["event"]
+  }
+
+  stage.metrics {
+    metric.counter {
+      name              = "upstream_dns_failover_total"
+      prefix            = "festival_"
+      description       = "Total upstream DNS-address failover events in CustomerAccountTransport"
+      source            = "outcome"
+      action            = "inc"
+      max_idle_duration = "24h"
+    }
+  }
+
+  // Zero log lines leave the host.
+  forward_to = []
+}
+
+loki.process "backend_dns_lease_exhausted_metrics" {
+  stage.json {
+    expressions = {
+      event        = "event",
+      policy       = "policy",
+      leaseEvicted = "leaseEvicted",
+    }
+  }
+
+  stage.template {
+    source   = "policy"
+    template = "{{ if eq .policy \"all-answers\" }}all-answers{{ else if eq .policy \"none\" }}none{{ else }}other{{ end }}"
+  }
+
+  stage.template {
+    source   = "lease_evicted"
+    template = "{{ if eq .leaseEvicted \"true\" }}true{{ else }}false{{ end }}"
+  }
+
+  stage.labels {
+    values = {
+      event         = "",
+      lease_evicted = "",
+      policy        = "",
+    }
+  }
+
+  stage.match {
+    selector = "{event!=\"customer_account_dns_failover\"}"
+    action   = "drop"
+  }
+
+  stage.match {
+    selector = "{lease_evicted!=\"true\"}"
+    action   = "drop"
+  }
+
+  stage.label_drop {
+    values = ["event", "lease_evicted"]
+  }
+
+  stage.metrics {
+    metric.counter {
+      name              = "upstream_dns_lease_exhausted_total"
+      prefix            = "festival_"
+      description       = "Total upstream DNS-address lease exhaustion events in CustomerAccountTransport"
+      source            = "policy"
+      action            = "inc"
+      max_idle_duration = "24h"
+    }
+  }
+
+  // Zero log lines leave the host.
+  forward_to = []
+}
+
 prometheus.exporter.self "alloy_self" {}
 
 prometheus.scrape "alloy_http_metrics" {
@@ -165,10 +306,11 @@ prometheus.scrape "alloy_http_metrics" {
   forward_to      = [prometheus.relabel.only_festival_http.receiver]
 }
 
+// Keep only custom Festival HTTP and upstream DNS failover metrics from Alloy self-scrape.
 prometheus.relabel "only_festival_http" {
   rule {
     source_labels = ["__name__"]
-    regex         = "^(loki_process_custom_)?festival_http_.*"
+    regex         = "^(loki_process_custom_)?festival_(http|upstream_dns)_.*"
     action        = "keep"
   }
 

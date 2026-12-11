@@ -9,6 +9,7 @@ import {
 	type CacheMetrics,
 	CustomerAccountTransport,
 	type CustomerAccountTransportOptions,
+	type DnsFailoverMetrics,
 	type DomainCacheInvalidator,
 	type S10DomainEventListener,
 	type ShopifySecretKeyring,
@@ -403,5 +404,8 @@ export class CustomerOAuthSessionService {
 			jwks: this.jwksCache.metrics(),
 			organizationBySlug: this.organizationBySlugCache.metrics(),
 		};
+	}
+	dnsFailoverMetrics(): DnsFailoverMetrics {
+		return this.transport.dnsFailoverMetrics();
 	}
 }

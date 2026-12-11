@@ -8,7 +8,7 @@ Copy-paste reference for Grafana Cloud Alerting, Synthetic Monitoring, and core 
 
 ## 1. Alert Rules (Issue #459)
 
-Configure these 10 alert rules in **Grafana Cloud -> Alerting -> Alert rules**:
+Configure these 12 alert rules in **Grafana Cloud -> Alerting -> Alert rules**:
 
 | # | Alert Name | Condition | For (`Pending`) | Severity |
 |---|------------|-----------|-----------------|----------|
@@ -22,6 +22,8 @@ Configure these 10 alert rules in **Grafana Cloud -> Alerting -> Alert rules**:
 | 8 | Host Disk Usage High | `> 80%` | `5m` | Warning |
 | 9 | Host Free RAM Low | `< 512 MiB` | `5m` | Warning |
 | 10 | TLS Certificate Expiring Soon | `< 14d` | `1h` | Warning |
+| 11 | `UpstreamDnsFailoverActive` | `> 5` failover events in `15m` | `0m` | Warning |
+| 12 | `UpstreamDnsFailoverExhausted` | `> 0` lease exhaustions in `5m` | `0m` | Critical |
 
 ### Rule 1 — External Edge Health Probe Down (`/healthz != 200`, `2m`, Critical)
 
@@ -128,6 +130,22 @@ node_memory_MemAvailable_bytes < 512 * 1024 * 1024
 (probe_ssl_earliest_cert_expiry{job="festival-healthz"} - time()) < 14 * 86400
 ```
 
+### Rule 11 — `UpstreamDnsFailoverActive` (`> 5` failover events in `15m`, `0m`, Warning)
+
+Versioned in `cloud-setup/monitoring/upstream-dns-alert-rules.yml`. Surfaces silent IPv6/Anycast upstream degradation where DNS failover is actively masking transport failures.
+
+```promql
+sum(increase(festival_upstream_dns_failover_total[15m])) > 5
+```
+
+### Rule 12 — `UpstreamDnsFailoverExhausted` (`> 0` lease exhaustions in `5m`, `0m`, Critical)
+
+Versioned in `cloud-setup/monitoring/upstream-dns-alert-rules.yml`. Fires immediately when all candidate upstream DNS addresses/leases are exhausted and requests cannot reach the upstream service.
+
+```promql
+sum(increase(festival_upstream_dns_lease_exhausted_total[5m])) > 0
+```
+
 ---
 
 ## 2. Grafana Cloud Synthetic Monitoring Checks
@@ -229,6 +247,21 @@ An importable Grafana dashboard JSON containing all panels below is available at
 - **Recovery-Required Class Checkouts**:
   ```promql
   festival_operational_recovery_required_class_checkouts
+  ```
+
+### Upstream DNS Failover & Customer/Checkout Correlation
+
+- **Upstream DNS Failover Events (15m)**:
+  ```promql
+  sum by (family, code, outcome) (increase(festival_upstream_dns_failover_total[15m]))
+  ```
+- **Upstream DNS Lease Exhaustions (5m)**:
+  ```promql
+  sum by (policy) (increase(festival_upstream_dns_lease_exhausted_total[5m]))
+  ```
+- **Customer & Checkout 4xx / 5xx Rate (RPS)**:
+  ```promql
+  sum by (route_group, status_class) (rate(festival_http_requests_total{route_group=~"/api/customer|/api/checkout", status_class=~"4xx|5xx"}[5m]))
   ```
 
 ---
@@ -389,6 +422,49 @@ Security alert rules are versioned in `cloud-setup/monitoring/security-alert-rul
   systemctl status certbot.timer --no-pager
   ```
 - **Resolution / recovery steps**: Run a renewal check (`certbot renew --dry-run`), execute `certbot renew` once the challenge succeeds, reload the external reverse proxy / managed TLS edge so it serves the renewed certificate (only reload `festival-cloud-frontend-1` via `docker exec festival-cloud-frontend-1 nginx -s reload` if internal HTTP proxy configuration changed), and confirm the served certificate expiry date is refreshed.
+
+### Runbook 11: Upstream DNS Failover Active
+
+- **Alert threshold & why it matters**: Fires (`Warning`) when `sum(increase(festival_upstream_dns_failover_total[15m])) > 5` (rule defined in `cloud-setup/monitoring/upstream-dns-alert-rules.yml`). Even when automatic failover keeps requests succeeding, sustained failover activity signals silent IPv6 or Cloudflare/Shopify Anycast edge degradation and triggers Eric's revisit conditions (re-evaluating host egress routing, IPv6 configuration, or the failover policy before failover masks a larger outage or triggers WAF/IP-affinity issues).
+- **Check commands**:
+  ```bash
+  # Inspect live backend upstreamDnsFailover counters (recovered, exhausted, leaseEvicted)
+  docker exec festival-cloud-backend-1 sh -c 'curl -sS -H "X-Festival-Runtime-Token: $FESTIVAL_RUNTIME_TOKEN" http://127.0.0.1:3000/api/internal/metrics' | jq '.upstreamDnsFailover'
+
+  # Inspect recent backend failover log events
+  docker logs --since 20m festival-cloud-backend-1 | grep -iE 'dns|failover|upstream'
+
+  # Correlate with Nginx 4xx/5xx on /api/customer and /api/checkout (detect Shopify/Cloudflare WAF blocks or IP-affinity regressions)
+  docker logs --since 20m festival-cloud-frontend-1 | grep -E ' /api/(customer|checkout)' | grep -E ' [45][0-9]{2} '
+  ```
+- **Resolution / recovery steps**:
+  1. Check `upstreamDnsFailover` counters from `/api/internal/metrics`: review `recovered`, `exhausted`, and `leaseEvicted` alongside the Grafana **Upstream DNS Failover & Customer/Checkout Correlation** row to see whether failures are concentrated on IPv6 (`family="6"`) or specific socket error codes (`code`).
+  2. Correlate failover spikes against **Customer & Checkout 4xx / 5xx Rate (RPS)**. A simultaneous rise in `403`/`429` or `5xx` on `/api/customer` or `/api/checkout` indicates Shopify/Cloudflare WAF blocking or IP-affinity regressions caused by switching upstream edge IPs.
+  3. **Emergency rollback / kill-switch**: If failover itself is causing IP-affinity or WAF regressions, set `CUSTOMER_DNS_FAILOVER_POLICY=none` in the backend environment configuration and recreate `festival-cloud-backend-1` (`docker compose up -d --force-recreate backend`) to immediately disable failover.
+  4. If failover is cleanly mitigating an upstream IPv6/Anycast blip without 4xx/5xx impact, monitor for auto-resolution and log the incident against Eric's revisit criteria if it recurs.
+
+### Runbook 12: Upstream DNS Failover Exhausted
+
+- **Alert threshold & why it matters**: Fires (`Critical`, `0m`) when `sum(increase(festival_upstream_dns_lease_exhausted_total[5m])) > 0` (rule defined in `cloud-setup/monitoring/upstream-dns-alert-rules.yml`). Lease exhaustion means every candidate upstream IP/address family failed or was evicted and requests are facing total upstream unreachability (immediate user-facing failures on customer/checkout flows).
+- **Check commands**:
+  ```bash
+  # Inspect backend upstreamDnsFailover counters (exhausted, leaseEvicted, recovered)
+  docker exec festival-cloud-backend-1 sh -c 'curl -sS -H "X-Festival-Runtime-Token: $FESTIVAL_RUNTIME_TOKEN" http://127.0.0.1:3000/api/internal/metrics' | jq '.upstreamDnsFailover'
+
+  # Check backend logs for upstream connection errors and DNS resolution failures
+  docker logs --since 15m festival-cloud-backend-1 | grep -iE 'dns|failover|exhausted|ECONN|ETIMEDOUT|ENOTFOUND'
+
+  # Correlate with Nginx 4xx/5xx on /api/customer and /api/checkout
+  docker logs --since 15m festival-cloud-frontend-1 | grep -E ' /api/(customer|checkout)' | grep -E ' [45][0-9]{2} '
+
+  # Verify host/container DNS resolution and direct egress connectivity
+  docker exec festival-cloud-backend-1 getent ahosts shopify.com
+  ```
+- **Resolution / recovery steps**:
+  1. Confirm from `/api/internal/metrics` (`upstreamDnsFailover.exhausted`, `leaseEvicted`, `recovered`) and backend logs whether the failure is host DNS resolver outage, egress firewall/network outage, or upstream Shopify/Cloudflare outage.
+  2. Correlate with **Customer & Checkout 4xx / 5xx Rate (RPS)** in Grafana and Nginx logs to assess customer impact and check for WAF/IP-affinity rejection patterns.
+  3. **Emergency rollback / kill-switch**: If aggressive lease eviction or failover state is wedging traffic or causing IP-affinity/WAF blocks, set `CUSTOMER_DNS_FAILOVER_POLICY=none` in the backend environment and recreate `festival-cloud-backend-1` (`docker compose up -d --force-recreate backend`) to restore default Node/OS DNS resolution and clear in-memory lease state.
+  4. If upstream connectivity remains down after rollback, escalate as a host network/DNS or upstream provider incident and verify `/api/customer` and `/api/checkout` error rates return to baseline before closing.
 
 ---
 

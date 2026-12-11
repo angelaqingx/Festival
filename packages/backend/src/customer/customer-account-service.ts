@@ -23,6 +23,7 @@ import type { RoomRepository } from "../rooms/room-repository.js";
 import type { ScheduleRepository } from "../scheduling/schedule-repository.js";
 import type { ShopifySecretKeyring } from "../shopify/encryption.js";
 import type { CustomerAccountRepository } from "./customer-account-repository.js";
+import type { DnsFailoverMetrics } from "./customer-account-transport.js";
 import {
 	archiveAdminCustomerChildHelper,
 	listAdminCustomerChildrenHelper,
@@ -138,6 +139,10 @@ export class CustomerAccountService {
 			...this.oauth.cacheMetrics(),
 			registrationAgeConfig: this.children.registrationAgeConfigMetrics(),
 		};
+	}
+
+	dnsFailoverMetrics(): DnsFailoverMetrics {
+		return this.oauth.dnsFailoverMetrics();
 	}
 
 	getSettings = (

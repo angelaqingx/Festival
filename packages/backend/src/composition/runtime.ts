@@ -1,6 +1,10 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { type AppEnv, LOCAL_API_ORIGINS } from "../config/env.js";
+import {
+	type DnsFailoverMetrics,
+	mergeDnsFailoverMetrics,
+} from "../customer/customer-account-dns-failover.js";
 import type { DomainCacheInvalidator } from "../lib/domain-cache-invalidator.js";
 import { buildApiRouter } from "../routes/api-router.js";
 import { buildAuthRouter } from "../routes/auth-router.js";
@@ -188,6 +192,20 @@ export function buildRuntimeApp(deps: RuntimeDependencies) {
 			firebaseClaimsReconciliationService:
 				auth.firebaseClaimsReconciliationService,
 			hasShopifyKeyring: Boolean(commerceProjection.secretKeyring),
+			getUpstreamDnsFailoverMetrics: () => {
+				const sources: DnsFailoverMetrics[] = [];
+				if (deps.customerIdentity.customerAccountService) {
+					sources.push(
+						deps.customerIdentity.customerAccountService.dnsFailoverMetrics(),
+					);
+				}
+				if (deps.classCheckout.storefrontTransport) {
+					sources.push(
+						deps.classCheckout.storefrontTransport.dnsFailoverMetrics(),
+					);
+				}
+				return mergeDnsFailoverMetrics(sources);
+			},
 		}),
 	);
 
