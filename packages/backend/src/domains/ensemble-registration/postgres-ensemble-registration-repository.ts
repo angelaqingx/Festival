@@ -8,6 +8,8 @@ import {
 	queryActiveEnsembleGroupByJoinCode,
 	queryEnsembleGroupById,
 	queryEnsembleGroupByRegistrationId,
+	queryEnsembleGroupsByCustomer,
+	queryEnsembleGroupsByFestival,
 	queryEnsembleRoster,
 	queryReadyEnsembleSchedulingGroups,
 } from "./postgres-ensemble-registration-read-queries.js";
@@ -129,6 +131,32 @@ export class PostgresEnsembleRegistrationRepository
 			organizationId,
 			ensembleGroupId,
 			options,
+		);
+	}
+
+	listByCustomer(
+		organizationId: string,
+		festivalId: string,
+		parentCustomerId: string,
+	): Promise<EnsembleGroupWithRoster[]> {
+		return queryEnsembleGroupsByCustomer(
+			sql,
+			this.schema,
+			organizationId,
+			festivalId,
+			parentCustomerId,
+		);
+	}
+
+	listByFestival(
+		organizationId: string,
+		festivalId: string,
+	): Promise<EnsembleGroupWithRoster[]> {
+		return queryEnsembleGroupsByFestival(
+			sql,
+			this.schema,
+			organizationId,
+			festivalId,
 		);
 	}
 

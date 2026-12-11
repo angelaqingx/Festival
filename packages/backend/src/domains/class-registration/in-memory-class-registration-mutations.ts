@@ -15,11 +15,13 @@ import {
 } from "./state-machine.js";
 import type {
 	ChangeDraftClassInput,
+	ClassRegistrationDetailsRecord,
 	ClassRegistrationMutationResult,
 	ConfirmVerifiedPaymentInput,
 	CreateDraftRegistrationInput,
 	DiscardDraftInput,
 	SubmitDraftToWaitlistInput,
+	UpdateDraftDetailsInput,
 } from "./types.js";
 
 export function assertInMemoryNoDuplicate(
@@ -127,6 +129,28 @@ export async function changeInMemoryDraftClass(
 	record.festivalClassId = input.newFestivalClassId;
 	record.updatedAt = new Date().toISOString();
 	return { registration: { ...record }, transition: null };
+}
+
+export async function updateInMemoryDraftDetails(
+	store: InMemoryRegistrationStore,
+	input: UpdateDraftDetailsInput,
+): Promise<ClassRegistrationDetailsRecord> {
+	const record = requireInMemoryRecord(
+		store,
+		input.organizationId,
+		input.registrationId,
+	);
+	assertInMemoryOwner(input.actor, record.parentCustomerId);
+	if (record.state !== "draft") {
+		throw new AppError("Only Draft registrations can be edited.", 409);
+	}
+	await assertInMemoryNotCheckoutBlocked(store, record);
+	const now = new Date().toISOString();
+	saveInMemoryDetails(store, record, input.details, now);
+	record.updatedAt = now;
+	const saved = store.details.get(record.id);
+	if (!saved) throw new Error("Unable to load updated draft details.");
+	return { ...saved, repertoireJson: [...saved.repertoireJson] };
 }
 
 export async function submitInMemoryDraftToWaitlist(

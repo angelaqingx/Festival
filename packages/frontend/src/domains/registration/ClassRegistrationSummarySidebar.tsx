@@ -40,7 +40,11 @@ export function ClassRegistrationSummarySidebar(props: {
 					{state.checkoutError()}
 				</p>
 			</Show>
-			<Show when={!state.isSharedWaitlistMode()}>
+			<Show
+				when={
+					!state.isSharedWaitlistMode() && (!cls.collaborative || isOffer())
+				}
+			>
 				<Button
 					type="button"
 					disabled={
@@ -56,6 +60,12 @@ export function ClassRegistrationSummarySidebar(props: {
 				>
 					{state.isAdding() ? "Checking eligibility…" : "Add to Cart"}
 				</Button>
+			</Show>
+			<Show when={cls.collaborative && !isOffer()}>
+				<p class="muted">
+					Save your Ensemble Draft below to issue a 6-digit join code and add
+					this group to your cart.
+				</p>
 			</Show>
 			<p class="muted">
 				At least one saved piece is required. An empty next-piece form can be

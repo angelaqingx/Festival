@@ -15,6 +15,7 @@ import type { CustomerAvailabilityService } from "../customer/customer-availabil
 import type { RepertoireService } from "../domains/catalog-repertoire/index.js";
 import type { PendingClassCheckoutService } from "../domains/class-checkout/pending-class-checkout-service.js";
 import type { ClassRegistrationService } from "../domains/class-registration/index.js";
+import type { EnsembleRegistrationService } from "../domains/ensemble-registration/index.js";
 import type { RegistrationChangeRepository } from "../registration/registration-change-repository.js";
 import type { RepertoireRepository } from "../repertoire/index.js";
 import type { ScheduleService } from "../scheduling/schedule-service.js";
@@ -52,6 +53,7 @@ export interface ApiRouterOptions {
 	repertoireRepository?: RepertoireRepository;
 	repertoireService?: RepertoireService;
 	classRegistrationService?: ClassRegistrationService;
+	ensembleRegistrationService?: EnsembleRegistrationService;
 	registrationChangeRepository?: RegistrationChangeRepository;
 	billingReconciliationService?: BillingReconciliationService;
 	communicationService?: CommunicationService;

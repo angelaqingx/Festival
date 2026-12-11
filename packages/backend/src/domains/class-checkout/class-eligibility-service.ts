@@ -12,7 +12,9 @@ import {
 	type RegistrationCatalogValue,
 } from "@festival/common";
 import type { ClassRegistrationRepository } from "../class-registration/index.js";
+import type { EnsembleRegistrationRepository } from "../ensemble-registration/index.js";
 import { buildEligibilityRejectionError } from "./class-checkout-validation-helpers.js";
+import { applyEnsembleEligibilityChecks } from "./class-eligibility-ensemble-helpers.js";
 import type {
 	CheckoutCatalogReadPort,
 	CheckoutChildRecord,
@@ -150,6 +152,7 @@ export class ClassEligibilityService {
 		private readonly commerce?: CheckoutCommerceReadPort,
 		now: () => Date = () => new Date(),
 		private readonly classRegistrations?: EligibilityClassRegistrationReadPort,
+		private readonly ensembleRegistrations?: EnsembleRegistrationRepository,
 	) {
 		this.now = now;
 	}
@@ -199,7 +202,7 @@ export class ClassEligibilityService {
 			input.customerId,
 			targetFestival.id,
 		);
-		return evaluatePurchaseEligibility({
+		const baseEligibility = evaluatePurchaseEligibility({
 			organizationId: input.organizationId,
 			festivalId: targetFestival.id,
 			items: resolvedItems,
@@ -208,6 +211,16 @@ export class ClassEligibilityService {
 			activeEntitlements,
 			isRegistrationOpen,
 			mode: input.mode,
+		});
+		return applyEnsembleEligibilityChecks({
+			organizationId: input.organizationId,
+			items: resolvedItems,
+			results: baseEligibility.results,
+			classes,
+			subtypes,
+			isRegistrationOpen,
+			mode: input.mode,
+			ensembleRegistrations: this.ensembleRegistrations,
 		});
 	}
 

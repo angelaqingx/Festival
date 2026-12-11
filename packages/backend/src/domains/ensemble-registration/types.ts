@@ -99,6 +99,15 @@ export interface EnsembleRegistrationRepository {
 		ensembleGroupId: string,
 		options?: ListEnsembleRosterOptions,
 	): Promise<EnsembleGroupWithRoster | null>;
+	listByCustomer(
+		organizationId: string,
+		festivalId: string,
+		parentCustomerId: string,
+	): Promise<EnsembleGroupWithRoster[]>;
+	listByFestival(
+		organizationId: string,
+		festivalId: string,
+	): Promise<EnsembleGroupWithRoster[]>;
 	listReadySchedulingGroups(
 		organizationId: string,
 		festivalId: string,

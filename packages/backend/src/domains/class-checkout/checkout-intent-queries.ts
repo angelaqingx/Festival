@@ -222,7 +222,7 @@ export async function createIntentTx(
 		return { kind: "in_progress" };
 	}
 	if (registrationIds.length > 0) {
-		await lockAndValidateIntentRegistrationsTx(tx, schema, input);
+		await lockAndValidateIntentRegistrationsTx(tx, schema, input, nowIso);
 	}
 	if (intentType === "class_entry") {
 		const childIds = [

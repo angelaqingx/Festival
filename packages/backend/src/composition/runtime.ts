@@ -140,6 +140,7 @@ function mountApiRouter(app: Hono, deps: RuntimeDependencies): void {
 			repertoireRepository: catalogRepertoire.repertoireRepository,
 			repertoireService: catalogRepertoire.repertoireService,
 			classRegistrationService: classCheckout.classRegistrationService,
+			ensembleRegistrationService: classCheckout.ensembleRegistrationService,
 			registrationChangeRepository: classCheckout.registrationChangeRepository,
 			billingReconciliationService:
 				commerceProjection.billingReconciliationService,

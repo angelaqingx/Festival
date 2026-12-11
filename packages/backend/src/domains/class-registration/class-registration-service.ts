@@ -17,6 +17,7 @@ import type {
 	OfferWaitlistRegistrationInput,
 	ReverseOfferInput,
 	SubmitDraftToWaitlistInput,
+	UpdateDraftDetailsInput,
 	WithdrawRegistrationInput,
 } from "./types.js";
 
@@ -120,6 +121,12 @@ export class ClassRegistrationService {
 		input: ChangeDraftClassInput,
 	): Promise<ClassRegistrationMutationResult> {
 		return this.repository.changeDraftClass(input);
+	}
+
+	updateDraftDetails(
+		input: UpdateDraftDetailsInput,
+	): Promise<ClassRegistrationDetailsRecord> {
+		return this.repository.updateDraftDetails(input);
 	}
 
 	submitDraftToWaitlist(

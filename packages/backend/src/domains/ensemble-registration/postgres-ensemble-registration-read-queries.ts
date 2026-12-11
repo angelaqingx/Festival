@@ -234,3 +234,112 @@ export async function querySchedulingGroupsByRegistrationIds(
 		grouped.map((entry) => [entry.classRegistrationId, entry.ensembleGroup]),
 	);
 }
+
+async function queryRostersForGroups(
+	runner: SqlRunner,
+	schema: string,
+	organizationId: string,
+	groups: readonly EnsembleGroupRecord[],
+): Promise<EnsembleGroupWithRoster[]> {
+	if (groups.length === 0) return [];
+	const groupIds = groups.map((g) => g.id);
+	const memberRows = (await runner.unsafe(
+		`SELECT m.id, m.organization_id, m.festival_id, m.ensemble_group_id,
+		        m.parent_customer_id, m.child_id, m.role, m.status, m.joined_at,
+		        m.removed_at, m.removed_by_actor_type, m.removed_by_actor_id,
+		        c.display_name AS child_display_name,
+		        snap.age,
+		        snap.id AS age_snapshot_id
+		 FROM ${schema}.ensemble_group_members m
+		 INNER JOIN ${schema}.festival_children c
+		   ON c.id = m.child_id
+		  AND c.organization_id = m.organization_id
+		 LEFT JOIN LATERAL (
+		   SELECT s.id, s.age
+		   FROM ${schema}.festival_child_age_snapshots s
+		   WHERE s.organization_id = m.organization_id
+		     AND s.child_id = m.child_id
+		     AND s.superseded_at IS NULL
+		   ORDER BY s.created_at DESC, s.id DESC
+		   LIMIT 1
+		 ) snap ON TRUE
+		 WHERE m.organization_id = $1
+		   AND m.ensemble_group_id = ANY($2::text[])
+		   AND m.status = 'active'
+		 ORDER BY (m.role = 'primary') DESC, m.joined_at ASC, m.id ASC`,
+		[organizationId, sql.array(groupIds, "text")],
+	)) as EnsembleRosterMemberRow[];
+	const membersByGroup = new Map<
+		string,
+		ReturnType<typeof mapEnsembleMemberAgeSnapshot>[]
+	>();
+	for (const row of memberRows) {
+		const list = membersByGroup.get(row.ensemble_group_id) ?? [];
+		list.push(mapEnsembleMemberAgeSnapshot(row));
+		membersByGroup.set(row.ensemble_group_id, list);
+	}
+	return groups.map((group) => ({
+		group,
+		members: membersByGroup.get(group.id) ?? [],
+	}));
+}
+
+export async function queryEnsembleGroupsByCustomer(
+	runner: SqlRunner,
+	schema: string,
+	organizationId: string,
+	festivalId: string,
+	parentCustomerId: string,
+): Promise<EnsembleGroupWithRoster[]> {
+	const groupRows = (await runner.unsafe(
+		`SELECT DISTINCT g.id, g.organization_id, g.festival_id, g.class_registration_id,
+		        g.performing_group_name, g.join_code, g.join_code_active,
+		        g.join_code_closed_at, g.created_at, g.updated_at
+		 FROM ${schema}.ensemble_groups g
+		 INNER JOIN ${schema}.class_registrations r
+		   ON r.id = g.class_registration_id
+		  AND r.organization_id = g.organization_id
+		 WHERE g.organization_id = $1
+		   AND g.festival_id = $2
+		   AND (
+		     r.parent_customer_id = $3
+		     OR EXISTS (
+		       SELECT 1
+		       FROM ${schema}.ensemble_group_members m
+		       WHERE m.organization_id = g.organization_id
+		         AND m.ensemble_group_id = g.id
+		         AND m.parent_customer_id = $3
+		         AND m.status = 'active'
+		     )
+		   )
+		 ORDER BY g.created_at DESC, g.id ASC`,
+		[organizationId, festivalId, parentCustomerId],
+	)) as EnsembleGroupRow[];
+	return queryRostersForGroups(
+		runner,
+		schema,
+		organizationId,
+		groupRows.map(mapEnsembleGroupRow),
+	);
+}
+
+export async function queryEnsembleGroupsByFestival(
+	runner: SqlRunner,
+	schema: string,
+	organizationId: string,
+	festivalId: string,
+): Promise<EnsembleGroupWithRoster[]> {
+	const groupRows = (await runner.unsafe(
+		`SELECT ${ENSEMBLE_GROUP_SELECT_COLUMNS}
+		 FROM ${schema}.ensemble_groups
+		 WHERE organization_id = $1 AND festival_id = $2
+		 ORDER BY created_at ASC, id ASC`,
+		[organizationId, festivalId],
+	)) as EnsembleGroupRow[];
+	return queryRostersForGroups(
+		runner,
+		schema,
+		organizationId,
+		groupRows.map(mapEnsembleGroupRow),
+	);
+}

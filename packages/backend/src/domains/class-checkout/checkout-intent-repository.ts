@@ -27,7 +27,9 @@ import {
 	queryReplayState,
 	resolveIntentQuery,
 } from "./checkout-intent-queries.js";
+import { queryBlockingCheckoutStateForRegistration } from "./checkout-intent-registration-queries.js";
 import type {
+	BlockingCheckoutState,
 	CheckoutCartRecord,
 	CheckoutIntentOutcome,
 	CheckoutIntentRecord,
@@ -63,6 +65,33 @@ export class PostgresCheckoutRepository implements CheckoutRepository {
 
 	async ensureReady(): Promise<void> {
 		await initializePostgresSchema(this.schema);
+	}
+
+	async getBlockingCheckoutStateForRegistration(
+		organizationId: string,
+		registrationId: string,
+		checkoutIntentId: string | null,
+	): Promise<BlockingCheckoutState> {
+		return queryBlockingCheckoutStateForRegistration(
+			sql,
+			this.schema,
+			organizationId,
+			registrationId,
+			checkoutIntentId,
+		);
+	}
+
+	async hasBlockingCheckoutForRegistration(
+		organizationId: string,
+		registrationId: string,
+		checkoutIntentId: string | null,
+	): Promise<boolean> {
+		const state = await this.getBlockingCheckoutStateForRegistration(
+			organizationId,
+			registrationId,
+			checkoutIntentId,
+		);
+		return state !== "none";
 	}
 
 	async findIntentByKey(input: {

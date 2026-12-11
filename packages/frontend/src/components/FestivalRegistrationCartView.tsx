@@ -1,3 +1,7 @@
+import type {
+	ClassEligibilityResult,
+	EnsembleEligibilityBlocker,
+} from "@festival/common";
 import { For, Show } from "solid-js";
 import { checkoutRecoveryMessage } from "../pages/checkoutRecoveryPresentation.js";
 import { formatTotalDuration } from "../pages/festivalRegistrationHelpers.js";
@@ -22,6 +26,47 @@ export interface FestivalRegistrationCartViewProps {
 	onRestartCheckout?: () => void;
 	canRestoreCheckout?: boolean;
 	onRestoreCheckout?: () => void;
+}
+
+function formatEnsembleBlockerMessage(
+	blocker: EnsembleEligibilityBlocker,
+): string {
+	switch (blocker.kind) {
+		case "below_minimum":
+			return `Ensemble "${blocker.groupName}" needs at least ${blocker.requiredMinimum} performers (${blocker.currentCount}/${blocker.requiredMinimum} currently on roster). Remove this line to check out other classes, or have another performer join using your code.`;
+		case "above_maximum":
+			return `Ensemble "${blocker.groupName}" has ${blocker.currentCount} performers, exceeding the maximum of ${blocker.requiredMaximum}. Remove a non-primary performer or remove this line from your cart.`;
+		case "age_band_mismatch":
+			return `Ensemble "${blocker.groupName}" oldest performer age (${blocker.oldestAge ?? "unknown"}) does not match class bracket ${blocker.classMinimumAge}–${blocker.classMaximumAge}. Correct the ensemble class or adjust the roster.`;
+		case "missing_draft":
+			return `Ensemble "${blocker.groupName}" requires a saved ensemble draft before checkout.`;
+	}
+}
+
+function CartItemBlockerMessage(props: { result?: ClassEligibilityResult }) {
+	return (
+		<Show when={props.result && !props.result.isEligible}>
+			<Show
+				when={props.result?.ensembleBlocker}
+				fallback={
+					<p class="field-error cart-item-ineligible-alert" role="alert">
+						{props.result?.message ||
+							"This registration is no longer eligible."}
+					</p>
+				}
+			>
+				{(blocker) => (
+					<div
+						class="field-error cart-item-ineligible-alert"
+						data-testid="ensemble-blocker-alert"
+						role="alert"
+					>
+						<p>{formatEnsembleBlockerMessage(blocker())}</p>
+					</div>
+				)}
+			</Show>
+		</Show>
+	);
 }
 
 export function FestivalRegistrationCartView(
@@ -159,7 +204,12 @@ export function FestivalRegistrationCartView(
 								return (
 									<article class="parent-list-row">
 										<div class="parent-row-main">
-											<p class="parent-eyebrow">{item.childName}</p>
+											<p class="parent-eyebrow">
+												{item.childName}
+												{item.performingGroupName
+													? ` · Ensemble: ${item.performingGroupName}`
+													: ""}
+											</p>
 											<h2>{item.className}</h2>
 											<p>
 												{item.divisionName} · {item.teacherName}
@@ -177,15 +227,7 @@ export function FestivalRegistrationCartView(
 											<Show when={item.accompanistName}>
 												<p class="muted">Accompanist: {item.accompanistName}</p>
 											</Show>
-											<Show when={result() && !result()?.isEligible}>
-												<p
-													class="field-error cart-item-ineligible-alert"
-													role="alert"
-												>
-													{result()?.message ||
-														"This registration is no longer eligible."}
-												</p>
-											</Show>
+											<CartItemBlockerMessage result={result()} />
 											<Show
 												when={props.cart.checkoutSubmission()}
 												fallback={

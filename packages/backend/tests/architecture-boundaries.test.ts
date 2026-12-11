@@ -47,6 +47,7 @@ export const ALLOWED_UPSTREAM_CONTEXTS: Readonly<
 		"catalog-repertoire",
 		"customer-identity",
 		"teacher-directory",
+		"ensemble-registration",
 		"class-registration",
 	],
 	"commerce-projection": [
@@ -54,6 +55,7 @@ export const ALLOWED_UPSTREAM_CONTEXTS: Readonly<
 		"catalog-repertoire",
 		"customer-identity",
 		"teacher-directory",
+		"ensemble-registration",
 		"class-registration",
 		"class-checkout",
 	],

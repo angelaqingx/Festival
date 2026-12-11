@@ -167,8 +167,23 @@ export type CreateCheckoutIntentInput = Omit<
 	classExecution?: { fingerprint: string; requestSnapshot: unknown };
 };
 
+export type BlockingCheckoutState =
+	| "none"
+	| "open_checkout"
+	| "needs_review_or_paid";
+
 export interface CheckoutRepository {
 	classExecutions?: ClassCheckoutExecutionRepository;
+	hasBlockingCheckoutForRegistration?(
+		organizationId: string,
+		registrationId: string,
+		checkoutIntentId: string | null,
+	): Promise<boolean> | boolean;
+	getBlockingCheckoutStateForRegistration?(
+		organizationId: string,
+		registrationId: string,
+		checkoutIntentId: string | null,
+	): Promise<BlockingCheckoutState> | BlockingCheckoutState;
 	/** Includes expired remote outcomes; this read must not reap or resolve them. */
 	listPendingClassCheckouts?(
 		organizationId: string,

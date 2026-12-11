@@ -158,19 +158,19 @@ export class CustomerRegistrationQueryService {
 			this.now(),
 			timezone || "UTC",
 		);
+		const subtypeById = new Map(subtypes.map((s) => [s.id, s]));
 		const eligible = allClasses.filter(
 			(item) =>
 				item.isActive &&
 				item.divisionId === divisionId &&
-				childAge >= item.minimumAge &&
-				childAge <= item.maximumAge,
+				(subtypeById.get(item.classSubtypeId)?.collaborative === true ||
+					(childAge >= item.minimumAge && childAge <= item.maximumAge)),
 		);
 		const placedCounts = await countConfirmedByClassIds(
 			{ schema: this.schema, commerce: this.commerce },
 			orgId,
 			eligible.map((item) => item.id),
 		);
-		const subtypeById = new Map(subtypes.map((s) => [s.id, s]));
 		return {
 			classes: eligible.map((item) =>
 				toRegistrationEligibleClassDto(

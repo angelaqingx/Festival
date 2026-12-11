@@ -1,4 +1,22 @@
 export {
+	EnsembleJoinRateLimiter,
+	type EnsembleJoinRateLimiterOptions,
+} from "./ensemble-join-rate-limiter.js";
+export {
+	EnsembleRegistrationService,
+	type EnsembleRegistrationServiceDeps,
+} from "./ensemble-registration-service.js";
+export type {
+	EnsembleActor,
+	EnsembleBlockingCheckoutState,
+	EnsembleCheckoutPort,
+	EnsembleClassRegistrationPort,
+	EnsembleCustomerPort,
+	EnsembleOrganizationCatalogPort,
+	EnsembleRegistrationDetailsData,
+	EnsembleRepertoirePort,
+} from "./ensemble-registration-service-ports.js";
+export {
 	type InMemoryChildAgeRef,
 	InMemoryEnsembleRegistrationRepository,
 	type InMemoryEnsembleStoreOptions,
