@@ -15,6 +15,7 @@ import {
 	createDraftTx,
 	discardDraftTx,
 	submitDraftToWaitlistTx,
+	updateDraftDetailsTx,
 } from "./postgres-class-registration-draft-queries.js";
 import {
 	createWaitlistRegistrationTx,
@@ -47,6 +48,7 @@ import type {
 	OfferWaitlistRegistrationInput,
 	ReverseOfferInput,
 	SubmitDraftToWaitlistInput,
+	UpdateDraftDetailsInput,
 	WithdrawRegistrationInput,
 } from "./types.js";
 
@@ -177,6 +179,12 @@ export class PostgresClassRegistrationRepository
 		input: ChangeDraftClassInput,
 	): Promise<ClassRegistrationMutationResult> {
 		return sql.begin((tx) => changeDraftClassTx(tx, this.schema, input));
+	}
+
+	updateDraftDetails(
+		input: UpdateDraftDetailsInput,
+	): Promise<ClassRegistrationDetailsRecord> {
+		return sql.begin((tx) => updateDraftDetailsTx(tx, this.schema, input));
 	}
 
 	submitDraftToWaitlist(

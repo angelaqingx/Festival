@@ -9,6 +9,7 @@ import {
 	type RepertoirePiece,
 } from "@festival/common";
 import type { ClassRegistrationRepository } from "../class-registration/index.js";
+import type { EnsembleRegistrationRepository } from "../ensemble-registration/index.js";
 import type { CheckoutRepository } from "./checkout-types.js";
 import {
 	classCheckoutRequestFingerprint,
@@ -62,6 +63,7 @@ export interface ClassLineValidationDeps {
 	teachers: CheckoutTeacherDirectoryPort;
 	repertoire?: CheckoutRepertoireReadPort;
 	classRegistrations?: ClassRegistrationRepository;
+	ensembleRegistrations?: EnsembleRegistrationRepository;
 	now: () => Date;
 }
 
@@ -236,7 +238,10 @@ async function validateSingleClassLine(
 		line.festivalClassId,
 		maps,
 	);
-	validateChildAgeRange(ageSnap.age, festivalClass);
+	const subtype = maps.subtypeMap.get(festivalClass.classSubtypeId) ?? null;
+	if (!(subtype?.collaborative && deps.ensembleRegistrations)) {
+		validateChildAgeRange(ageSnap.age, festivalClass);
+	}
 	const { teacherGrant, teacherName, accompanistGrant } =
 		await resolveLineParticipants(
 			deps,
@@ -245,7 +250,6 @@ async function validateSingleClassLine(
 			festivalClass.divisionId,
 			maps,
 		);
-	const subtype = maps.subtypeMap.get(festivalClass.classSubtypeId) ?? null;
 	const { pieces, instrument } = await resolveLinePiecesAndInstrument({
 		repertoire: deps.repertoire,
 		organizationId: input.organizationId,

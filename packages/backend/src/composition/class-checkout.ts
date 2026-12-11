@@ -29,6 +29,12 @@ import {
 	PostgresClassRegistrationRepository,
 } from "../domains/class-registration/index.js";
 import {
+	type EnsembleRegistrationRepository,
+	EnsembleRegistrationService,
+	InMemoryEnsembleRegistrationRepository,
+	PostgresEnsembleRegistrationRepository,
+} from "../domains/ensemble-registration/index.js";
+import {
 	InMemoryRegistrationChangeRepository,
 	PostgresRegistrationChangeRepository,
 	type RegistrationChangeRepository,
@@ -51,6 +57,7 @@ export interface ClassCheckoutRepositories {
 	checkoutRecoveryRepository: CheckoutRecoveryRepository;
 	waitlistRepository: WaitlistRepository;
 	classRegistrationRepository: ClassRegistrationRepository;
+	ensembleRegistrationRepository: EnsembleRegistrationRepository;
 }
 
 export interface ClassCheckoutComposition extends ClassCheckoutRepositories {
@@ -59,6 +66,7 @@ export interface ClassCheckoutComposition extends ClassCheckoutRepositories {
 	classCheckoutService: ClassCheckoutService | undefined;
 	pendingClassCheckoutService: PendingClassCheckoutService | undefined;
 	classRegistrationService: ClassRegistrationService;
+	ensembleRegistrationService: EnsembleRegistrationService | undefined;
 	checkoutRecoveryService: CheckoutRecoveryService;
 	waitlistService: WaitlistService | undefined;
 }
@@ -113,6 +121,17 @@ export async function createClassCheckoutRepositories(
 	) {
 		await classRegistrationRepository.ensureReady();
 	}
+	const ensembleRegistrationRepository =
+		options.ensembleRegistrationRepository ??
+		(env.databaseSchema
+			? new PostgresEnsembleRegistrationRepository(env.databaseSchema)
+			: new InMemoryEnsembleRegistrationRepository());
+	if (
+		ensembleRegistrationRepository instanceof
+		PostgresEnsembleRegistrationRepository
+	) {
+		await ensembleRegistrationRepository.ensureReady();
+	}
 	if (
 		checkoutRepository instanceof InMemoryCheckoutRepository &&
 		classRegistrationRepository instanceof InMemoryClassRegistrationRepository
@@ -130,12 +149,31 @@ export async function createClassCheckoutRepositories(
 				),
 		);
 	}
+	if (
+		classRegistrationRepository instanceof
+			InMemoryClassRegistrationRepository &&
+		ensembleRegistrationRepository instanceof
+			InMemoryEnsembleRegistrationRepository
+	) {
+		classRegistrationRepository.setEnsembleHooks(
+			ensembleRegistrationRepository,
+		);
+		ensembleRegistrationRepository.setLookups({
+			findRegistration: (orgId, regId) => {
+				const rec = classRegistrationRepository
+					.snapshotState()
+					.records.get(regId);
+				return rec && rec.organizationId === orgId ? rec : null;
+			},
+		});
+	}
 	return {
 		checkoutRepository,
 		registrationChangeRepository,
 		checkoutRecoveryRepository,
 		waitlistRepository,
 		classRegistrationRepository,
+		ensembleRegistrationRepository,
 	};
 }
 
@@ -211,6 +249,7 @@ function createCheckoutServices(params: {
 					consoleClassCheckoutFailureLogger,
 					repertoireRepository,
 					repositories.classRegistrationRepository,
+					repositories.ensembleRegistrationRepository,
 				)
 			: undefined);
 	const pendingClassCheckoutService =
@@ -294,7 +333,30 @@ function createRegistrationServices(params: {
 							: undefined,
 				})
 			: undefined);
-	return { classRegistrationService, waitlistService };
+	if (repositories.checkoutRepository instanceof InMemoryCheckoutRepository) {
+		repositories.checkoutRepository.setEnsembleRegistrationRepository(
+			repositories.ensembleRegistrationRepository,
+			(orgId, festId, clsId) =>
+				repository.findFestivalClassConfigurationById(orgId, festId, clsId),
+		);
+	}
+	const ensembleRegistrationService =
+		options.ensembleRegistrationService ??
+		(customerAccountRepository
+			? new EnsembleRegistrationService({
+					ensembles: repositories.ensembleRegistrationRepository,
+					classRegistrations: classRegistrationService,
+					organizations: repository,
+					customers: customerAccountRepository,
+					checkout: repositories.checkoutRepository,
+					repertoire: repertoireRepository,
+				})
+			: undefined);
+	return {
+		classRegistrationService,
+		waitlistService,
+		ensembleRegistrationService,
+	};
 }
 
 export function createClassCheckoutComposition(params: {

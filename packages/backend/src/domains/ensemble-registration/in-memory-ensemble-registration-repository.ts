@@ -235,6 +235,61 @@ export class InMemoryEnsembleRegistrationRepository
 		};
 	}
 
+	async listByCustomer(
+		organizationId: string,
+		festivalId: string,
+		parentCustomerId: string,
+	): Promise<EnsembleGroupWithRoster[]> {
+		const out: EnsembleGroupWithRoster[] = [];
+		for (const group of this.store.groups.values()) {
+			if (
+				group.organizationId !== organizationId ||
+				group.festivalId !== festivalId
+			) {
+				continue;
+			}
+			const reg = lookupInMemoryReg(
+				this.store,
+				organizationId,
+				group.classRegistrationId,
+			);
+			const isOwner = reg?.parentCustomerId === parentCustomerId;
+			const hasActiveMember = [...this.store.members.values()].some(
+				(m) =>
+					m.organizationId === organizationId &&
+					m.ensembleGroupId === group.id &&
+					m.parentCustomerId === parentCustomerId &&
+					m.status === "active",
+			);
+			if (!isOwner && !hasActiveMember) continue;
+			const roster = await this.listRoster(organizationId, group.id);
+			if (roster) out.push(roster);
+		}
+		return out.sort((a, b) =>
+			b.group.createdAt.localeCompare(a.group.createdAt),
+		);
+	}
+
+	async listByFestival(
+		organizationId: string,
+		festivalId: string,
+	): Promise<EnsembleGroupWithRoster[]> {
+		const out: EnsembleGroupWithRoster[] = [];
+		for (const group of this.store.groups.values()) {
+			if (
+				group.organizationId !== organizationId ||
+				group.festivalId !== festivalId
+			) {
+				continue;
+			}
+			const roster = await this.listRoster(organizationId, group.id);
+			if (roster) out.push(roster);
+		}
+		return out.sort((a, b) =>
+			a.group.createdAt.localeCompare(b.group.createdAt),
+		);
+	}
+
 	async listReadySchedulingGroups(
 		organizationId: string,
 		festivalId: string,

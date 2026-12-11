@@ -2,12 +2,18 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 import {
 	buildDefaultEnsembleGroupName,
+	buildEnsembleEligibilityBlockers,
+	ClassEligibilityResultSchema,
+	CreateEnsembleDraftInputSchema,
 	CreateFestivalClassInputSchema,
 	DEFAULT_ENSEMBLE_MAX_PERFORMERS,
 	DEFAULT_ENSEMBLE_MIN_PERFORMERS,
 	ENSEMBLE_JOIN_CODE_REGEX,
+	EnsembleJoinCodeSchema,
 	evaluateEnsembleEligibility,
+	JoinEnsembleByCodeInputSchema,
 	MIN_ENSEMBLE_PERFORMERS,
+	UpdateEnsembleDraftInputSchema,
 	UpdateFestivalClassInputSchema,
 } from "../src/index.js";
 
@@ -167,6 +173,91 @@ describe("ensemble registration constants and helpers", () => {
 			v.safeParse(UpdateFestivalClassInputSchema, {
 				minimumPerformers: 2,
 				maximumPerformers: 4,
+			}).success,
+		).toBe(true);
+	});
+
+	test("validates ensemble draft, join, update, and blocker schemas", () => {
+		const validPiece = {
+			title: "Trio in D Minor",
+			composer: "Mendelssohn",
+			durationSeconds: 360,
+		};
+
+		expect(
+			v.safeParse(CreateEnsembleDraftInputSchema, {
+				festivalClassId: "class-ens-1",
+				primaryChildId: "child-1",
+				teacherMembershipId: "tm-1",
+				pieces: [validPiece],
+			}).success,
+		).toBe(true);
+		expect(
+			v.safeParse(CreateEnsembleDraftInputSchema, {
+				festivalClassId: "class-ens-1",
+				primaryChildId: "child-1",
+				teacherMembershipId: "tm-1",
+				pieces: [],
+			}).success,
+		).toBe(false);
+
+		const parsedJoin = v.safeParse(JoinEnsembleByCodeInputSchema, {
+			joinCode: " 012345 ",
+			childId: "child-2",
+		});
+		expect(parsedJoin.success).toBe(true);
+		if (parsedJoin.success) {
+			expect(parsedJoin.output.joinCode).toBe("012345");
+		}
+		expect(
+			v.safeParse(JoinEnsembleByCodeInputSchema, {
+				joinCode: "12345",
+				childId: "child-2",
+			}).success,
+		).toBe(false);
+		expect(v.safeParse(EnsembleJoinCodeSchema, "abcdef").success).toBe(false);
+
+		expect(
+			v.safeParse(UpdateEnsembleDraftInputSchema, {
+				performingGroupName: "Emerald Trio",
+				festivalClassId: "class-ens-2",
+				accompanistMembershipId: null,
+			}).success,
+		).toBe(true);
+		expect(
+			v.safeParse(UpdateEnsembleDraftInputSchema, {
+				performingGroupName: "   ",
+			}).success,
+		).toBe(false);
+
+		const evaluation = evaluateEnsembleEligibility({
+			memberAges: [12, 15],
+			minimumAge: 8,
+			maximumAge: 13,
+			minimumPerformers: 3,
+			maximumPerformers: 6,
+		});
+		const blockers = buildEnsembleEligibilityBlockers({
+			groupName: "Alice Trio",
+			evaluation,
+			minimumPerformers: 3,
+			maximumPerformers: 6,
+			minimumAge: 8,
+			maximumAge: 13,
+		});
+		expect(blockers).toHaveLength(2);
+		expect(blockers[0]?.kind).toBe("below_minimum");
+		expect(blockers[1]?.kind).toBe("age_band_mismatch");
+
+		expect(
+			v.safeParse(ClassEligibilityResultSchema, {
+				childId: "child-1",
+				festivalClassId: "class-ens-1",
+				eligible: false,
+				isEligible: false,
+				reasonCode: "CLASS_NOT_AVAILABLE",
+				message: "Blocked",
+				ensembleBlocker: blockers[0],
 			}).success,
 		).toBe(true);
 	});

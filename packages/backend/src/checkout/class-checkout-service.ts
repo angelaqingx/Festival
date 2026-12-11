@@ -21,6 +21,7 @@ import {
 	silentClassCheckoutFailureLogger,
 } from "../domains/class-checkout/index.js";
 import type { ClassRegistrationRepository } from "../domains/class-registration/index.js";
+import type { EnsembleRegistrationRepository } from "../domains/ensemble-registration/index.js";
 import type { RepertoireRepository } from "../repertoire/repertoire-repository.js";
 import type { OrganizationRepository } from "../repo/organization-repository.js";
 import type { CheckoutRepository } from "./checkout-repository.js";
@@ -121,6 +122,7 @@ export class ClassCheckoutService {
 		failureLogger: ClassCheckoutFailureLogger = silentClassCheckoutFailureLogger,
 		repertoire?: RepertoireRepository,
 		classRegistrations?: ClassRegistrationRepository,
+		ensembleRegistrations?: EnsembleRegistrationRepository,
 	) {
 		this.domain = new ClassCheckoutExecutionService({
 			organizations,
@@ -132,6 +134,7 @@ export class ClassCheckoutService {
 			commerce,
 			repertoire,
 			classRegistrations,
+			ensembleRegistrations,
 			now,
 			failureLogger,
 		});

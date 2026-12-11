@@ -52,6 +52,10 @@ import type {
 	ClassRegistrationRepository,
 	ClassRegistrationService,
 } from "./domains/class-registration/index.js";
+import type {
+	EnsembleRegistrationRepository,
+	EnsembleRegistrationService,
+} from "./domains/ensemble-registration/index.js";
 import { DomainCacheInvalidator } from "./lib/domain-cache-invalidator.js";
 import type { RegistrationChangeRepository } from "./registration/registration-change-repository.js";
 import type { RepertoireRepository } from "./repertoire/index.js";
@@ -105,6 +109,8 @@ export interface CreateAppOptions {
 	firebaseClaimsReconciliationService?: FirebaseClaimsReconciliationService;
 	classRegistrationRepository?: ClassRegistrationRepository;
 	classRegistrationService?: ClassRegistrationService;
+	ensembleRegistrationRepository?: EnsembleRegistrationRepository;
+	ensembleRegistrationService?: EnsembleRegistrationService;
 	registrationChangeRepository?: RegistrationChangeRepository;
 	classEntitlementRepository?: ClassEntitlementRepository;
 	billingRepository?: BillingRepository;

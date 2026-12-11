@@ -6,6 +6,7 @@ import {
 	type RegistrationCatalogValue,
 } from "@festival/common";
 import type { ClassRegistrationRepository } from "../class-registration/index.js";
+import type { EnsembleRegistrationRepository } from "../ensemble-registration/index.js";
 import type { ClassCheckoutClaim } from "./checkout-execution-types.js";
 import type {
 	CheckoutIntentRecord,
@@ -41,6 +42,7 @@ export interface ClassCheckoutExecutionServiceDeps {
 	commerce?: CheckoutCommerceReadPort;
 	repertoire?: CheckoutRepertoireReadPort;
 	classRegistrations?: ClassRegistrationRepository;
+	ensembleRegistrations?: EnsembleRegistrationRepository;
 	eventBus?: ClassCheckoutEventBus;
 	now?: () => Date;
 	failureLogger?: ClassCheckoutFailureLogger;

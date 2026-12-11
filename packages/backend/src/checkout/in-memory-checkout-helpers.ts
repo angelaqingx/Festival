@@ -3,6 +3,8 @@ import {
 	AppError,
 	type ClassRegistrationMetadata,
 	type ClassRegistrationSnapshot,
+	evaluateEnsembleEligibility,
+	type FestivalClassConfiguration,
 	normalizeClassRegistrationSnapshot,
 	type RepertoirePiece,
 } from "@festival/common";
@@ -20,6 +22,7 @@ import {
 	repertoireItemsFromLegacyPieces,
 } from "../domains/class-checkout/index.js";
 import type { ClassRegistrationRepository } from "../domains/class-registration/index.js";
+import type { EnsembleRegistrationRepository } from "../domains/ensemble-registration/index.js";
 import type { InMemoryClassCheckoutExecutionRepository } from "./class-checkout-execution.js";
 
 export interface InMemoryCheckoutStore {
@@ -28,6 +31,15 @@ export interface InMemoryCheckoutStore {
 	registrationMetadata: Map<string, ClassRegistrationMetadata>;
 	classExecutions: InMemoryClassCheckoutExecutionRepository;
 	classRegistrations?: ClassRegistrationRepository;
+	ensembleRegistrations?: EnsembleRegistrationRepository;
+	findFestivalClass?: (
+		organizationId: string,
+		festivalId: string,
+		festivalClassId: string,
+	) =>
+		| Promise<FestivalClassConfiguration | null>
+		| FestivalClassConfiguration
+		| null;
 	now: () => Date;
 	hasPaymentEvidence: (intent: CheckoutIntentRecord) => boolean;
 }
@@ -211,6 +223,48 @@ async function validateInMemoryIntentRegistrations(
 				409,
 				"registration_mismatch",
 			);
+		}
+		if (store.ensembleRegistrations && store.findFestivalClass) {
+			const group = await store.ensembleRegistrations.findByRegistrationId(
+				record.organizationId,
+				reg.id,
+			);
+			if (group) {
+				const [roster, cls] = await Promise.all([
+					store.ensembleRegistrations.listRoster(
+						record.organizationId,
+						group.id,
+					),
+					store.findFestivalClass(
+						record.organizationId,
+						reg.festivalId,
+						reg.festivalClassId,
+					),
+				]);
+				if (roster && cls) {
+					if (roster.members.some((m) => m.age === null)) {
+						throw new AppError(
+							"All active ensemble performers must have an active age snapshot.",
+							409,
+							"ensemble_missing_age_snapshot",
+						);
+					}
+					const evaluation = evaluateEnsembleEligibility({
+						memberAges: roster.members.map((m) => m.age as number),
+						minimumAge: cls.minimumAge,
+						maximumAge: cls.maximumAge,
+						minimumPerformers: cls.minimumPerformers,
+						maximumPerformers: cls.maximumPerformers,
+					});
+					if (!evaluation.eligible) {
+						throw new AppError(
+							evaluation.reasons.join(" "),
+							409,
+							"ensemble_ineligible_for_checkout",
+						);
+					}
+				}
+			}
 		}
 	}
 }

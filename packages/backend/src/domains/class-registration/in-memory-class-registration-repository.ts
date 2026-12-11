@@ -29,6 +29,7 @@ import {
 	createInMemoryDraft,
 	discardInMemoryDraft,
 	submitInMemoryDraftToWaitlist,
+	updateInMemoryDraftDetails,
 } from "./in-memory-class-registration-mutations.js";
 import {
 	assertValidClassRegistrationTransition,
@@ -47,6 +48,7 @@ import type {
 	OfferWaitlistRegistrationInput,
 	ReverseOfferInput,
 	SubmitDraftToWaitlistInput,
+	UpdateDraftDetailsInput,
 	WithdrawRegistrationInput,
 } from "./types.js";
 
@@ -271,6 +273,14 @@ export class InMemoryClassRegistrationRepository
 		input: ChangeDraftClassInput,
 	): Promise<ClassRegistrationMutationResult> {
 		return this.runWithLock(() => changeInMemoryDraftClass(this.store, input));
+	}
+
+	updateDraftDetails(
+		input: UpdateDraftDetailsInput,
+	): Promise<ClassRegistrationDetailsRecord> {
+		return this.runWithLock(() =>
+			updateInMemoryDraftDetails(this.store, input),
+		);
 	}
 
 	submitDraftToWaitlist(
