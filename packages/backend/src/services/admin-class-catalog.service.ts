@@ -1,5 +1,7 @@
 import {
 	type ClassCapacityStatus,
+	DEFAULT_ENSEMBLE_MAX_PERFORMERS,
+	DEFAULT_ENSEMBLE_MIN_PERFORMERS,
 	DEFAULT_FESTIVAL_CLASS_CAPACITY,
 	evaluateClassCapacityStatus,
 	type FestivalClassCapacityAuditRecord,
@@ -161,6 +163,10 @@ export class AdminClassCatalogService {
 						...input,
 						organizationId: org.id,
 						festivalId: festival.id,
+						minimumPerformers:
+							input.minimumPerformers ?? DEFAULT_ENSEMBLE_MIN_PERFORMERS,
+						maximumPerformers:
+							input.maximumPerformers ?? DEFAULT_ENSEMBLE_MAX_PERFORMERS,
 						maximumPerformancePieces: input.maximumPerformancePieces ?? 1,
 						capacity: input.capacity ?? DEFAULT_FESTIVAL_CLASS_CAPACITY,
 						shopifyProductGid: gids.shopifyProductGid,
@@ -209,6 +215,16 @@ export class AdminClassCatalogService {
 		if (effectiveMax < effectiveMin) {
 			throw new AppError(
 				"Maximum age must be greater than or equal to minimum age.",
+				400,
+			);
+		}
+		const effectiveMinPerformers =
+			input.minimumPerformers ?? existing.minimumPerformers;
+		const effectiveMaxPerformers =
+			input.maximumPerformers ?? existing.maximumPerformers;
+		if (effectiveMaxPerformers < effectiveMinPerformers) {
+			throw new AppError(
+				"Maximum performers must be greater than or equal to minimum performers.",
 				400,
 			);
 		}

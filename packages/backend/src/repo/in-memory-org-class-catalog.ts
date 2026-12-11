@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
-import type {
-	FestivalClassCapacityAuditRecord,
-	FestivalClassConfiguration,
+import {
+	AppError,
+	DEFAULT_ENSEMBLE_MAX_PERFORMERS,
+	DEFAULT_ENSEMBLE_MIN_PERFORMERS,
+	evaluateClassCapacityStatus,
+	type FestivalClassCapacityAuditRecord,
+	type FestivalClassConfiguration,
+	MIN_ENSEMBLE_PERFORMERS,
 } from "@festival/common";
-import { evaluateClassCapacityStatus } from "@festival/common";
 import { withInMemoryCapacityLock } from "./in-memory-capacity-lock.js";
 import type { InMemoryOrgState } from "./in-memory-org-state.js";
 import type {
@@ -22,10 +26,27 @@ export function createClassConfigurationUnlocked(
 	) {
 		throw new Error("Festival was not found.");
 	}
+	const minimumPerformers =
+		input.minimumPerformers ?? DEFAULT_ENSEMBLE_MIN_PERFORMERS;
+	const maximumPerformers =
+		input.maximumPerformers ?? DEFAULT_ENSEMBLE_MAX_PERFORMERS;
+	if (
+		!Number.isInteger(minimumPerformers) ||
+		minimumPerformers < MIN_ENSEMBLE_PERFORMERS ||
+		!Number.isInteger(maximumPerformers) ||
+		maximumPerformers < minimumPerformers
+	) {
+		throw new AppError(
+			"Check constraint violation in festival class configuration.",
+			400,
+		);
+	}
 	const now = new Date().toISOString();
 	const record: FestivalClassConfiguration = {
 		id: randomUUID(),
 		...input,
+		minimumPerformers,
+		maximumPerformers,
 		shopifyProductGid: input.shopifyProductGid ?? "",
 		shopifyVariantGid: input.shopifyVariantGid ?? "",
 		isActive: input.isActive ?? true,
@@ -48,11 +69,28 @@ export function updateClassConfigurationUnlocked(
 	) {
 		throw new Error("Festival class configuration not found.");
 	}
+	const minimumPerformers =
+		input.minimumPerformers ?? current.minimumPerformers;
+	const maximumPerformers =
+		input.maximumPerformers ?? current.maximumPerformers;
+	if (
+		!Number.isInteger(minimumPerformers) ||
+		minimumPerformers < MIN_ENSEMBLE_PERFORMERS ||
+		!Number.isInteger(maximumPerformers) ||
+		maximumPerformers < minimumPerformers
+	) {
+		throw new AppError(
+			"Check constraint violation in festival class configuration.",
+			400,
+		);
+	}
 	const updated: FestivalClassConfiguration = {
 		...current,
 		displayName: input.displayName ?? current.displayName,
 		minimumAge: input.minimumAge ?? current.minimumAge,
 		maximumAge: input.maximumAge ?? current.maximumAge,
+		minimumPerformers,
+		maximumPerformers,
 		price: input.price ?? current.price,
 		maximumPerformancePieces:
 			input.maximumPerformancePieces ?? current.maximumPerformancePieces,

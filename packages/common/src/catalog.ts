@@ -1,6 +1,11 @@
 import * as v from "valibot";
 import type { CatalogPrerequisiteWarning } from "./catalog-prerequisite-warnings.js";
 import type { FestivalClass } from "./domain.js";
+import {
+	DEFAULT_ENSEMBLE_MAX_PERFORMERS,
+	DEFAULT_ENSEMBLE_MIN_PERFORMERS,
+	MIN_ENSEMBLE_PERFORMERS,
+} from "./ensemble-registration.js";
 import { REPERTOIRE_RESOLVE_FLAG_TARGET_STATUSES } from "./repertoire.js";
 import { nonEmptyText } from "./schema-utils.js";
 
@@ -72,6 +77,16 @@ export const FestivalClassConfigurationDtoSchema = v.object({
 	divisionId: v.string(),
 	minimumAge: v.pipe(v.number(), v.integer(), v.minValue(0)),
 	maximumAge: v.pipe(v.number(), v.integer(), v.minValue(0)),
+	minimumPerformers: v.pipe(
+		v.number(),
+		v.integer(),
+		v.minValue(MIN_ENSEMBLE_PERFORMERS),
+	),
+	maximumPerformers: v.pipe(
+		v.number(),
+		v.integer(),
+		v.minValue(MIN_ENSEMBLE_PERFORMERS),
+	),
 	price: v.string(),
 	maximumPerformancePieces: MaximumPerformancePiecesSchema,
 	performanceMinutes: v.pipe(v.number(), v.integer(), v.minValue(1)),
@@ -93,6 +108,8 @@ export interface FestivalClassConfigurationDto {
 	divisionId: string;
 	minimumAge: number;
 	maximumAge: number;
+	minimumPerformers: number;
+	maximumPerformers: number;
 	price: string;
 	maximumPerformancePieces: 1 | 2 | 3;
 	performanceMinutes: number;
@@ -105,38 +122,66 @@ export interface FestivalClassConfigurationDto {
 	prerequisiteWarning?: CatalogPrerequisiteWarning | null;
 }
 
-export const CreateFestivalClassInputSchema = v.object({
-	displayName: nonEmptyText("Display name", 200),
-	classSubtypeId: nonEmptyText("Class subtype ID", 200),
-	divisionId: nonEmptyText("Division ID", 200),
-	minimumAge: v.pipe(v.number(), v.integer(), v.minValue(0)),
-	maximumAge: v.pipe(v.number(), v.integer(), v.minValue(0)),
-	price: nonEmptyText("Price", 50),
-	maximumPerformancePieces: v.optional(MaximumPerformancePiecesSchema),
-	performanceMinutes: v.pipe(v.number(), v.integer(), v.minValue(1)),
-	capacity: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
-	isActive: v.optional(v.boolean()),
-	shopifyProductGid: v.optional(v.string()),
-	shopifyVariantGid: v.optional(v.string()),
-});
+export const CreateFestivalClassInputSchema = v.pipe(
+	v.object({
+		displayName: nonEmptyText("Display name", 200),
+		classSubtypeId: nonEmptyText("Class subtype ID", 200),
+		divisionId: nonEmptyText("Division ID", 200),
+		minimumAge: v.pipe(v.number(), v.integer(), v.minValue(0)),
+		maximumAge: v.pipe(v.number(), v.integer(), v.minValue(0)),
+		minimumPerformers: v.optional(
+			v.pipe(v.number(), v.integer(), v.minValue(MIN_ENSEMBLE_PERFORMERS)),
+		),
+		maximumPerformers: v.optional(
+			v.pipe(v.number(), v.integer(), v.minValue(MIN_ENSEMBLE_PERFORMERS)),
+		),
+		price: nonEmptyText("Price", 50),
+		maximumPerformancePieces: v.optional(MaximumPerformancePiecesSchema),
+		performanceMinutes: v.pipe(v.number(), v.integer(), v.minValue(1)),
+		capacity: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+		isActive: v.optional(v.boolean()),
+		shopifyProductGid: v.optional(v.string()),
+		shopifyVariantGid: v.optional(v.string()),
+	}),
+	v.check((input) => {
+		const min = input.minimumPerformers ?? DEFAULT_ENSEMBLE_MIN_PERFORMERS;
+		const max = input.maximumPerformers ?? DEFAULT_ENSEMBLE_MAX_PERFORMERS;
+		return max >= min;
+	}, "Maximum performers must be greater than or equal to minimum performers."),
+);
 export type CreateFestivalClassInput = v.InferOutput<
 	typeof CreateFestivalClassInputSchema
 >;
 
-export const UpdateFestivalClassInputSchema = v.object({
-	displayName: v.optional(nonEmptyText("Display name", 200)),
-	minimumAge: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
-	maximumAge: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
-	price: v.optional(nonEmptyText("Price", 50)),
-	maximumPerformancePieces: v.optional(MaximumPerformancePiecesSchema),
-	performanceMinutes: v.optional(
-		v.pipe(v.number(), v.integer(), v.minValue(1)),
+export const UpdateFestivalClassInputSchema = v.pipe(
+	v.object({
+		displayName: v.optional(nonEmptyText("Display name", 200)),
+		minimumAge: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+		maximumAge: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+		minimumPerformers: v.optional(
+			v.pipe(v.number(), v.integer(), v.minValue(MIN_ENSEMBLE_PERFORMERS)),
+		),
+		maximumPerformers: v.optional(
+			v.pipe(v.number(), v.integer(), v.minValue(MIN_ENSEMBLE_PERFORMERS)),
+		),
+		price: v.optional(nonEmptyText("Price", 50)),
+		maximumPerformancePieces: v.optional(MaximumPerformancePiecesSchema),
+		performanceMinutes: v.optional(
+			v.pipe(v.number(), v.integer(), v.minValue(1)),
+		),
+		capacity: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+		isActive: v.optional(v.boolean()),
+		shopifyProductGid: v.optional(v.string()),
+		shopifyVariantGid: v.optional(v.string()),
+	}),
+	v.check(
+		(input) =>
+			input.minimumPerformers === undefined ||
+			input.maximumPerformers === undefined ||
+			input.maximumPerformers >= input.minimumPerformers,
+		"Maximum performers must be greater than or equal to minimum performers.",
 	),
-	capacity: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
-	isActive: v.optional(v.boolean()),
-	shopifyProductGid: v.optional(v.string()),
-	shopifyVariantGid: v.optional(v.string()),
-});
+);
 export type UpdateFestivalClassInput = v.InferOutput<
 	typeof UpdateFestivalClassInputSchema
 >;

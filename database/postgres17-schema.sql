@@ -524,6 +524,50 @@ CREATE TABLE orgs.daily_room_assignments (
 
 
 --
+-- Name: ensemble_group_members; Type: TABLE; Schema: orgs; Owner: -
+--
+
+CREATE TABLE orgs.ensemble_group_members (
+    id text NOT NULL,
+    organization_id text NOT NULL,
+    festival_id text NOT NULL,
+    ensemble_group_id text NOT NULL,
+    parent_customer_id text NOT NULL,
+    child_id text NOT NULL,
+    role text NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    joined_at timestamp with time zone DEFAULT now() NOT NULL,
+    removed_at timestamp with time zone,
+    removed_by_actor_type text,
+    removed_by_actor_id text,
+    CONSTRAINT ensemble_group_members_removed_by_actor_type_check CHECK (((removed_by_actor_type IS NULL) OR (removed_by_actor_type = ANY (ARRAY['parent'::text, 'admin'::text, 'system'::text])))),
+    CONSTRAINT ensemble_group_members_role_check CHECK ((role = ANY (ARRAY['primary'::text, 'member'::text]))),
+    CONSTRAINT ensemble_group_members_status_check CHECK ((status = ANY (ARRAY['active'::text, 'removed'::text])))
+);
+
+
+--
+-- Name: ensemble_groups; Type: TABLE; Schema: orgs; Owner: -
+--
+
+CREATE TABLE orgs.ensemble_groups (
+    id text NOT NULL,
+    organization_id text NOT NULL,
+    festival_id text NOT NULL,
+    class_registration_id text NOT NULL,
+    performing_group_name text NOT NULL,
+    join_code text NOT NULL,
+    join_code_active boolean DEFAULT true NOT NULL,
+    join_code_closed_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ensemble_groups_check CHECK ((((join_code_active = true) AND (join_code_closed_at IS NULL)) OR (join_code_active = false))),
+    CONSTRAINT ensemble_groups_join_code_check CHECK ((join_code ~ '^[0-9]{6}$'::text)),
+    CONSTRAINT ensemble_groups_performing_group_name_check CHECK ((length(btrim(performing_group_name)) > 0))
+);
+
+
+--
 -- Name: festival_child_age_snapshots; Type: TABLE; Schema: orgs; Owner: -
 --
 
@@ -599,7 +643,10 @@ CREATE TABLE orgs.festival_class_configurations (
     shopify_variant_gid text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT festival_class_configurations_check CHECK (((minimum_age >= 0) AND (maximum_age >= minimum_age) AND (maximum_performance_pieces = ANY (ARRAY[1, 2, 3])) AND (performance_minutes > 0) AND (capacity > 0)))
+    minimum_performers integer DEFAULT 3 NOT NULL,
+    maximum_performers integer DEFAULT 6 NOT NULL,
+    CONSTRAINT festival_class_configurations_check CHECK (((minimum_age >= 0) AND (maximum_age >= minimum_age) AND (maximum_performance_pieces = ANY (ARRAY[1, 2, 3])) AND (performance_minutes > 0) AND (capacity > 0))),
+    CONSTRAINT festival_class_configurations_performers_check CHECK (((minimum_performers >= 2) AND (maximum_performers >= minimum_performers)))
 );
 
 
@@ -1986,6 +2033,54 @@ ALTER TABLE ONLY orgs.daily_room_assignments
 
 
 --
+-- Name: ensemble_group_members ensemble_group_members_id_organization_id_key; Type: CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.ensemble_group_members
+    ADD CONSTRAINT ensemble_group_members_id_organization_id_key UNIQUE (id, organization_id);
+
+
+--
+-- Name: ensemble_group_members ensemble_group_members_pkey; Type: CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.ensemble_group_members
+    ADD CONSTRAINT ensemble_group_members_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ensemble_groups ensemble_groups_class_registration_id_key; Type: CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.ensemble_groups
+    ADD CONSTRAINT ensemble_groups_class_registration_id_key UNIQUE (class_registration_id);
+
+
+--
+-- Name: ensemble_groups ensemble_groups_id_organization_id_festival_id_key; Type: CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.ensemble_groups
+    ADD CONSTRAINT ensemble_groups_id_organization_id_festival_id_key UNIQUE (id, organization_id, festival_id);
+
+
+--
+-- Name: ensemble_groups ensemble_groups_id_organization_id_key; Type: CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.ensemble_groups
+    ADD CONSTRAINT ensemble_groups_id_organization_id_key UNIQUE (id, organization_id);
+
+
+--
+-- Name: ensemble_groups ensemble_groups_pkey; Type: CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.ensemble_groups
+    ADD CONSTRAINT ensemble_groups_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: festival_child_age_snapshots festival_child_age_snapshots_pkey; Type: CONSTRAINT; Schema: orgs; Owner: -
 --
 
@@ -3211,6 +3306,48 @@ CREATE INDEX idx_customer_festival_availability_org_festival_customer ON orgs.cu
 
 
 --
+-- Name: idx_ensemble_group_members_active_child; Type: INDEX; Schema: orgs; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_ensemble_group_members_active_child ON orgs.ensemble_group_members USING btree (organization_id, ensemble_group_id, child_id) WHERE (status = 'active'::text);
+
+
+--
+-- Name: idx_ensemble_group_members_active_primary; Type: INDEX; Schema: orgs; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_ensemble_group_members_active_primary ON orgs.ensemble_group_members USING btree (organization_id, ensemble_group_id) WHERE ((role = 'primary'::text) AND (status = 'active'::text));
+
+
+--
+-- Name: idx_ensemble_group_members_child; Type: INDEX; Schema: orgs; Owner: -
+--
+
+CREATE INDEX idx_ensemble_group_members_child ON orgs.ensemble_group_members USING btree (organization_id, festival_id, child_id) WHERE (status = 'active'::text);
+
+
+--
+-- Name: idx_ensemble_group_members_parent; Type: INDEX; Schema: orgs; Owner: -
+--
+
+CREATE INDEX idx_ensemble_group_members_parent ON orgs.ensemble_group_members USING btree (organization_id, festival_id, parent_customer_id) WHERE (status = 'active'::text);
+
+
+--
+-- Name: idx_ensemble_groups_active_code; Type: INDEX; Schema: orgs; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_ensemble_groups_active_code ON orgs.ensemble_groups USING btree (organization_id, festival_id, join_code) WHERE (join_code_active = true);
+
+
+--
+-- Name: idx_ensemble_groups_festival; Type: INDEX; Schema: orgs; Owner: -
+--
+
+CREATE INDEX idx_ensemble_groups_festival ON orgs.ensemble_groups USING btree (organization_id, festival_id);
+
+
+--
 -- Name: idx_festival_child_age_snapshots_one_active; Type: INDEX; Schema: orgs; Owner: -
 --
 
@@ -4270,6 +4407,70 @@ ALTER TABLE ONLY orgs.daily_room_assignments
 
 ALTER TABLE ONLY orgs.daily_room_assignments
     ADD CONSTRAINT daily_room_assignments_room_id_festival_id_organization_id_fkey FOREIGN KEY (room_id, festival_id, organization_id) REFERENCES orgs.rooms(id, festival_id, organization_id) ON DELETE CASCADE;
+
+
+--
+-- Name: ensemble_group_members ensemble_group_members_child_id_organization_id_parent_cus_fkey; Type: FK CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.ensemble_group_members
+    ADD CONSTRAINT ensemble_group_members_child_id_organization_id_parent_cus_fkey FOREIGN KEY (child_id, organization_id, parent_customer_id) REFERENCES orgs.festival_children(id, organization_id, parent_customer_id) ON DELETE CASCADE;
+
+
+--
+-- Name: ensemble_group_members ensemble_group_members_ensemble_group_id_organization_id_f_fkey; Type: FK CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.ensemble_group_members
+    ADD CONSTRAINT ensemble_group_members_ensemble_group_id_organization_id_f_fkey FOREIGN KEY (ensemble_group_id, organization_id, festival_id) REFERENCES orgs.ensemble_groups(id, organization_id, festival_id) ON DELETE CASCADE;
+
+
+--
+-- Name: ensemble_group_members ensemble_group_members_festival_id_organization_id_fkey; Type: FK CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.ensemble_group_members
+    ADD CONSTRAINT ensemble_group_members_festival_id_organization_id_fkey FOREIGN KEY (festival_id, organization_id) REFERENCES orgs.festivals(id, organization_id) ON DELETE CASCADE;
+
+
+--
+-- Name: ensemble_group_members ensemble_group_members_organization_id_fkey; Type: FK CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.ensemble_group_members
+    ADD CONSTRAINT ensemble_group_members_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES orgs.organizations(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ensemble_group_members ensemble_group_members_parent_customer_id_organization_id_fkey; Type: FK CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.ensemble_group_members
+    ADD CONSTRAINT ensemble_group_members_parent_customer_id_organization_id_fkey FOREIGN KEY (parent_customer_id, organization_id) REFERENCES orgs.festival_customers(id, organization_id) ON DELETE CASCADE;
+
+
+--
+-- Name: ensemble_groups ensemble_groups_class_registration_id_organization_id_fkey; Type: FK CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.ensemble_groups
+    ADD CONSTRAINT ensemble_groups_class_registration_id_organization_id_fkey FOREIGN KEY (class_registration_id, organization_id) REFERENCES orgs.class_registrations(id, organization_id) ON DELETE CASCADE;
+
+
+--
+-- Name: ensemble_groups ensemble_groups_festival_id_organization_id_fkey; Type: FK CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.ensemble_groups
+    ADD CONSTRAINT ensemble_groups_festival_id_organization_id_fkey FOREIGN KEY (festival_id, organization_id) REFERENCES orgs.festivals(id, organization_id) ON DELETE CASCADE;
+
+
+--
+-- Name: ensemble_groups ensemble_groups_organization_id_fkey; Type: FK CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.ensemble_groups
+    ADD CONSTRAINT ensemble_groups_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES orgs.organizations(id) ON DELETE CASCADE;
 
 
 --

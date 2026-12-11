@@ -26,6 +26,8 @@ function makeClass(id: string, overrides: Record<string, unknown> = {}) {
 		divisionId: "div-1",
 		minimumAge: 6,
 		maximumAge: 18,
+		minimumPerformers: 3,
+		maximumPerformers: 6,
 		price: "50.00",
 		maximumPerformancePieces: 2 as const,
 		performanceMinutes: 10,

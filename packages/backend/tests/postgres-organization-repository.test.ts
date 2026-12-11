@@ -31,6 +31,8 @@ const mockRow = {
 	division_id: "division-1",
 	minimum_age: 7,
 	maximum_age: 12,
+	minimum_performers: 3,
+	maximum_performers: 6,
 	price: "45.00",
 	maximum_performance_pieces: 2 as const,
 	performance_minutes: 8,
@@ -51,6 +53,8 @@ const expectedClassConfig = {
 	divisionId: "division-1",
 	minimumAge: 7,
 	maximumAge: 12,
+	minimumPerformers: 3,
+	maximumPerformers: 6,
 	price: "45.00",
 	maximumPerformancePieces: 2 as const,
 	performanceMinutes: 8,
@@ -346,6 +350,8 @@ describe("PostgresOrganizationRepository", () => {
 				false,
 				"gid://shopify/Product/2",
 				"gid://shopify/ProductVariant/2",
+				null,
+				null,
 			]);
 		});
 
@@ -363,6 +369,8 @@ describe("PostgresOrganizationRepository", () => {
 				"org-1",
 				"fest-1",
 				"class-1",
+				null,
+				null,
 				null,
 				null,
 				null,

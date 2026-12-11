@@ -5,6 +5,7 @@ import {
 	type ClassRegistrationState,
 	type ClassRegistrationTransitionRecord,
 } from "@festival/common";
+import type { InMemoryEnsembleRegistrationLifecycleHook } from "../ensemble-registration/index.js";
 import type {
 	ClassRegistrationActor,
 	ClassRegistrationDetailsInput,
@@ -22,6 +23,7 @@ export type InMemoryLockRunner = <T>(work: () => Promise<T>) => Promise<T>;
 export interface InMemoryClassRegistrationRepositoryOptions {
 	hasBlockingCheckout?: InMemoryBlockingCheckoutChecker;
 	withLock?: InMemoryLockRunner;
+	ensembleHooks?: InMemoryEnsembleRegistrationLifecycleHook;
 }
 
 export interface InMemoryClassConfig {
@@ -37,6 +39,7 @@ export interface InMemoryRegistrationStore {
 	classes: Map<string, InMemoryClassConfig>;
 	blockingCheckouts: Set<string>;
 	hasBlockingCheckout?: InMemoryBlockingCheckoutChecker;
+	ensembleHooks?: InMemoryEnsembleRegistrationLifecycleHook;
 	nextTransitionId(): string;
 }
 

@@ -131,6 +131,8 @@ export interface FestivalClassConfiguration {
 	divisionId: string;
 	minimumAge: number;
 	maximumAge: number;
+	minimumPerformers: number;
+	maximumPerformers: number;
 	price: string;
 	maximumPerformancePieces: 1 | 2 | 3;
 	performanceMinutes: number;

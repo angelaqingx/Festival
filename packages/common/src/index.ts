@@ -13,6 +13,7 @@ export * from "./customer-account.js";
 export * from "./daily-room-assignments.js";
 export * from "./directory.js";
 export * from "./domain.js";
+export * from "./ensemble-registration.js";
 export * from "./entitlement-report.js";
 export * from "./entitlements.js";
 export * from "./errors.js";

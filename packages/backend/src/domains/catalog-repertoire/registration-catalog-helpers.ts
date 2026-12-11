@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import {
 	AppError,
+	DEFAULT_ENSEMBLE_MAX_PERFORMERS,
+	DEFAULT_ENSEMBLE_MIN_PERFORMERS,
 	type FestivalClassCapacityAuditRecord,
 	type FestivalClassConfiguration,
 } from "@festival/common";
@@ -24,11 +26,11 @@ export type SqlRunner = Pick<typeof sql, "unsafe">;
 
 export function mapPgClassConfigError(error: unknown): never {
 	if (error instanceof AppError) throw error;
-	const code =
+	const pgErr =
 		error && typeof error === "object"
-			? ((error as { code?: string; errno?: string }).code ??
-				(error as { code?: string; errno?: string }).errno)
+			? (error as { code?: string; errno?: string })
 			: undefined;
+	const code = pgErr?.code ?? pgErr?.errno;
 	if (code === "23503") {
 		throw new AppError(
 			"Foreign key constraint violation in festival class configuration.",
@@ -41,7 +43,7 @@ export function mapPgClassConfigError(error: unknown): never {
 			400,
 		);
 	}
-	if (code === "23514") {
+	if (code === "23514" || pgErr?.errno === "23514") {
 		throw new AppError(
 			"Check constraint violation in festival class configuration.",
 			400,
@@ -82,12 +84,14 @@ export async function insertFestivalClassRow(
 		const rows = (await runner.unsafe(
 			`INSERT INTO ${schema}.festival_class_configurations (
 				id, organization_id, festival_id, display_name, class_subtype_id, division_id,
-				minimum_age, maximum_age, price, maximum_performance_pieces,
+				minimum_age, maximum_age, minimum_performers, maximum_performers,
+				price, maximum_performance_pieces,
 				performance_minutes, capacity, is_active, shopify_product_gid, shopify_variant_gid
 			 )
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 			 RETURNING id, organization_id, festival_id, display_name, class_subtype_id, division_id,
-					minimum_age, maximum_age, price, maximum_performance_pieces,
+					minimum_age, maximum_age, minimum_performers, maximum_performers,
+					price, maximum_performance_pieces,
 					performance_minutes, capacity, is_active, shopify_product_gid, shopify_variant_gid,
 					created_at, updated_at`,
 			[
@@ -99,6 +103,8 @@ export async function insertFestivalClassRow(
 				input.divisionId,
 				input.minimumAge,
 				input.maximumAge,
+				input.minimumPerformers ?? DEFAULT_ENSEMBLE_MIN_PERFORMERS,
+				input.maximumPerformers ?? DEFAULT_ENSEMBLE_MAX_PERFORMERS,
 				input.price,
 				input.maximumPerformancePieces,
 				input.performanceMinutes,
@@ -127,6 +133,8 @@ export async function updateFestivalClassRow(
 				display_name = COALESCE($4, display_name),
 				minimum_age = COALESCE($5, minimum_age),
 				maximum_age = COALESCE($6, maximum_age),
+				minimum_performers = COALESCE($14, minimum_performers),
+				maximum_performers = COALESCE($15, maximum_performers),
 				price = COALESCE($7, price),
 				maximum_performance_pieces = COALESCE($8, maximum_performance_pieces),
 				performance_minutes = COALESCE($9, performance_minutes),
@@ -137,7 +145,8 @@ export async function updateFestivalClassRow(
 				updated_at = NOW()
 			 WHERE organization_id = $1 AND festival_id = $2 AND id = $3
 			 RETURNING id, organization_id, festival_id, display_name, class_subtype_id, division_id,
-					minimum_age, maximum_age, price, maximum_performance_pieces,
+					minimum_age, maximum_age, minimum_performers, maximum_performers,
+					price, maximum_performance_pieces,
 					performance_minutes, capacity, is_active, shopify_product_gid, shopify_variant_gid,
 					created_at, updated_at`,
 			[
@@ -154,6 +163,8 @@ export async function updateFestivalClassRow(
 				input.isActive ?? null,
 				input.shopifyProductGid ?? null,
 				input.shopifyVariantGid ?? null,
+				input.minimumPerformers ?? null,
+				input.maximumPerformers ?? null,
 			],
 		)) as FestivalClassConfigurationRow[];
 		if (!rows[0]) {
@@ -216,7 +227,8 @@ export async function lockFestivalClassForUpdate(
 ): Promise<FestivalClassConfiguration | null> {
 	const rows = (await runner.unsafe(
 		`SELECT id, organization_id, festival_id, display_name, class_subtype_id, division_id,
-				minimum_age, maximum_age, price, maximum_performance_pieces,
+				minimum_age, maximum_age, minimum_performers, maximum_performers,
+				price, maximum_performance_pieces,
 				performance_minutes, capacity, is_active, shopify_product_gid, shopify_variant_gid,
 				created_at, updated_at
 		 FROM ${schema}.festival_class_configurations
