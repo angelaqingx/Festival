@@ -137,9 +137,13 @@ export async function inMemUpdateClassWithAudit(
 	actorUid?: string,
 	countPlaced?: () => Promise<number>,
 	recordAudit?: RecordCapacityAuditFn,
+	assertEmptyWaitlist?: () => Promise<void>,
 ): Promise<FestivalClassConfiguration> {
 	return withInMemoryCapacityLock(async () => {
 		const previous = state.festivalClassConfigurations.get(input.id);
+		if (previous?.isActive && input.isActive === false) {
+			await assertEmptyWaitlist?.();
+		}
 		const savedAuditLen = state.festivalClassCapacityAudits.length;
 		const staged = {
 			...state,

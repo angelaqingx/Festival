@@ -16,7 +16,6 @@ function matchesPrerequisiteClass(
 	requiredSubtypeId: string,
 ): boolean {
 	return (
-		candidate.isActive &&
 		candidate.classSubtypeId === requiredSubtypeId &&
 		candidate.divisionId === target.divisionId &&
 		candidate.minimumAge === target.minimumAge &&
@@ -76,24 +75,24 @@ export async function evaluateWaitlistPrerequisite(
 			classConfig.festivalId,
 		),
 	]);
-	const matchingPrereqClassIds = new Set(
+	const matchingPrereqClassActivity = new Map(
 		festivalClasses
 			.filter((cls) =>
 				matchesPrerequisiteClass(cls, classConfig, requiredSubtypeId),
 			)
-			.map((cls) => cls.id),
+			.map((cls) => [cls.id, cls.isActive]),
 	);
 	const hasConfirmedPrerequisite = entitlements.some(
 		(ent) =>
 			ent.status === "confirmed" &&
 			ent.childId === childId &&
-			matchingPrereqClassIds.has(ent.festivalClassId),
+			matchingPrereqClassActivity.has(ent.festivalClassId),
 	);
 	const hasWaitlistPrerequisite = waitlistEntries.some(
 		(entry) =>
 			entry.childId === childId &&
 			entry.status === "active" &&
-			matchingPrereqClassIds.has(entry.festivalClassId),
+			matchingPrereqClassActivity.get(entry.festivalClassId) === true,
 	);
 	if (!hasConfirmedPrerequisite && !hasWaitlistPrerequisite) {
 		throw new AppError(

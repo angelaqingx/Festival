@@ -8,6 +8,8 @@ import {
 	PostgresClassRegistrationRepository,
 } from "../../../src/domains/class-registration/index.js";
 import { PostgresOrganizationRepository } from "../../../src/repo/postgres-organization-repository.js";
+import { AdminClassCatalogService } from "../../../src/services/admin-class-catalog.service.js";
+import { AdminClassShopifySync } from "../../../src/services/admin-class-shopify-sync.js";
 import {
 	PostgresWaitlistRepository,
 	WaitlistService,
@@ -1002,6 +1004,81 @@ describe("class-registration lifecycle integration (Postgres 17)", () => {
 					repertoireJson: [newPiece],
 					registrationSnapshot: { repertoire: [newPiece] },
 				});
+			} finally {
+				await resetPostgresFixture(ctx.schema);
+			}
+		},
+	);
+
+	integrationTest(
+		"serializes Solo waitlist joins against class deactivation",
+		async () => {
+			const ctx = await seedFixture();
+			try {
+				const org = await ctx.orgRepo.findOrganizationById(ctx.orgId);
+				if (!org) throw new Error("Expected the seeded organization.");
+				const shopifySync = new AdminClassShopifySync(ctx.orgRepo);
+				const catalog = new AdminClassCatalogService(
+					ctx.orgRepo,
+					shopifySync,
+					undefined,
+					ctx.regRepo,
+				);
+				const join = {
+					organizationId: ctx.orgId,
+					festivalId: ctx.festivalAId,
+					festivalClassId: ctx.soloClassId,
+					parentCustomerId: ctx.parentAId,
+					childId: ctx.childA1Id,
+					actor: { actorType: "parent" as const, actorId: ctx.parentAId },
+				};
+				await ctx.orgRepo.updateRegistrationCatalogValue({
+					organizationId: ctx.orgId,
+					kind: "class_subtype",
+					id: ctx.soloSubtypeId,
+					collaborative: true,
+				});
+				const draft = await ctx.service.createDraft({
+					...join,
+					childId: ctx.childA2Id,
+				});
+				const stateChanges: boolean[] = [];
+				let joinedRegistrationId: string | undefined;
+				shopifySync.syncActiveStatus = async (_org, _class, isActive) => {
+					stateChanges.push(isActive);
+					if (!isActive && !joinedRegistrationId) {
+						const result = await ctx.service.createWaitlistRegistration(join);
+						joinedRegistrationId = result.registration.id;
+					}
+				};
+				const deactivate = () =>
+					catalog.deactivateClass(org.slug, "fa", ctx.soloClassId);
+
+				await expect(deactivate()).rejects.toMatchObject({
+					status: 409,
+					code: "class_waitlist_not_empty",
+				});
+				expect(stateChanges).toEqual([false, true]);
+				if (!joinedRegistrationId) throw new Error("Expected the raced entry.");
+				await ctx.service.withdraw({
+					organizationId: ctx.orgId,
+					registrationId: joinedRegistrationId,
+					actor: join.actor,
+				});
+				expect((await deactivate()).isActive).toBe(false);
+				await expect(
+					ctx.service.createWaitlistRegistration(join),
+				).rejects.toMatchObject({
+					status: 409,
+					code: "class_inactive",
+				});
+				await expect(
+					ctx.service.submitDraftToWaitlist({
+						organizationId: ctx.orgId,
+						registrationId: draft.registration.id,
+						actor: join.actor,
+					}),
+				).rejects.toMatchObject({ status: 409, code: "class_inactive" });
 			} finally {
 				await resetPostgresFixture(ctx.schema);
 			}

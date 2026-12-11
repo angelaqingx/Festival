@@ -16,12 +16,9 @@ import {
 } from "./drop-transfer-fees.js";
 import { runDropTransferTransaction } from "./drop-transfer-transaction.js";
 import {
-	assertPrerequisiteConfirmedForPromotion,
 	type ClassCapacityResolver,
-	type DropTransferOrgRepo,
 	entitlementStateSnapshot,
 	resolveClassCapacity,
-	selectEligibleWaitlistCandidate,
 } from "./drop-transfer-validation.js";
 import type { ClassCheckoutEventBus } from "./events.js";
 import type { CheckoutCommerceReadPort } from "./ports.js";
@@ -31,7 +28,6 @@ export interface DropTransferOpsContext {
 	entitlements: CheckoutCommerceReadPort;
 	changeRepo: RegistrationChangeRepository;
 	capacityResolver?: ClassCapacityResolver;
-	orgRepo?: DropTransferOrgRepo;
 	refundProvider?: ShopifyRefundProvider;
 	eventBus?: ClassCheckoutEventBus;
 }
@@ -176,15 +172,9 @@ export async function executePromotionOp(
 	existing: ClassEntitlement,
 	input: PromotionActionInput,
 ): Promise<WaitlistPromotionResult> {
-	return runDropTransferTransaction(ctx, async (txDeps) => {
-		const txCtx = { ...ctx, ...txDeps };
-		await assertPrerequisiteConfirmedForPromotion({
-			orgRepo: txCtx.orgRepo,
-			entitlements: txCtx.entitlements,
-			entitlement: existing,
-		});
-		return executePromotionTxOp(txCtx, existing, input);
-	});
+	return runDropTransferTransaction(ctx, (txDeps) =>
+		executePromotionTxOp({ ...ctx, ...txDeps }, existing, input),
+	);
 }
 
 async function promoteTopWaitlistedTxOp(
@@ -205,11 +195,10 @@ async function promoteTopWaitlistedTxOp(
 		festivalClassId: input.festivalClassId,
 		status: "waitlisted",
 	});
-	const ordered = waitlisted.sort(
+	const top = waitlisted.sort(
 		(a, b) =>
 			a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
-	);
-	const top = await selectEligibleWaitlistCandidate(txCtx, ordered);
+	)[0];
 	if (!top) return null;
 	return executePromotionTxOp(txCtx, top, {
 		organizationId: input.organizationId,

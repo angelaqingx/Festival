@@ -87,6 +87,23 @@ export async function acquireClassCapacityLockTx(
 	]);
 }
 
+export async function assertWaitlistClassActiveTx(
+	tx: SqlRunner,
+	schema: string,
+	organizationId: string,
+	festivalId: string,
+	festivalClassId: string,
+): Promise<void> {
+	const [record] = (await tx.unsafe(
+		`SELECT is_active FROM ${schema}.festival_class_configurations
+		 WHERE organization_id = $1 AND festival_id = $2 AND id = $3`,
+		[organizationId, festivalId, festivalClassId],
+	)) as Array<{ is_active: boolean }>;
+	if (record?.is_active === false) {
+		throw new AppError("This class is inactive.", 409, "class_inactive");
+	}
+}
+
 export async function acquireClassRegistrationAdvisoryLocksTx(
 	tx: SqlRunner,
 	organizationId: string,

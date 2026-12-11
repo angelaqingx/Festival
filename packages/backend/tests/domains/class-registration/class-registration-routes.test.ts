@@ -278,6 +278,10 @@ describe("Class Registration Lifecycle Routes", () => {
 		});
 		expect(transRes.status).toBe(200);
 		const transBody = await transRes.json();
+		expect(transBody.registration).toEqual({
+			festivalClassId: "class-solo",
+			childId: "child-1",
+		});
 		expect(
 			transBody.transitions.map((t: { toState: string }) => t.toState),
 		).toEqual([

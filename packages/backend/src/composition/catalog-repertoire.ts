@@ -2,6 +2,7 @@ import type { CreateAppOptions } from "../app.js";
 import type { MembershipCommerceRepository } from "../commerce/membership-commerce-repository.js";
 import type { AppEnv } from "../config/env.js";
 import { RepertoireService } from "../domains/catalog-repertoire/index.js";
+import type { ClassRegistrationRepository } from "../domains/class-registration/index.js";
 import {
 	InMemoryRepertoireRepository,
 	PostgresRepertoireRepository,
@@ -38,6 +39,7 @@ export async function createCatalogRepertoireComposition(params: {
 	repository: OrganizationRepository;
 	adminClassShopifySync: AdminClassShopifySync;
 	commerceRepository: MembershipCommerceRepository;
+	classRegistrationRepository: ClassRegistrationRepository;
 	repertoireRepository?: RepertoireRepository;
 }): Promise<CatalogRepertoireComposition> {
 	const {
@@ -46,6 +48,7 @@ export async function createCatalogRepertoireComposition(params: {
 		repository,
 		adminClassShopifySync,
 		commerceRepository,
+		classRegistrationRepository,
 	} = params;
 	const adminClassCatalogService =
 		options.adminClassCatalogService ??
@@ -53,6 +56,7 @@ export async function createCatalogRepertoireComposition(params: {
 			repository,
 			adminClassShopifySync,
 			commerceRepository,
+			classRegistrationRepository,
 		);
 	const repertoireRepository =
 		params.repertoireRepository ??

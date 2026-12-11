@@ -199,6 +199,36 @@ describe("waitlist, ensemble, and capacity scenarios", () => {
 		});
 	});
 
+	it("keeps the Concerto waitlist visible and identifies a Solo that is only in the cart", () => {
+		const items = [line(solo.id), line(concerto.id)];
+		const fullConcerto = fillClass(concerto.id, 2);
+
+		const cartOnly = evaluate(items, fullConcerto);
+		expect(cartOnly.results[1]).toMatchObject({
+			reasonCode: "SOLD_OUT",
+			waitlistEligible: true,
+			waitlistRequiredPrerequisite: {
+				requiredSubtypeId: SUBTYPE_SOLO,
+				requiredSubtypeName: "Solo",
+			},
+		});
+
+		const queued = evaluate(items, fullConcerto, {
+			activeWaitlistEntries: [{ childId: "child-1", festivalClassId: solo.id }],
+		});
+		const confirmed = evaluate(items, [
+			...fullConcerto,
+			createEntitlement(solo.id, "child-1"),
+		]);
+		for (const result of [queued, confirmed]) {
+			expect(result.results[1]).toMatchObject({
+				reasonCode: "SOLD_OUT",
+				waitlistEligible: true,
+			});
+			expect(result.results[1]?.waitlistRequiredPrerequisite).toBeUndefined();
+		}
+	});
+
 	it("3. Ensemble with capacity remains AVAILABLE and open in both Subcase 1a and 1b", () => {
 		const subcase1a = evaluate([line(ensemble.id)], fillClass(solo.id, 2));
 		const subcase1b = evaluate(

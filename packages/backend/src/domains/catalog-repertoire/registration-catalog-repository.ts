@@ -1,7 +1,8 @@
-import type {
-	FestivalClassCapacityAuditRecord,
-	FestivalClassConfiguration,
-	RegistrationCatalogValue,
+import {
+	AppError,
+	type FestivalClassCapacityAuditRecord,
+	type FestivalClassConfiguration,
+	type RegistrationCatalogValue,
 } from "@festival/common";
 import { sql } from "bun";
 import {
@@ -85,6 +86,7 @@ export interface RegistrationCatalogRepository {
 		input: UpdateFestivalClassConfigurationInput,
 		actorUid?: string,
 		countPlaced?: () => Promise<number>,
+		assertEmptyWaitlist?: () => Promise<void>,
 	): Promise<FestivalClassConfiguration>;
 	createFestivalClassConfiguration(
 		input: CreateFestivalClassConfigurationInput,
@@ -130,6 +132,7 @@ async function updateFestivalClassWithAuditTx(
 	schema: string,
 	input: UpdateFestivalClassConfigurationInput,
 	actorUid?: string,
+	requireEmptyWaitlist = false,
 ): Promise<FestivalClassConfiguration> {
 	return sql.begin(async (tx) => {
 		await tx.unsafe("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
@@ -144,6 +147,22 @@ async function updateFestivalClassWithAuditTx(
 		);
 		if (!previous) {
 			throw new Error("Festival class configuration not found.");
+		}
+		if (requireEmptyWaitlist && previous.isActive && input.isActive === false) {
+			const [waitlist] = (await tx.unsafe(
+				`SELECT 1 FROM ${schema}.class_registrations
+				 WHERE organization_id = $1 AND festival_id = $2 AND festival_class_id = $3
+				   AND state IN ('waitlist', 'available_for_registration')
+				 LIMIT 1`,
+				[input.organizationId, input.festivalId, input.id],
+			)) as Array<unknown>;
+			if (waitlist) {
+				throw new AppError(
+					"Resolve all waitlist entries and open offers before deactivating this class.",
+					409,
+					"class_waitlist_not_empty",
+				);
+			}
 		}
 		const updated = await updateFestivalClassRow(tx, schema, input);
 		if (input.capacity !== undefined && input.capacity !== previous.capacity) {
@@ -304,9 +323,15 @@ export class PostgresRegistrationCatalogRepository
 		input: UpdateFestivalClassConfigurationInput,
 		actorUid?: string,
 		_countPlaced?: () => Promise<number>,
+		assertEmptyWaitlist?: () => Promise<void>,
 	): Promise<FestivalClassConfiguration> {
 		await this.ensureReady();
-		return updateFestivalClassWithAuditTx(this.schema, input, actorUid);
+		return updateFestivalClassWithAuditTx(
+			this.schema,
+			input,
+			actorUid,
+			Boolean(assertEmptyWaitlist),
+		);
 	}
 
 	async createFestivalClassConfiguration(

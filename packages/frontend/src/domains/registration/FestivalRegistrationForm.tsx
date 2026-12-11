@@ -116,7 +116,12 @@ function ClassRowActionButton(props: {
 						)
 					}
 				>
-					{isWaitlist() ? "Join Waitlist" : "Register"}
+					{isWaitlist()
+						? state.classOptionEligibility.getOption(props.classId)
+								?.waitlistRequiredPrerequisite
+							? "View Waitlist"
+							: "Join Waitlist"
+						: "Register"}
 				</Button>
 			</Match>
 		</Switch>
@@ -446,6 +451,12 @@ export function FestivalRegistrationClassView(props: RegistrationViewProps) {
 									}
 									disabled={
 										state.isRegistrationBlocked() ||
+										state.classOptionEligibility.isEvaluating() ||
+										Boolean(state.classOptionEligibility.error()) ||
+										Boolean(
+											state.classOptionEligibility.getOption(cls.id)
+												?.waitlistRequiredPrerequisite,
+										) ||
 										!state.localSelectionValid() ||
 										state.pieceDirty()
 									}

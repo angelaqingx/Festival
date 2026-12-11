@@ -213,7 +213,6 @@ async function createFixture(
 			[concerto.id, caps.concerto ?? 2],
 			[ensemble.id, caps.ensemble ?? 2],
 		]),
-		orgRepo: orgs,
 		now: nowFn,
 	});
 	let entSeq = 0;
@@ -318,6 +317,13 @@ async function createFixture(
 		ensemble,
 		childA,
 		childB,
+		deactivateSolo: () =>
+			orgs.updateFestivalClassConfiguration({
+				organizationId: org.id,
+				festivalId: festival.id,
+				id: solo.id,
+				isActive: false,
+			}),
 		seedEnt,
 		fill,
 		join,
@@ -366,6 +372,36 @@ describe("Waitlist, Ensemble & Capacity Scenarios", () => {
 		await f.fill(f.solo.id);
 		await expectErr(f.join(f.concerto.id), 400, "missing_prerequisite");
 		await f.fill(f.concerto.id);
+		await expectErr(f.join(f.concerto.id), 400, "missing_prerequisite");
+	});
+
+	it("honors a confirmed Solo from a deactivated class when Concerto is full", async () => {
+		const f = await createFixture({ concerto: 1 });
+		await f.seedEnt(f.solo.id, f.childA.id, "confirmed");
+		await f.deactivateSolo();
+
+		await expectErr(f.join(f.concerto.id), 400, "waitlist_not_open");
+		await f.fill(f.concerto.id);
+
+		const eligibility = await f.evaluateElig(f.concerto.id);
+		expect(eligibility.results[0]).toMatchObject({
+			reasonCode: "SOLD_OUT",
+			waitlistEligible: true,
+		});
+		expect((await f.join(f.concerto.id)).entry.status).toBe("active");
+		await expectErr(
+			f.join(f.concerto.id, f.childB.id),
+			400,
+			"missing_prerequisite",
+		);
+	});
+
+	it("rejects a legacy Solo waitlist entry from a deactivated class", async () => {
+		const f = await createFixture();
+		await f.fill(f.solo.id);
+		await f.join(f.solo.id);
+		await f.deactivateSolo();
+
 		await expectErr(f.join(f.concerto.id), 400, "missing_prerequisite");
 	});
 
@@ -459,7 +495,7 @@ describe("Waitlist, Ensemble & Capacity Scenarios", () => {
 		expect((await f.checkoutOne(f.concerto.id)).checkoutUrl).toBeTruthy();
 	});
 
-	it("10b: DropTransferService.promoteRegistration rejects Concerto promotion while Solo is still waitlisted", async () => {
+	it("10b: DropTransferService allows administrators to promote Concerto while Solo is still waitlisted", async () => {
 		const f = await createFixture({ solo: 1, concerto: 1 });
 		await f.fill(f.solo.id);
 		const soloWait = await f.seedEnt(f.solo.id, f.childA.id, "waitlisted");
@@ -468,12 +504,8 @@ describe("Waitlist, Ensemble & Capacity Scenarios", () => {
 			f.childA.id,
 			"waitlisted",
 		);
-		await expectErr(
-			f.promoteEnt(concertoWait.id),
-			409,
-			"prerequisite_not_confirmed",
-		);
-		expect(await f.entStatus(concertoWait.id)).toBe("waitlisted");
+		expect((await f.promoteEnt(concertoWait.id)).promoted).toBe(true);
+		expect(await f.entStatus(concertoWait.id)).toBe("confirmed");
 		expect(await f.entStatus(soloWait.id)).toBe("waitlisted");
 	});
 });

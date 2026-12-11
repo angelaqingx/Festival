@@ -339,6 +339,7 @@ export class InMemoryTenantCatalogAdapter
 		>[0],
 		actorUid?: string,
 		countPlaced?: () => Promise<number>,
+		assertEmptyWaitlist?: () => Promise<void>,
 	) {
 		return inMemUpdateClassWithAudit(
 			this.state,
@@ -346,6 +347,7 @@ export class InMemoryTenantCatalogAdapter
 			actorUid,
 			countPlaced,
 			(audit) => this.recordFestivalClassCapacityAudit(audit),
+			assertEmptyWaitlist,
 		);
 	}
 	async createFestivalClassConfiguration(

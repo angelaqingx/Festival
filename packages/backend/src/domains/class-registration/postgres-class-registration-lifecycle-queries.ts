@@ -7,8 +7,10 @@ import {
 	type SqlRunner,
 } from "./postgres-class-registration-read-queries.js";
 import {
+	acquireClassCapacityLockTx,
 	assertNoBlockingCheckoutTx,
 	assertParentOwnership,
+	assertWaitlistClassActiveTx,
 	insertTransitionTx,
 	isPgUniqueViolation,
 	lockActivePerformersTx,
@@ -32,6 +34,14 @@ export async function createWaitlistRegistrationTx(
 ): Promise<ClassRegistrationMutationResult> {
 	assertValidClassRegistrationTransition(null, "waitlist");
 	assertParentOwnership(input.actor, input.parentCustomerId);
+	await acquireClassCapacityLockTx(tx, schema);
+	await assertWaitlistClassActiveTx(
+		tx,
+		schema,
+		input.organizationId,
+		input.festivalId,
+		input.festivalClassId,
+	);
 	await lockActivePerformersTx(
 		tx,
 		schema,

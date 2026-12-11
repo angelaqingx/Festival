@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
+import type { SubtypeDependencyDescriptor } from "@festival/common";
 import { createComponent } from "solid-js";
 import { createParentRegistrationState } from "../src/lib/parent-registration-state.js";
 import {
@@ -72,8 +73,11 @@ function installReloadMocks(options?: {
 	csrfToken?: string;
 	waitlistEntries?: Array<Record<string, unknown>>;
 	eligibilityReasonCode?: string;
-	eligibilityAvailability?: "available" | "waitlist";
+	eligibilityAvailability?: "available" | "open" | "waitlist";
 	isEligible?: boolean;
+	waitlistEligible?: boolean;
+	waitlistRequiredPrerequisite?: SubtypeDependencyDescriptor;
+	missingPrerequisite?: SubtypeDependencyDescriptor;
 }) {
 	const csrfToken = options?.csrfToken ?? "csrf-1";
 	const reasonCode = options?.eligibilityReasonCode ?? "AVAILABLE";
@@ -141,6 +145,9 @@ function installReloadMocks(options?: {
 				eligible: isEligible,
 				reasonCode,
 				availability,
+				waitlistEligible: options?.waitlistEligible,
+				waitlistRequiredPrerequisite: options?.waitlistRequiredPrerequisite,
+				missingPrerequisite: options?.missingPrerequisite,
 			})),
 		}),
 		getCustomerProfile: async () => ({
@@ -448,6 +455,117 @@ describe("registration workspace/cart and waitlist reload preservation (#545)", 
 			expect(ws.childId()).toBe("child-1");
 			expect(ws.divisionId()).toBe("");
 			expect(ws.teacherId()).toBe("");
+		} finally {
+			mounted.dispose();
+		}
+	});
+
+	it.each([
+		["Solo in cart", "SOLD_OUT", "waitlist", true, false],
+		[
+			"Solo waitlisted and Concerto open",
+			"MISSING_PREREQUISITE",
+			"open",
+			false,
+			false,
+		],
+		[
+			"Solo waitlisted and Concerto full",
+			"MISSING_PREREQUISITE",
+			"waitlist",
+			false,
+			true,
+		],
+	] as const)("renders Concerto waitlist guidance when %s", async (_name, reasonCode, availability, soloInCart, showsFull) => {
+		installBrowserStubs("/org/pafe/festival/spring-2026/register/class/cls-1");
+		stubDocument();
+		const prerequisite = {
+			requiredSubtypeId: "sub-solo",
+			requiredSubtypeName: "Piano Solo",
+		};
+		installReloadMocks({
+			eligibilityReasonCode: reasonCode,
+			eligibilityAvailability: availability,
+			waitlistEligible: true,
+			waitlistRequiredPrerequisite: soloInCart ? prerequisite : undefined,
+			missingPrerequisite: soloInCart ? undefined : prerequisite,
+		});
+		let joins = 0;
+		apiMocks.joinClassWaitlist = async () => {
+			joins++;
+			return {
+				entry: {
+					id: "wl-1",
+					festivalClassId: "cls-1",
+					childId: "child-1",
+					status: "active",
+					position: 1,
+					createdAtIso: "2026-04-01T00:00:00.000Z",
+				},
+			};
+		};
+		const app = makeController({
+			kind: "festival-register-class",
+			slug: "pafe",
+			festivalSlug: "spring-2026",
+			classId: "cls-1",
+		});
+		const ws = app.parentRegistration.workspace("pafe", "spring-2026");
+		ws.setChildId("child-1");
+		ws.setDivisionId("div-1");
+		ws.setTeacherId("teacher-1");
+		if (soloInCart) ws.cart.addItem(sampleCartEntry);
+		const draft = ws.classDraft({
+			childId: "child-1",
+			divisionId: "div-1",
+			teacherId: "teacher-1",
+			classId: "cls-1",
+		});
+		draft.setInstrumentId("inst-1");
+		draft.setPieces([
+			{ title: "Minuet", composer: "Bach", durationSeconds: 90 },
+		]);
+		const mounted = mountInShell(app, CustomerIdentityProvider, () =>
+			createComponent(FestivalClassRegistrationPage, {
+				app,
+				slug: "pafe",
+				festivalSlug: "spring-2026",
+				view: "class",
+				classId: "cls-1",
+			}),
+		);
+		try {
+			await flush();
+			await flush();
+			expect(mounted.boundaryErrors).toEqual([]);
+			const content = textOf(mounted.root);
+			expect(content).toContain(
+				soloInCart
+					? "Complete checkout for Piano Solo first"
+					: "while your performer is on the waitlist for Piano Solo",
+			);
+			expect(content.includes("Class full.")).toBe(showsFull);
+			const consent = allEls(mounted.root).find(
+				(el) => el.tag === "input" && el.props.type === "checkbox",
+			);
+			expect(consent).toBeDefined();
+			(consent?.props.onChange as ((e: unknown) => void) | undefined)?.({
+				currentTarget: { checked: true },
+			});
+			await flush();
+			const joinButton = allEls(mounted.root).find(
+				(el) => el.props["data-testid"] === "shared-form-join-waitlist",
+			);
+			expect(joinButton?.props.disabled).toBe(soloInCart);
+			const joinForm = allEls(mounted.root).find(
+				(el) => el.props["data-testid"] === "shared-waitlist-form",
+			);
+			expect(joinForm).toBeDefined();
+			(joinForm?.props.onSubmit as ((e: unknown) => void) | undefined)?.({
+				preventDefault: () => undefined,
+			});
+			await flush();
+			expect(joins).toBe(soloInCart ? 0 : 1);
 		} finally {
 			mounted.dispose();
 		}

@@ -3,6 +3,7 @@ import { EMPTY_SHOPIFY_CAPABILITIES } from "@festival/common";
 import { InMemoryCheckoutRepository } from "../src/checkout/checkout-repository.js";
 import { ClassCheckoutService } from "../src/checkout/class-checkout-service.js";
 import { InMemoryCustomerAccountRepository } from "../src/customer/in-memory-customer-account-repository.js";
+import { InMemoryClassRegistrationRepository } from "../src/domains/class-registration/index.js";
 import { AppError } from "../src/errors/app-error.js";
 import { InMemoryOrganizationRepository } from "../src/repo/in-memory-organization-repository.js";
 import { AdminClassCatalogService } from "../src/services/admin-class-catalog.service.js";
@@ -230,7 +231,13 @@ async function setupFixture(live = false) {
 		new ShopifyProductLifecycleService(shopifyClient, auditWriter),
 		keyring,
 	);
-	const service = new AdminClassCatalogService(repo, sync);
+	const classRegistrations = new InMemoryClassRegistrationRepository();
+	const service = new AdminClassCatalogService(
+		repo,
+		sync,
+		undefined,
+		classRegistrations,
+	);
 
 	const input = (
 		overrides: Partial<CreateFestivalClassInput> = {},
@@ -249,6 +256,7 @@ async function setupFixture(live = false) {
 	});
 
 	return {
+		classRegistrations,
 		repo,
 		org,
 		festival,
@@ -415,6 +423,47 @@ describe("Live Shopify Lifecycle Sync", () => {
 		expect(auditWriter.records.at(-1)?.operation).toBe("productVariantUpdate");
 		expect(auditWriter.records.at(-1)?.result).toBe("success");
 		expect((await getSaved(created.id))?.price).toBe("45.00");
+	});
+
+	it("requires clearing Solo waitlist entries and offers before deactivation", async () => {
+		const { classRegistrations, createValid, update, getSaved, shopifyClient } =
+			await setupFixture(true);
+		const solo = await createValid();
+		const parent = { actorType: "parent" as const, actorId: "parent-1" };
+		const admin = { actorType: "admin" as const, actorId: "admin-1" };
+		const { registration } =
+			await classRegistrations.createWaitlistRegistration({
+				organizationId: solo.organizationId,
+				festivalId: solo.festivalId,
+				festivalClassId: solo.id,
+				parentCustomerId: parent.actorId,
+				childId: "child-1",
+				actor: parent,
+			});
+		const action = {
+			organizationId: solo.organizationId,
+			registrationId: registration.id,
+			actor: admin,
+		};
+		const deactivate = () => update(solo.id, { isActive: false });
+		await expect(deactivate()).rejects.toMatchObject({
+			status: 409,
+			code: "class_waitlist_not_empty",
+		});
+		await classRegistrations.offerWaitlistRegistration(action);
+		await expect(deactivate()).rejects.toMatchObject({
+			status: 409,
+			code: "class_waitlist_not_empty",
+		});
+		expect((await getSaved(solo.id))?.isActive).toBe(true);
+		expect(shopifyClient.productUpdates).toHaveLength(0);
+
+		await classRegistrations.withdraw({
+			...action,
+			reason: "Waitlist cleanup",
+		});
+		expect((await deactivate()).isActive).toBe(false);
+		expect(shopifyClient.productUpdates.at(-1)?.status).toBe("ARCHIVED");
 	});
 
 	it("deactivates and reactivates class syncing ARCHIVED and ACTIVE status to Shopify", async () => {
