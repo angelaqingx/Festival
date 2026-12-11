@@ -30,21 +30,20 @@ export function mapPgClassConfigError(error: unknown): never {
 		error && typeof error === "object"
 			? (error as { code?: string; errno?: string })
 			: undefined;
-	const matches = (target: string) =>
-		pgErr?.code === target || pgErr?.errno === target;
-	if (matches("23503")) {
+	const code = pgErr?.code ?? pgErr?.errno;
+	if (code === "23503") {
 		throw new AppError(
 			"Foreign key constraint violation in festival class configuration.",
 			400,
 		);
 	}
-	if (matches("23505")) {
+	if (code === "23505") {
 		throw new AppError(
 			"Unique constraint violation in festival class configuration.",
 			400,
 		);
 	}
-	if (matches("23514")) {
+	if (code === "23514" || pgErr?.errno === "23514") {
 		throw new AppError(
 			"Check constraint violation in festival class configuration.",
 			400,
