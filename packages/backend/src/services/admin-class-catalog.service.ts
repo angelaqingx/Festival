@@ -5,6 +5,7 @@ import {
 	type FestivalClassCapacityAuditRecord,
 	type FestivalClassConfiguration,
 } from "@festival/common";
+import { attachCatalogPrerequisiteWarnings } from "../domains/catalog-repertoire/index.js";
 import { AppError } from "../errors/app-error.js";
 import type { OrganizationRepository } from "../repo/organization-repository.js";
 import type { UpdateFestivalClassInput } from "./admin-class-catalog-types.js";
@@ -111,10 +112,20 @@ export class AdminClassCatalogService {
 			orgSlug,
 			festivalShortName,
 		);
-		return this.repository.listFestivalClassConfigurations(
+		const allClasses = await this.repository.listFestivalClassConfigurations(
 			org.id,
 			festival.id,
-			!includeInactive,
+			false,
+		);
+		const visibleClasses = includeInactive
+			? allClasses
+			: allClasses.filter((cls) => cls.isActive);
+		return attachCatalogPrerequisiteWarnings(
+			this.repository,
+			org.id,
+			festival.id,
+			visibleClasses,
+			allClasses,
 		);
 	}
 
@@ -157,7 +168,13 @@ export class AdminClassCatalogService {
 					},
 					actorUid,
 				);
-			return created;
+			const [withWarning] = await attachCatalogPrerequisiteWarnings(
+				this.repository,
+				org.id,
+				festival.id,
+				[created],
+			);
+			return withWarning ?? created;
 		} catch (error) {
 			await this.shopifySync.tryCleanupProductGid(
 				org.id,
@@ -216,7 +233,13 @@ export class AdminClassCatalogService {
 					? () => commerce.countConfirmedClassEntitlements(org.id, classId)
 					: undefined,
 			);
-		return updated;
+		const [withWarning] = await attachCatalogPrerequisiteWarnings(
+			this.repository,
+			org.id,
+			festival.id,
+			[updated],
+		);
+		return withWarning ?? updated;
 	}
 
 	async getClassCapacityStatus(
