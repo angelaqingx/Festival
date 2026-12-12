@@ -4,7 +4,7 @@ import {
 	evaluateSchedulingCapacity,
 	type SchedulingCapacityResponse,
 } from "@festival/common";
-import { createComponent } from "solid-js";
+import { createComponent, createSignal } from "solid-js";
 import {
 	allEls,
 	type DNode,
@@ -75,52 +75,101 @@ function capacityAt(
 const byText = (root: DNode, tag: string, text: string) =>
 	allEls(root).find((el) => el.tag === tag && textOf(el).includes(text));
 
+/** Mounts the panel, opens the default hours editor, and submits a stale save. */
+async function mountAndSubmitStaleSave(
+	loadCapacity: (call: number) => Promise<SchedulingCapacityResponse>,
+) {
+	installBrowserStubs("/org/slug/festival/f/admin/scheduling");
+	let loads = 0;
+	const api = {
+		getCapacity: () => loadCapacity(loads++),
+		saveCapacity: async () => {
+			throw new ApiError("Capacity settings changed.", 409);
+		},
+	};
+	const refreshed: SchedulingCapacityResponse[] = [];
+	const [refresh, setRefresh] = createSignal(0);
+	const { root, boundaryErrors } = mountInBoundary(() =>
+		createComponent(FestivalSchedulingCapacityPanel, {
+			api: async () => api,
+			get refresh() {
+				return refresh();
+			},
+			onRefresh: (data: SchedulingCapacityResponse) => refreshed.push(data),
+		}),
+	);
+	await flush();
+
+	const dialog = byText(root, "dialog", "") as DNode;
+	Object.assign(dialog, {
+		showModal: () => undefined,
+		close: () => undefined,
+	});
+	(dialog as unknown as { open: boolean }).open = false;
+
+	const edit = byText(root, "button", "Edit festival default hours") as DNode;
+	(edit.props.onClick as (event: unknown) => void)({ currentTarget: edit });
+	await flush();
+
+	const form = allEls(dialog).find((el) => el.tag === "form") as DNode;
+	(form.props.onSubmit as (event: unknown) => void)({
+		preventDefault: () => undefined,
+	});
+	await flush();
+
+	return {
+		root,
+		boundaryErrors,
+		refreshed,
+		loads: () => loads,
+		requestNewerLoad: () => setRefresh((version) => version + 1),
+	};
+}
+
 describe("scheduling capacity stale save", () => {
 	it("hands the latest capacity to the page when a save is rejected as stale", async () => {
-		installBrowserStubs("/org/slug/festival/f/admin/scheduling");
 		const stale = capacityAt(1, "08:30");
 		const latest = capacityAt(2, "09:00");
-		let loads = 0;
-		const api = {
-			getCapacity: async () => (loads++ === 0 ? stale : latest),
-			saveCapacity: async () => {
-				throw new ApiError("Capacity settings changed.", 409);
-			},
-		};
-		const refreshed: SchedulingCapacityResponse[] = [];
-		const { root, boundaryErrors } = mountInBoundary(() =>
-			createComponent(FestivalSchedulingCapacityPanel, {
-				api: async () => api,
-				refresh: 0,
-				onRefresh: (data: SchedulingCapacityResponse) => refreshed.push(data),
-			}),
-		);
-		await flush();
-
-		const dialog = byText(root, "dialog", "") as DNode;
-		Object.assign(dialog, {
-			showModal: () => undefined,
-			close: () => undefined,
-		});
-		(dialog as unknown as { open: boolean }).open = false;
-
-		const edit = byText(root, "button", "Edit festival default hours") as DNode;
-		(edit.props.onClick as (event: unknown) => void)({ currentTarget: edit });
-		await flush();
-
-		const form = allEls(dialog).find((el) => el.tag === "form") as DNode;
-		(form.props.onSubmit as (event: unknown) => void)({
-			preventDefault: () => undefined,
-		});
-		await flush();
+		const { root, boundaryErrors, refreshed, loads } =
+			await mountAndSubmitStaleSave(async (call) =>
+				call === 0 ? stale : latest,
+			);
 		await flush();
 
 		expect(boundaryErrors).toEqual([]);
 		expect(textOf(root)).toContain("Capacity settings changed");
-		expect(loads).toBe(2);
+		expect(loads()).toBe(2);
 		expect(refreshed).toHaveLength(1);
 		expect(refreshed[0]?.revision).toBe(2);
 		expect(refreshed[0]?.config.defaultHours?.startTime).toBe("09:00");
+	});
+
+	it("does not publish a conflict refresh that a newer capacity load superseded", async () => {
+		const stale = capacityAt(1, "08:30");
+		const afterConflict = capacityAt(2, "09:00");
+		const afterAssignment = capacityAt(3, "10:00");
+		let finishConflictLoad: (data: SchedulingCapacityResponse) => void = () =>
+			undefined;
+		const { boundaryErrors, refreshed, requestNewerLoad } =
+			await mountAndSubmitStaleSave((call) => {
+				if (call === 0) return Promise.resolve(stale);
+				if (call === 1) {
+					return new Promise((resolve) => {
+						finishConflictLoad = resolve;
+					});
+				}
+				return Promise.resolve(afterAssignment);
+			});
+
+		// While the conflict refresh is pending, an assignment save starts a
+		// newer capacity load and it finishes first.
+		requestNewerLoad();
+		await flush();
+		finishConflictLoad(afterConflict);
+		await flush();
+
+		expect(boundaryErrors).toEqual([]);
+		expect(refreshed.map((data) => data.revision)).not.toContain(2);
 	});
 });
 
