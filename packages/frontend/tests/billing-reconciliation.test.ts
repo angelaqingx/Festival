@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
+import type { User } from "firebase/auth";
+import { batch, createComponent, createSignal } from "solid-js";
 import {
 	assertValidCreateBillingAdjustmentInput,
 	BILLING_ADJUSTMENT_TYPES,
@@ -27,12 +29,24 @@ import {
 	ledgerDirectionBadgeClass,
 	mismatchBadgeClass,
 } from "../src/pages/billingReconciliationHelpers.js";
+import {
+	apiMocks,
+	dom,
+	fakeUser,
+	flush,
+	installBrowserStubs,
+	makeController,
+	mountInBoundary,
+	resetHarness,
+	textOf,
+} from "./helpers/solidUniversalHarness.js";
 
 const read = (path: string) => Bun.file(new URL(path, import.meta.url)).text();
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {
 	globalThis.fetch = originalFetch;
+	resetHarness();
 });
 
 describe("billing API client & re-exports", () => {
@@ -365,5 +379,69 @@ describe("billing routing & dashboard wiring contract", () => {
 		expect(lazyPages).toContain('"org-billing": BillingReconciliationPage');
 		expect(appRoutes).toContain('path="/billing"');
 		expect(appRoutes).toContain("<Pages.BillingReconciliationPage");
+	});
+});
+
+describe("BillingReconciliationPage cold-load auth hydration", () => {
+	it("waits for firebaseUser and isAdminMember before calling listBillingMismatches with idToken", async () => {
+		installBrowserStubs("/organizations/pafe/billing");
+		const BillingReconciliationPage = await dom(
+			"pages/BillingReconciliationPage.tsx",
+			"BillingReconciliationPage",
+		);
+
+		const mismatchCalls: Array<{ slug: string; idToken?: string }> = [];
+		apiMocks.listBillingMismatches = async (slug: string, idToken?: string) => {
+			mismatchCalls.push({ slug, idToken });
+			return {
+				mismatches: [
+					{
+						id: "mis-1",
+						organizationId: "org-1",
+						customerId: "cust-42",
+						mismatchType: "paid_unregistered",
+						amountCents: 2500,
+						currencyCode: "USD",
+						resolved: false,
+						shopifyOrderId: "gid://shopify/Order/1001",
+					},
+				],
+			};
+		};
+
+		const [user, setUser] = createSignal<User | null>(null);
+		const [isAdmin, setIsAdmin] = createSignal(false);
+		const app = {
+			...makeController({ kind: "org-billing", slug: "pafe" }, user),
+			isAdminMember: isAdmin,
+		};
+
+		const { root, boundaryErrors, dispose } = mountInBoundary(() =>
+			createComponent(BillingReconciliationPage, { app, slug: "pafe" }),
+		);
+
+		try {
+			await flush();
+			expect(boundaryErrors).toHaveLength(0);
+			expect(mismatchCalls).toHaveLength(0);
+
+			batch(() => {
+				setUser(fakeUser("admin-1", "admin@example.com", "test-token"));
+				setIsAdmin(true);
+			});
+			await flush();
+
+			expect(mismatchCalls).toHaveLength(1);
+			expect(mismatchCalls[0]).toEqual({
+				slug: "pafe",
+				idToken: "test-token",
+			});
+			const renderedText = textOf(root);
+			expect(renderedText).toContain("cust-42");
+			expect(renderedText).toContain("Paid, Unregistered");
+			expect(renderedText).not.toContain("Failed to load mismatches.");
+		} finally {
+			dispose();
+		}
 	});
 });

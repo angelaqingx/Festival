@@ -1,9 +1,14 @@
 import type { RegistrationChangeLog } from "@festival/common";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { Button } from "../components/Button.js";
+import { verifyAdminPromotionPrerequisite } from "../lib/adminRegistrationPromotion.js";
+import { resolveAuthToken } from "../lib/api/client.js";
 import {
 	dropAdminRegistration,
+	getAdminRegistrationClassContext,
 	getRegistrationChangeLog,
+	listFestivalClasses,
+	listFestivalClassSubtypes,
 	promoteAdminRegistration,
 } from "../lib/api.js";
 import {
@@ -64,16 +69,51 @@ export function AdminRegistrationAuditModal(
 
 	async function handlePromote(e: Event) {
 		e.preventDefault();
+		if (isSubmitting()) return;
+		const { slug, festivalShortName, registrationId } = props;
 		setIsSubmitting(true);
 		setError(null);
 		setActionMessage(null);
 		try {
+			const idToken = await resolveAuthToken(props.idToken);
+			if (!idToken) throw new Error("Authentication required.");
+			const [registration, classes, { classSubtypes }] = await Promise.all([
+				getAdminRegistrationClassContext(
+					slug,
+					festivalShortName,
+					registrationId,
+					idToken,
+				),
+				listFestivalClasses(idToken, slug, festivalShortName),
+				listFestivalClassSubtypes(idToken, slug, festivalShortName),
+			]);
+			const classItem = classes.find(
+				(item) => item.id === registration.festivalClassId,
+			);
+			if (!classItem)
+				throw new Error("Could not verify the class prerequisite.");
+			await verifyAdminPromotionPrerequisite({
+				slug,
+				festivalSlug: festivalShortName,
+				idToken,
+				childId: registration.childId,
+				classItem,
+				classes,
+				classSubtypes,
+			});
+			if (
+				!props.isOpen ||
+				props.slug !== slug ||
+				props.festivalShortName !== festivalShortName ||
+				props.registrationId !== registrationId
+			)
+				return;
 			const result = await promoteAdminRegistration(
-				props.slug,
-				props.festivalShortName,
-				props.registrationId,
+				slug,
+				festivalShortName,
+				registrationId,
 				{ reason: promoteReason().trim() || undefined },
-				props.idToken,
+				idToken,
 			);
 			setActionMessage(
 				result.message || "Registration promoted successfully from waitlist.",

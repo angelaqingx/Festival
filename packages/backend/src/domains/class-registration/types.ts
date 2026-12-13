@@ -63,6 +63,13 @@ export interface ChangeDraftClassInput {
 	metadata?: Record<string, unknown>;
 }
 
+export interface UpdateDraftDetailsInput {
+	organizationId: string;
+	registrationId: string;
+	actor: ClassRegistrationActor;
+	details: ClassRegistrationDetailsInput;
+}
+
 export interface SubmitDraftToWaitlistInput {
 	organizationId: string;
 	registrationId: string;
@@ -194,6 +201,9 @@ export interface ClassRegistrationRepository {
 	changeDraftClass(
 		input: ChangeDraftClassInput,
 	): Promise<ClassRegistrationMutationResult>;
+	updateDraftDetails(
+		input: UpdateDraftDetailsInput,
+	): Promise<ClassRegistrationDetailsRecord>;
 	submitDraftToWaitlist(
 		input: SubmitDraftToWaitlistInput,
 	): Promise<ClassRegistrationMutationResult>;

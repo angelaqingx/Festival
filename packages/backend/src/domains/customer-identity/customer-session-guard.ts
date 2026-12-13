@@ -214,10 +214,62 @@ export async function resolveCheckoutAccessFlow(
 		organizationId: org.id,
 		organizationSlug: org.slug,
 		customerId: valid.customer.id,
+		shopifyCustomerGid: valid.customer.shopifyCustomerGid,
 		sessionId: touched.sessionId,
 		integrationVersion: touched.integrationVersion,
 		shopifyCustomerAccessToken: bundle.accessToken,
 	};
+}
+
+export async function resolveFormAndDeferredCheckoutAccessFlow(
+	ctx: SessionGuardContext,
+	slug: string,
+	sessionId: string | undefined,
+	csrf: string | undefined,
+	origin: string | undefined,
+) {
+	const { org, valid, touched } = await requireCsrfValidatedSession(
+		ctx,
+		slug,
+		sessionId,
+		csrf,
+		origin,
+	);
+	const formAccess = {
+		organizationId: org.id,
+		organizationTimezone: org.timezone,
+		customerId: valid.customer.id,
+		name: valid.customer.name.value,
+		email: valid.customer.email.value,
+		verifiedShopifyCustomerEmail:
+			valid.customer.email.source === "shopify"
+				? valid.customer.email.value
+				: undefined,
+	};
+	const getCheckoutAccess = async () => {
+		const { session, bundle } = await resolveAccessBundle(
+			ctx,
+			touched,
+			valid.integration,
+		);
+		const activeSession =
+			session.encryptedTokens !== touched.encryptedTokens
+				? await ctx.sessions.touchSession(
+						buildSessionTouchInput(ctx.idleMs, session, ctx.now()),
+					)
+				: touched;
+		if (!activeSession) throw new AppError("Customer session is invalid.", 401);
+		return {
+			organizationId: org.id,
+			organizationSlug: org.slug,
+			customerId: valid.customer.id,
+			shopifyCustomerGid: valid.customer.shopifyCustomerGid,
+			sessionId: activeSession.sessionId,
+			integrationVersion: activeSession.integrationVersion,
+			shopifyCustomerAccessToken: bundle.accessToken,
+		};
+	};
+	return { formAccess, getCheckoutAccess };
 }
 
 export async function resolveFormAccessFlow(

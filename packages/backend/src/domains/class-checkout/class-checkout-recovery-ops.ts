@@ -14,7 +14,9 @@ import {
 } from "./class-checkout-errors.js";
 import {
 	expireIntentIfNeeded,
+	type PreflightRecoveryResult,
 	preflightRecoveryOp,
+	preflightRecoveryWithResult,
 	type RecoveryOpsDeps,
 	resolveReadyRecoveryStatus,
 } from "./class-checkout-recovery-preflight.js";
@@ -32,7 +34,9 @@ import {
 export type { RestartUnissuedCartInput } from "./class-checkout-restart-selections.js";
 
 export {
+	type PreflightRecoveryResult,
 	preflightRecoveryOp,
+	preflightRecoveryWithResult,
 	type RecoveryOpsDeps,
 	resolveReadyRecoveryStatus,
 };

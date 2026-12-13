@@ -2,6 +2,27 @@ import type {
 	ClassEntitlement,
 	ClassEntitlementStatus,
 } from "./entitlements.js";
+
+export const ENSEMBLE_BLOCKER_KINDS = [
+	"below_minimum",
+	"above_maximum",
+	"age_band_mismatch",
+	"missing_draft",
+] as const;
+
+export type EnsembleBlockerKind = (typeof ENSEMBLE_BLOCKER_KINDS)[number];
+
+export interface EnsembleEligibilityBlocker {
+	kind: EnsembleBlockerKind;
+	groupName: string;
+	currentCount: number;
+	requiredMinimum: number;
+	requiredMaximum: number;
+	oldestAge: number | null;
+	classMinimumAge: number;
+	classMaximumAge: number;
+}
+
 import type {
 	ClassAvailabilityStatus,
 	FestivalClassConfiguration,
@@ -69,7 +90,10 @@ export interface ClassEligibilityResult {
 	dependencyDescriptor?: SubtypeDependencyDescriptor;
 	missingPrerequisite?: SubtypeDependencyDescriptor;
 	satisfiedPrerequisites?: SubtypeDependencyDescriptor[];
+	ensembleBlocker?: EnsembleEligibilityBlocker;
 	lineItemId?: string;
+	waitlistEligible?: boolean;
+	waitlistRequiredPrerequisite?: SubtypeDependencyDescriptor;
 }
 
 export type PurchaseEligibilityItemResult = ClassEligibilityResult;
@@ -85,6 +109,10 @@ export interface EvaluatePurchaseEligibilityInput {
 		| FestivalClassConfiguration[];
 	subtypes: Map<string, RegistrationCatalogValue> | RegistrationCatalogValue[];
 	activeEntitlements: ClassEntitlement[];
+	activeWaitlistEntries?: ReadonlyArray<{
+		childId: string;
+		festivalClassId: string;
+	}>;
 	isRegistrationOpen?: boolean;
 	mode?: PurchaseEligibilityMode;
 }
@@ -129,6 +157,10 @@ interface EvaluationContext {
 	classesMap: Map<string, FestivalClassConfiguration>;
 	subtypesMap: Map<string, RegistrationCatalogValue>;
 	activeEntitlements: ClassEntitlement[];
+	activeWaitlistEntries?: ReadonlyArray<{
+		childId: string;
+		festivalClassId: string;
+	}>;
 	items: ProposedPurchaseLineItem[];
 }
 
@@ -179,9 +211,15 @@ export function countPlacedEntitlementsForClass(
 	).length;
 }
 
-function matchesDivisionAndAge(
-	candidate: FestivalClassConfiguration,
-	target: FestivalClassConfiguration,
+export function matchesDivisionAndAge(
+	candidate: Pick<
+		FestivalClassConfiguration,
+		"divisionId" | "minimumAge" | "maximumAge"
+	>,
+	target: Pick<
+		FestivalClassConfiguration,
+		"divisionId" | "minimumAge" | "maximumAge"
+	>,
 ): boolean {
 	return (
 		candidate.divisionId === target.divisionId &&
@@ -236,6 +274,28 @@ function hasProposedItemPrerequisite(
 		return (
 			otherClass.classSubtypeId === requiredSubtypeId &&
 			matchesDivisionAndAge(otherClass, targetClass)
+		);
+	});
+}
+
+function hasWaitlistPrerequisite(
+	ctx: EvaluationContext,
+	item: ProposedPurchaseLineItem,
+	targetClass: FestivalClassConfiguration,
+	requiredSubtypeId: string,
+): boolean {
+	if (!ctx.activeWaitlistEntries || ctx.activeWaitlistEntries.length === 0) {
+		return false;
+	}
+	return ctx.activeWaitlistEntries.some((entry) => {
+		if (entry.childId !== item.childId) return false;
+		const prereqClass = ctx.classesMap.get(entry.festivalClassId);
+		if (!prereqClass?.isActive) return false;
+		return (
+			prereqClass.organizationId === ctx.organizationId &&
+			prereqClass.festivalId === ctx.festivalId &&
+			prereqClass.classSubtypeId === requiredSubtypeId &&
+			matchesDivisionAndAge(prereqClass, targetClass)
 		);
 	});
 }
@@ -378,6 +438,7 @@ function checkCapacitySoldOut(
 			availability: "waitlist",
 			capacity: capacityMetadata.capacity,
 			placedCount: capacityMetadata.placedCount,
+			waitlistEligible: true,
 			...(item.id ? { lineItemId: item.id } : {}),
 		};
 	}
@@ -457,6 +518,12 @@ function evaluateItemEligibility(
 			ctx,
 		);
 		if (!satisfiedByEntitlement && !satisfiedByProposed) {
+			const hasWaitlistPrereq = hasWaitlistPrerequisite(
+				ctx,
+				item,
+				targetClass,
+				requiredSubtypeId,
+			);
 			return {
 				childId: item.childId,
 				festivalClassId: item.festivalClassId,
@@ -464,6 +531,7 @@ function evaluateItemEligibility(
 				isEligible: false,
 				reasonCode: "MISSING_PREREQUISITE",
 				message: `Missing prerequisite: class requires subtype "${descriptor.requiredSubtypeName ?? requiredSubtypeId}" in the same division and age group.`,
+				waitlistEligible: hasWaitlistPrereq,
 				...(capacityMetadata ?? {}),
 				dependencyDescriptor: descriptor,
 				missingPrerequisite: descriptor,
@@ -515,7 +583,26 @@ function evaluateItemEligibility(
 			itemIndex,
 			ctx,
 		);
-		if (soldOutResult) return soldOutResult;
+		if (soldOutResult) {
+			if (
+				dependencyDescriptor &&
+				!satisfiedPrerequisites?.some(
+					(entry) => entry.satisfiedBy === "entitlement",
+				) &&
+				!hasWaitlistPrerequisite(
+					ctx,
+					item,
+					targetClass,
+					dependencyDescriptor.requiredSubtypeId,
+				)
+			) {
+				return {
+					...soldOutResult,
+					waitlistRequiredPrerequisite: dependencyDescriptor,
+				};
+			}
+			return soldOutResult;
+		}
 	}
 
 	return {
@@ -577,6 +664,7 @@ function evaluateCartPurchaseEligibility(
 		classesMap: normalizeClasses(input.classes),
 		subtypesMap: normalizeSubtypes(input.subtypes),
 		activeEntitlements: input.activeEntitlements,
+		activeWaitlistEntries: input.activeWaitlistEntries,
 		items: cartItems,
 	};
 	const results = cartItems.map((item, index) =>
@@ -598,6 +686,7 @@ function evaluateAdvisoryCandidateEligibility(
 		classesMap: normalizeClasses(input.classes),
 		subtypesMap: normalizeSubtypes(input.subtypes),
 		activeEntitlements: input.activeEntitlements,
+		activeWaitlistEntries: input.activeWaitlistEntries,
 		items: input.items,
 	};
 
@@ -645,3 +734,5 @@ export function evaluatePurchaseEligibility(
 	}
 	return evaluateCartPurchaseEligibility(input);
 }
+
+export * from "./catalog-prerequisite-warnings.js";

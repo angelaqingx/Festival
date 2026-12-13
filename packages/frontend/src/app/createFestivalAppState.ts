@@ -25,11 +25,13 @@ const ADMIN_BREADCRUMBS: Partial<Record<AppRoute["kind"], string>> = {
 	"festival-admin": "Admin > Festival",
 	"festival-admin-classes": "Admin > Festival > Classes",
 	"festival-admin-room-assignments": "Admin > Festival > Room assignments",
+	"festival-admin-scheduling": "Admin > Festival > Scheduling",
 	"org-admin-volunteers": "Admin > Volunteers",
 	"org-music-review": "Admin > Music Review",
 	"org-billing": "Admin > Billing Reconciliation",
 	"org-communications": "Admin > Communications",
 	"org-admin-checkout-recovery": "Admin > Checkout Recovery",
+	"org-admin-customer-performers": "Admin > Customer Performers",
 };
 
 function computeIsDropTransferEnabled(

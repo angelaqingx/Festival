@@ -1,4 +1,4 @@
-import { createSignal, For, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import type { FestivalAppController } from "../app/useFestivalAppController.js";
 import { AccessDeniedPanel } from "../components/AccessDeniedPanel.js";
 import { Button } from "../components/Button.js";
@@ -52,10 +52,15 @@ export function AdminMembershipProductsPage(
 		["one_to_two", "One or two divisions"],
 		["one_to_all", "One or more divisions"],
 	] as const;
-	onMount(() => {
+	let loadedPolicyKey = "";
+	createEffect(() => {
 		const route = props.app.route();
 		const user = props.app.firebaseUser();
-		if (route.kind !== "org-admin-memberships" || !user) return;
+		const isAdmin = props.app.isAdminMember();
+		if (route.kind !== "org-admin-memberships" || !user || !isAdmin) return;
+		const policyKey = `${route.slug}:${user.uid}`;
+		if (loadedPolicyKey === policyKey) return;
+		loadedPolicyKey = policyKey;
 		void (async () => {
 			try {
 				const response = await getAdminAccompanistPolicy(
@@ -64,6 +69,7 @@ export function AdminMembershipProductsPage(
 				);
 				setAccompanistPolicy(response.policy.policy);
 			} catch {
+				loadedPolicyKey = "";
 				setPolicyError("Accompanist division policy could not be loaded.");
 			}
 		})();

@@ -40,6 +40,7 @@ allowed = {
     "FESTIVAL_RECONCILIATION_TOKEN", "FESTIVAL_RUNTIME_TOKEN",
     "FESTIVAL_OPERATOR_TOKEN", "FESTIVAL_EVENT_BUS_TOKEN",
     "FESTIVAL_TENANT_RECONCILIATION_TOKENS_JSON", "ENABLE_DROP_TRANSFER",
+    "CUSTOMER_DNS_FAILOVER_POLICY",
 }
 for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
     line = line.strip()
@@ -167,6 +168,12 @@ if origin:
         valid_origin = False
     if not valid_origin:
         errors.append("FESTIVAL_PUBLIC_ORIGIN must be an HTTPS origin without port, path, query, or credentials")
+
+if (
+    "CUSTOMER_DNS_FAILOVER_POLICY" in values
+    and values["CUSTOMER_DNS_FAILOVER_POLICY"] not in {"all-answers", "none"}
+):
+    errors.append("CUSTOMER_DNS_FAILOVER_POLICY must be all-answers or none")
 
 if errors:
     for error in errors:

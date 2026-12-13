@@ -1,3 +1,4 @@
+export { assertCanArchiveChild } from "./child-archive-blockers.js";
 export { PostgresChildProfileRepository } from "./child-profile-repository.js";
 export { CustomerChildProfileService } from "./customer-child-profile-service.js";
 export { PostgresCustomerIntegrationRepository } from "./customer-integration-repository.js";
@@ -13,6 +14,7 @@ export { PostgresCustomerSessionRepository } from "./customer-session-repository
 export { OAUTH_STATE_TTL_MS } from "./oauth-discovery.js";
 export type {
 	ApplyCustomerProfileInput,
+	ChildArchiveBlockers,
 	ChildProfileRepository,
 	CreateChildWithAgeSnapshotInput,
 	CustomerAccountIntegrationRecord,
@@ -30,4 +32,6 @@ export type {
 	CustomerStaffAccessConsentRecord,
 	FestivalCustomerRecord,
 	JoinedSessionCustomerIntegration,
+	ListChildrenOptions,
+	UpdateChildProfileInput,
 } from "./types.js";

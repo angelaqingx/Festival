@@ -2,6 +2,7 @@ import type { AccompanistMembershipGrant } from "@festival/common";
 import {
 	AppError,
 	type ClassCheckoutLineItemInput,
+	type ClassRegistrationRecord,
 	type ClassRegistrationSnapshot,
 	type FestivalClassConfiguration,
 	type FestivalRecord,
@@ -9,6 +10,7 @@ import {
 	type RepertoirePiece,
 } from "@festival/common";
 import type { ClassRegistrationRepository } from "../class-registration/index.js";
+import type { EnsembleRegistrationRepository } from "../ensemble-registration/index.js";
 import type { CheckoutRepository } from "./checkout-types.js";
 import {
 	classCheckoutRequestFingerprint,
@@ -62,6 +64,7 @@ export interface ClassLineValidationDeps {
 	teachers: CheckoutTeacherDirectoryPort;
 	repertoire?: CheckoutRepertoireReadPort;
 	classRegistrations?: ClassRegistrationRepository;
+	ensembleRegistrations?: EnsembleRegistrationRepository;
 	now: () => Date;
 }
 
@@ -70,6 +73,7 @@ interface CatalogMaps {
 	subtypeMap: Map<string, RegistrationCatalogValue>;
 	instrumentMap: Map<string, RegistrationCatalogValue>;
 	preResolvedClasses: Map<string, FestivalClassConfiguration>;
+	parentRegistrations?: ClassRegistrationRecord[];
 	currencyCode: string;
 	capturedAtIso: string;
 	children: Map<string, Promise<CheckoutChildRecord>>;
@@ -191,7 +195,7 @@ async function resolveLineChildAndAge(
 	childId: string,
 	maps: CatalogMaps,
 ) {
-	const child = await memoizeLookup(maps.children, childId, () =>
+	const childPromise = memoizeLookup(maps.children, childId, () =>
 		validateChildOwnership(
 			deps.customers,
 			input.organizationId,
@@ -199,14 +203,15 @@ async function resolveLineChildAndAge(
 			childId,
 		),
 	);
-	const ageSnap = await memoizeLookup(maps.ageSnapshots, child.id, () =>
+	const ageSnapPromise = memoizeLookup(maps.ageSnapshots, childId, () =>
 		validateActiveChildAgeSnapshot(
 			deps.customers,
 			input.organizationId,
-			child.id,
+			childId,
 			deps.now(),
 		),
 	);
+	const [child, ageSnap] = await Promise.all([childPromise, ageSnapPromise]);
 	return { child, ageSnap };
 }
 
@@ -228,6 +233,7 @@ async function validateSingleClassLine(
 		input,
 		line,
 		festivalId,
+		maps.parentRegistrations,
 	);
 	const festivalClass = await resolveValidatedClassForLine(
 		deps,
@@ -236,7 +242,10 @@ async function validateSingleClassLine(
 		line.festivalClassId,
 		maps,
 	);
-	validateChildAgeRange(ageSnap.age, festivalClass);
+	const subtype = maps.subtypeMap.get(festivalClass.classSubtypeId) ?? null;
+	if (!(subtype?.collaborative && deps.ensembleRegistrations)) {
+		validateChildAgeRange(ageSnap.age, festivalClass);
+	}
 	const { teacherGrant, teacherName, accompanistGrant } =
 		await resolveLineParticipants(
 			deps,
@@ -245,7 +254,6 @@ async function validateSingleClassLine(
 			festivalClass.divisionId,
 			maps,
 		);
-	const subtype = maps.subtypeMap.get(festivalClass.classSubtypeId) ?? null;
 	const { pieces, instrument } = await resolveLinePiecesAndInstrument({
 		repertoire: deps.repertoire,
 		organizationId: input.organizationId,
@@ -321,16 +329,19 @@ async function loadLineCatalogMaps(
 ): Promise<{
 	festival?: FestivalRecord;
 	festivalId: string;
+	timezone: string;
 	subtypes: RegistrationCatalogValue[];
 	maps: CatalogMaps;
 }> {
 	const [
 		{ festival, festivalId, preResolvedClasses },
+		timezone,
 		divisions,
 		subtypes,
 		instruments,
 	] = await Promise.all([
 		resolveFestivalContextForLines(deps, input, lineInputs),
+		deps.organizations.getOrganizationTimezone(input.organizationId),
 		deps.catalog.listDivisions(input.organizationId, false),
 		deps.catalog.listRegistrationCatalogValues(
 			input.organizationId,
@@ -346,6 +357,7 @@ async function loadLineCatalogMaps(
 	return {
 		festival,
 		festivalId,
+		timezone,
 		subtypes,
 		maps: {
 			divisionMap: new Map(divisions.map((d) => [d.id, d.displayName])),
@@ -373,6 +385,7 @@ export async function validateAndPrepareClassLines(
 	timezone: string;
 	currencyCode: string;
 	subtypes: RegistrationCatalogValue[];
+	parentRegistrations?: ClassRegistrationRecord[];
 	validatedLines: ValidatedClassLineData[];
 }> {
 	const organization = await deps.organizations.findOrganizationById(
@@ -382,12 +395,16 @@ export async function validateAndPrepareClassLines(
 		throw new AppError("Organization was not found.", 404);
 	}
 	const currencyCode = organization.defaultCurrencyCode?.trim() || "USD";
-	const { festival, festivalId, subtypes, maps } = await loadLineCatalogMaps(
-		deps,
-		input,
-		lineInputs,
-		currencyCode,
-	);
+	const { festival, festivalId, timezone, subtypes, maps } =
+		await loadLineCatalogMaps(deps, input, lineInputs, currencyCode);
+	const parentRegistrations = deps.classRegistrations
+		? await deps.classRegistrations.listByParent(
+				input.organizationId,
+				input.customerId,
+				festivalId,
+			)
+		: undefined;
+	maps.parentRegistrations = parentRegistrations;
 	if (lineInputs.length > 1) {
 		// Reject oversized lines before any line starts resolving catalog works.
 		for (const line of lineInputs) {
@@ -415,9 +432,10 @@ export async function validateAndPrepareClassLines(
 	return {
 		festival,
 		festivalId,
-		timezone: organization.timezone || "UTC",
+		timezone,
 		currencyCode,
 		subtypes,
+		parentRegistrations,
 		validatedLines,
 	};
 }
@@ -427,6 +445,7 @@ export async function createClassCheckoutIntent(
 	input: StartClassCheckoutInput,
 	validatedLines: ValidatedClassLineData[],
 	now: Date,
+	claim?: { owner: string; leaseExpiresAtIso: string },
 ) {
 	const first = validatedLines[0];
 	const currencyCode = first.currencyCode;
@@ -467,6 +486,12 @@ export async function createClassCheckoutIntent(
 					classExecution: {
 						fingerprint: classCheckoutRequestFingerprint(input),
 						requestSnapshot: classCheckoutRequestSnapshot(input),
+						...(claim
+							? {
+									claimOwner: claim.owner,
+									leaseExpiresAtIso: claim.leaseExpiresAtIso,
+								}
+							: {}),
 					},
 				}
 			: {}),

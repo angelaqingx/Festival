@@ -13,6 +13,10 @@ import {
 	buildAdminFestivalCatalogRoutes,
 } from "./admin-org/admin-festival-catalog.routes.js";
 import {
+	ADMIN_FESTIVAL_SCHEDULING_ROUTE_SECURITY,
+	createAdminFestivalSchedulingRoutes,
+} from "./admin-org/admin-festival-scheduling.routes.js";
+import {
 	ADMIN_ORG_CORE_ROUTE_SECURITY,
 	buildAdminOrgCoreRoutes,
 } from "./admin-org/admin-org.routes.js";
@@ -20,6 +24,10 @@ import {
 	ADMIN_CLASS_REGISTRATIONS_ROUTE_SECURITY,
 	buildAdminClassRegistrationsRoutes,
 } from "./admin-registration/admin-class-registrations.routes.js";
+import {
+	ADMIN_ENSEMBLE_ROUTE_SECURITY,
+	buildAdminEnsembleRoutes,
+} from "./admin-registration/admin-ensemble.routes.js";
 import {
 	ADMIN_REGISTRATION_ACTIONS_ROUTE_SECURITY,
 	buildAdminRegistrationActionsRoutes,
@@ -61,6 +69,10 @@ import {
 	buildCustomerChildrenRoutes,
 	CUSTOMER_CHILDREN_ROUTE_SECURITY,
 } from "./customer/customer-children.routes.js";
+import {
+	buildCustomerEnsembleRoutes,
+	CUSTOMER_ENSEMBLE_ROUTE_SECURITY,
+} from "./customer/customer-ensemble.routes.js";
 import {
 	buildCustomerRegistrationRoutes,
 	CUSTOMER_REGISTRATION_ROUTE_SECURITY,
@@ -110,6 +122,7 @@ export { buildCommerceGroupRoutes, COMMERCE_GROUP_ROUTE_SECURITY };
 
 export const ORG_ADMIN_GROUP_ROUTE_SECURITY = [
 	...ADMIN_ORG_CORE_ROUTE_SECURITY,
+	...ADMIN_FESTIVAL_SCHEDULING_ROUTE_SECURITY,
 	...IDENTITY_ROUTE_SECURITY,
 	...STAFF_ROUTE_SECURITY,
 	...withRouteSecurity("/organizations/:slug", ORG_INFO_TENANT_ROUTE_SECURITY),
@@ -121,11 +134,20 @@ export function buildOrgAdminGroupRoutes(options: ApiRouterOptions) {
 		authVerifier,
 		customClaimsWriter,
 		accompanistMembershipService,
+		scheduleService,
 	} = options;
 	const repository = organizationService.repository;
 
 	return new Hono<ApiEnv>()
 		.route("/", buildAdminOrgCoreRoutes({ organizationService, authVerifier }))
+		.route(
+			"/",
+			createAdminFestivalSchedulingRoutes({
+				organizationService,
+				authVerifier,
+				scheduleService,
+			}),
+		)
 		.route(
 			"/",
 			buildIdentityRoutes({
@@ -294,11 +316,16 @@ export function buildDirectoryGroupRoutes(options: ApiRouterOptions) {
 export const REGISTRATION_GROUP_ROUTE_SECURITY = [
 	...ADMIN_REGISTRATION_ACTIONS_ROUTE_SECURITY,
 	...ADMIN_CLASS_REGISTRATIONS_ROUTE_SECURITY,
+	...ADMIN_ENSEMBLE_ROUTE_SECURITY,
 	...REGISTRAR_LOOKUP_ROUTE_SECURITY,
 	...ADMIN_WAITLIST_ROUTE_SECURITY,
 	...withRouteSecurity(
 		"/organizations/:slug/customer",
 		CUSTOMER_REGISTRATION_ROUTE_SECURITY,
+	),
+	...withRouteSecurity(
+		"/organizations/:slug/customer",
+		CUSTOMER_ENSEMBLE_ROUTE_SECURITY,
 	),
 	...withRouteSecurity(
 		"/organizations/:slug/customer",
@@ -311,6 +338,7 @@ export function buildRegistrationGroupRoutes(options: ApiRouterOptions) {
 		organizationService,
 		authVerifier,
 		classRegistrationService,
+		ensembleRegistrationService,
 		registrationChangeRepository,
 		waitlistService,
 		customerAccountService,
@@ -338,6 +366,14 @@ export function buildRegistrationGroupRoutes(options: ApiRouterOptions) {
 		)
 		.route(
 			"/",
+			buildAdminEnsembleRoutes({
+				organizationService,
+				authVerifier,
+				ensembleRegistrationService,
+			}),
+		)
+		.route(
+			"/",
 			buildRegistrarLookupRoutes({
 				organizationService,
 				authVerifier,
@@ -358,6 +394,13 @@ export function buildRegistrationGroupRoutes(options: ApiRouterOptions) {
 				classCheckoutService,
 				pendingClassCheckoutService,
 				classRegistrationService,
+			}),
+		)
+		.route(
+			"/organizations/:slug/customer",
+			buildCustomerEnsembleRoutes({
+				customerAccountService,
+				ensembleRegistrationService,
 			}),
 		)
 		.route(

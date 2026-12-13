@@ -1,5 +1,8 @@
 export type {
 	AddCatalogWorkInput,
+	AdminCustomerChildItem,
+	AdminCustomerChildResponse,
+	AdminCustomerChildrenResponse,
 	AdminCustomerSearchResponse,
 	AdminCustomerSearchResult,
 	AdminWaitlistRosterEntryDto,
@@ -113,8 +116,10 @@ export * from "./api/commerce.js";
 export * from "./api/concerto-catalog.js";
 export * from "./api/customer.js";
 export * from "./api/directory.js";
+export * from "./api/ensemble.js";
 export * from "./api/org-admin.js";
 export * from "./api/registration.js";
+export * from "./api/scheduling.js";
 export * from "./api/volunteers.js";
 export {
 	getCustomerFestivalAvailability,

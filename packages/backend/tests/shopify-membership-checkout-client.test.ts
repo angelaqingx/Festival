@@ -117,6 +117,87 @@ describe("ShopifyMembershipCheckoutClient", () => {
 		expect(new Headers(headers).has("Idempotency-Key")).toBe(false);
 	});
 
+	it("sanitizes createCart lines to valid Shopify CartLineInput fields", async () => {
+		let body = "";
+		const transport = new CustomerAccountTransport({
+			resolver: async () => [{ address: "8.8.8.8", family: 4, ttlSeconds: 60 }],
+			requester: async (_url, _answer, _agent, init) => {
+				body = String(init?.body);
+				return {
+					status: 200,
+					body: (async function* () {
+						yield new TextEncoder().encode(
+							JSON.stringify({
+								data: {
+									cartCreate: {
+										cart: { id: "gid://shopify/Cart/sanitized" },
+										userErrors: [],
+										warnings: [],
+									},
+								},
+							}),
+						);
+					})(),
+				};
+			},
+		});
+		const client = new ShopifyMembershipCheckoutClient(
+			{
+				getShopifyIntegration: async () => ({
+					storeDomain: "festival.myshopify.com",
+					integrationVersion: 3,
+					encryptedStorefrontPrivateToken: "ciphertext",
+				}),
+			} as never,
+			{ decrypt: () => "private-token" } as never,
+			transport,
+		);
+		await expect(
+			client.createCart({
+				organizationId: "org",
+				buyerAccessToken: "customer-token",
+				correlationId: "opaque-intent",
+				expectedStorefrontBinding: {
+					shopDomain: "festival.myshopify.com",
+					integrationVersion: 3,
+				},
+				lines: [
+					{
+						merchandiseId: "gid://shopify/ProductVariant/1",
+						shopifyVariantGid: "gid://shopify/ProductVariant/1",
+						variantGid: "gid://shopify/ProductVariant/1",
+						quantity: 1,
+						attributes: [
+							{ key: "festival_checkout_intent_line_id", value: "line-1" },
+						],
+					},
+					{
+						merchandiseId: "gid://shopify/ProductVariant/2",
+						shopifyVariantGid: "gid://shopify/ProductVariant/2",
+						variantGid: "gid://shopify/ProductVariant/2",
+						quantity: 2,
+					},
+				],
+			} as never),
+		).resolves.toEqual({ shopifyCartId: "gid://shopify/Cart/sanitized" });
+		const parsed = JSON.parse(body) as {
+			variables: { input: { lines: unknown[] } };
+		};
+		expect(parsed.variables.input.lines).toEqual([
+			{
+				merchandiseId: "gid://shopify/ProductVariant/1",
+				quantity: 1,
+				attributes: [
+					{ key: "festival_checkout_intent_line_id", value: "line-1" },
+				],
+			},
+			{
+				merchandiseId: "gid://shopify/ProductVariant/2",
+				quantity: 2,
+			},
+		]);
+	});
+
 	function checkoutFixture(responseForQuery: (query: string) => object) {
 		const apiDomain = "jrke10-1k.myshopify.com";
 		const integrationVersion = 3;
@@ -280,9 +361,13 @@ describe("ShopifyMembershipCheckoutClient", () => {
 			shopifyCartId: "gid://shopify/Cart/private",
 			signal: controller.signal,
 		});
-		expect(await started.promise).toBe(controller.signal);
+		const requestSignal = await started.promise;
+		expect(requestSignal).toBeInstanceOf(AbortSignal);
+		expect(requestSignal?.aborted).toBe(false);
 		const reason = new Error("Checkout lookup timed out.");
 		controller.abort(reason);
+		expect(requestSignal?.aborted).toBe(true);
+		expect(requestSignal?.reason).toBe(reason);
 		await expect(result).rejects.toBe(reason);
 	});
 

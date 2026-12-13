@@ -1,7 +1,12 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { type AppEnv, LOCAL_API_ORIGINS } from "../config/env.js";
+import {
+	type DnsFailoverMetrics,
+	mergeDnsFailoverMetrics,
+} from "../customer/customer-account-dns-failover.js";
 import type { DomainCacheInvalidator } from "../lib/domain-cache-invalidator.js";
+import { PostgresOrganizationRepository } from "../repo/postgres-organization-repository.js";
 import { buildApiRouter } from "../routes/api-router.js";
 import { buildAuthRouter } from "../routes/auth-router.js";
 import {
@@ -10,6 +15,7 @@ import {
 } from "../routes/private-runtime.routes.js";
 import { assertRouteSecurityInventory } from "../routes/route-security.js";
 import { PeriodicLeaseReaper } from "../runtime/periodic-lease-reaper.js";
+import type { ScheduleService } from "../scheduling/schedule-service.js";
 import { apiRequestSecurity } from "../security/request-security.js";
 import type { AuthComposition } from "./auth.js";
 import type { CatalogRepertoireComposition } from "./catalog-repertoire.js";
@@ -31,6 +37,7 @@ export interface RuntimeDependencies {
 	commerceProjection: CommerceProjectionComposition;
 	classCheckout: ClassCheckoutComposition;
 	volunteersComms: VolunteersCommsComposition;
+	scheduleService: ScheduleService;
 }
 
 export function bindDomainCacheInvalidators(deps: RuntimeDependencies): void {
@@ -41,6 +48,9 @@ export function bindDomainCacheInvalidators(deps: RuntimeDependencies): void {
 		customerIdentity,
 		commerceProjection,
 	} = deps;
+	if (tenantOrg.repository instanceof PostgresOrganizationRepository) {
+		tenantOrg.repository.bindCacheInvalidator(cacheInvalidator);
+	}
 	tenantOrg.organizationService.bindCacheInvalidator?.(cacheInvalidator);
 	catalogRepertoire.repertoireService.bindCacheInvalidator(cacheInvalidator);
 	customerIdentity.customerAccountService?.bindCacheInvalidator?.(
@@ -56,6 +66,9 @@ export function bindDomainCacheInvalidators(deps: RuntimeDependencies): void {
 		cacheInvalidator,
 	);
 	commerceProjection.shopifyWebhookService.bindCacheInvalidator?.(
+		cacheInvalidator,
+	);
+	commerceProjection.shopifyOrderProjectionService?.bindCacheInvalidator?.(
 		cacheInvalidator,
 	);
 }
@@ -103,6 +116,7 @@ function mountApiRouter(app: Hono, deps: RuntimeDependencies): void {
 		commerceProjection,
 		classCheckout,
 		volunteersComms,
+		scheduleService,
 	} = deps;
 	app.route(
 		"/api",
@@ -133,6 +147,7 @@ function mountApiRouter(app: Hono, deps: RuntimeDependencies): void {
 			repertoireRepository: catalogRepertoire.repertoireRepository,
 			repertoireService: catalogRepertoire.repertoireService,
 			classRegistrationService: classCheckout.classRegistrationService,
+			ensembleRegistrationService: classCheckout.ensembleRegistrationService,
 			registrationChangeRepository: classCheckout.registrationChangeRepository,
 			billingReconciliationService:
 				commerceProjection.billingReconciliationService,
@@ -140,6 +155,7 @@ function mountApiRouter(app: Hono, deps: RuntimeDependencies): void {
 			checkoutRecoveryService: classCheckout.checkoutRecoveryService,
 			participantProfileService: customerIdentity.participantProfileService,
 			waitlistService: classCheckout.waitlistService,
+			scheduleService,
 			publicOrigin: env.publicOrigin,
 		}),
 	);
@@ -184,6 +200,20 @@ export function buildRuntimeApp(deps: RuntimeDependencies) {
 			firebaseClaimsReconciliationService:
 				auth.firebaseClaimsReconciliationService,
 			hasShopifyKeyring: Boolean(commerceProjection.secretKeyring),
+			getUpstreamDnsFailoverMetrics: () => {
+				const sources: DnsFailoverMetrics[] = [];
+				if (deps.customerIdentity.customerAccountService) {
+					sources.push(
+						deps.customerIdentity.customerAccountService.dnsFailoverMetrics(),
+					);
+				}
+				if (deps.classCheckout.storefrontTransport) {
+					sources.push(
+						deps.classCheckout.storefrontTransport.dnsFailoverMetrics(),
+					);
+				}
+				return mergeDnsFailoverMetrics(sources);
+			},
 		}),
 	);
 

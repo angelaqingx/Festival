@@ -321,6 +321,26 @@ export function renderScenarioSummary(
 	return `## ${title}\n\n### Performance Breakdown\n\n${overview}\n\n### HTTP Status Distribution\n\n${statusTable}${renderErrorSection(allResults)}\n`;
 }
 
+export type BurstOutcomeKind =
+	| "success"
+	| "expected_conflict"
+	| "unexpected_error";
+
+export function classifyBurstOutcome(
+	status: number,
+	bodyText: string,
+	expectedConflictPatterns: readonly RegExp[],
+): BurstOutcomeKind {
+	if (status >= 200 && status < 300) return "success";
+	if (
+		(status === 400 || status === 409) &&
+		expectedConflictPatterns.some((pattern) => pattern.test(bodyText))
+	) {
+		return "expected_conflict";
+	}
+	return "unexpected_error";
+}
+
 export function publishSummary(markdown: string): void {
 	console.log(markdown);
 	const summaryPath = process.env.GITHUB_STEP_SUMMARY;

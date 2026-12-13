@@ -36,6 +36,7 @@ export type WaitlistClassRegistrationPort = Pick<
 	| "findActiveByChildAndClass"
 	| "createWaitlistRegistration"
 	| "submitDraftToWaitlist"
+	| "withdraw"
 >;
 
 export interface WaitlistServiceDependencies {
@@ -51,6 +52,7 @@ export interface WaitlistServiceDependencies {
 	) => Promise<boolean>;
 	classRegistrations?: WaitlistClassRegistrationPort;
 	repertoire?: RepertoireRepository;
+	withMutationLock?: <T>(operation: () => Promise<T>) => Promise<T>;
 }
 
 export interface JoinWaitlistInputParams {
@@ -105,6 +107,7 @@ export async function assertChildBelongsToParent(
 	organizationId: string,
 	parentCustomerId: string,
 	childId: string,
+	options?: { rejectArchived?: boolean },
 ): Promise<void> {
 	const child = await customerRepo.findChild(
 		organizationId,
@@ -116,6 +119,13 @@ export async function assertChildBelongsToParent(
 			"Child not found or does not belong to parent customer.",
 			404,
 			"child_not_found",
+		);
+	}
+	if (options?.rejectArchived && child.archivedAt != null) {
+		throw new AppError(
+			"Archived performer profiles cannot join a waitlist.",
+			409,
+			"child_archived",
 		);
 	}
 }
@@ -324,12 +334,38 @@ export async function executeWithdrawWaitlist(
 			);
 		}
 	}
+	const actor = {
+		actorType: params.actorType ?? "parent",
+		actorId: params.actorId ?? params.parentCustomerId,
+	} as const;
+	const canonical = await deps.classRegistrations?.findActiveByChildAndClass(
+		params.organizationId,
+		classConfig.festivalId,
+		classConfig.id,
+		resolvedChildId,
+	);
+	if (
+		canonical?.parentCustomerId === params.parentCustomerId &&
+		(canonical.state === "waitlist" ||
+			canonical.state === "available_for_registration") &&
+		!(await deps.waitlistRepo.findEntryById?.(
+			params.organizationId,
+			canonical.id,
+		))
+	) {
+		// A separate waitlist projection cannot update the canonical record itself.
+		await deps.classRegistrations?.withdraw({
+			organizationId: params.organizationId,
+			registrationId: canonical.id,
+			actor,
+		});
+	}
 	const result = await deps.waitlistRepo.withdrawEntry(
 		params.organizationId,
 		params.festivalClassId,
 		resolvedChildId,
-		params.actorType ?? "parent",
-		params.actorId ?? params.parentCustomerId,
+		actor.actorType,
+		actor.actorId,
 	);
 	return {
 		entry: result.entry,
@@ -357,6 +393,7 @@ export async function executeListParentWaitlistEntries(
 	const children = await deps.customerRepo.listChildren(
 		params.organizationId,
 		params.parentCustomerId,
+		{ includeArchived: true },
 	);
 	const childMap = new Map(children.map((c) => [c.id, c]));
 	return entries.map((entry) => {

@@ -1,5 +1,6 @@
 import {
 	AdminDiscardDraftClassRegistrationBodySchema,
+	type ClassRegistrationRecord,
 	OfferClassRegistrationBodySchema,
 	ReverseOfferClassRegistrationBodySchema,
 	WithdrawClassRegistrationBodySchema,
@@ -124,6 +125,7 @@ type ResolvedAdminAction = {
 	>;
 	id: string;
 	service: ClassRegistrationService;
+	registration: ClassRegistrationRecord;
 };
 
 const RESOLVED_ADMIN_ACTION = new WeakMap<Request, ResolvedAdminAction>();
@@ -157,13 +159,13 @@ async function resolveAndCacheAdminAction(
 	const service = requireClassRegistrationService(
 		options.classRegistrationService,
 	);
-	await resolveScopedRegistration({
+	const registration = await resolveScopedRegistration({
 		service,
 		id,
 		organizationId: tenant.organization.id,
 		festivalId: festival.id,
 	});
-	const resolved = { tenant, festival, id, service };
+	const resolved = { tenant, festival, id, service, registration };
 	RESOLVED_ADMIN_ACTION.set(c.req.raw, resolved);
 	return resolved;
 }
@@ -273,15 +275,19 @@ async function handleAdminListTransitions(
 	options: AdminRegistrationRoutesOptions,
 ) {
 	try {
-		const { tenant, id, service } = await resolveAndCacheAdminAction(
-			c,
-			options,
-		);
+		const { tenant, id, service, registration } =
+			await resolveAndCacheAdminAction(c, options);
 		const transitions = await service.listTransitions(
 			tenant.organization.id,
 			id,
 		);
-		return c.json({ transitions });
+		return c.json({
+			registration: {
+				festivalClassId: registration.festivalClassId,
+				childId: registration.childId,
+			},
+			transitions,
+		});
 	} catch (error) {
 		return toJsonError(c, error);
 	}

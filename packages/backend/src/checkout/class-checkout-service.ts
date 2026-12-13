@@ -16,11 +16,15 @@ import {
 	type ClassCheckoutStorefrontPort,
 	consoleClassCheckoutFailureLogger,
 	type EligibilityLookups,
+	type EligibilityWaitlistReadPort,
 	type EvaluatePurchaseEligibilityInput,
+	type PreflightRecoveryResult,
 	type StartClassCheckoutInput,
+	type StartClassCheckoutOptions,
 	silentClassCheckoutFailureLogger,
 } from "../domains/class-checkout/index.js";
 import type { ClassRegistrationRepository } from "../domains/class-registration/index.js";
+import type { EnsembleRegistrationRepository } from "../domains/ensemble-registration/index.js";
 import type { RepertoireRepository } from "../repertoire/repertoire-repository.js";
 import type { OrganizationRepository } from "../repo/organization-repository.js";
 import type { CheckoutRepository } from "./checkout-repository.js";
@@ -35,6 +39,7 @@ export {
 	consoleClassCheckoutFailureLogger,
 	type EvaluatePurchaseEligibilityInput,
 	type StartClassCheckoutInput,
+	type StartClassCheckoutOptions,
 };
 
 export interface ClassCheckoutStorefront {
@@ -121,6 +126,8 @@ export class ClassCheckoutService {
 		failureLogger: ClassCheckoutFailureLogger = silentClassCheckoutFailureLogger,
 		repertoire?: RepertoireRepository,
 		classRegistrations?: ClassRegistrationRepository,
+		ensembleRegistrations?: EnsembleRegistrationRepository,
+		waitlistRepo?: EligibilityWaitlistReadPort,
 	) {
 		this.domain = new ClassCheckoutExecutionService({
 			organizations,
@@ -132,6 +139,8 @@ export class ClassCheckoutService {
 			commerce,
 			repertoire,
 			classRegistrations,
+			ensembleRegistrations,
+			waitlistRepo,
 			now,
 			failureLogger,
 		});
@@ -148,8 +157,17 @@ export class ClassCheckoutService {
 		return this.domain.preflightRecovery(input);
 	}
 
-	start(input: StartClassCheckoutInput): Promise<ClassCheckoutResult> {
-		return this.domain.start(input);
+	preflightRecoveryWithResult(
+		input: StartClassCheckoutInput,
+	): Promise<PreflightRecoveryResult> {
+		return this.domain.preflightRecoveryWithResult(input);
+	}
+
+	start(
+		input: StartClassCheckoutInput,
+		options?: StartClassCheckoutOptions,
+	): Promise<ClassCheckoutResult> {
+		return this.domain.start(input, options);
 	}
 
 	recoveryStatus(input: {

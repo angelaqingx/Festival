@@ -2,8 +2,10 @@ import type {
 	AdminClassRegistrationEntryDto,
 	AdminClassRegistrationsResponse,
 	FestivalClassConfigurationDto,
+	RegistrationCatalogValue,
 } from "@festival/common";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { verifyAdminPromotionPrerequisite } from "../lib/adminRegistrationPromotion.js";
 import {
 	ApiError,
 	listAdminClassRegistrations,
@@ -25,6 +27,8 @@ export interface FestivalClassRegistrationsModalProps {
 	slug: string;
 	festivalSlug: string;
 	classItem: FestivalClassConfigurationDto | null;
+	classes: readonly FestivalClassConfigurationDto[];
+	classSubtypes: readonly RegistrationCatalogValue[];
 	idToken?: string | null;
 	getIdToken?: () => Promise<string | null>;
 	initialData?: AdminClassRegistrationsResponse;
@@ -164,15 +168,34 @@ export function FestivalClassRegistrationsModal(
 	}
 
 	function handleGrantOffer(entry: AdminClassRegistrationEntryDto) {
+		const { classItem, classes, classSubtypes, slug, festivalSlug } = props;
+		if (!classItem || busyEntryId() === entry.id) return;
 		void runEntryAction(
 			entry,
-			(t) =>
-				promoteAdminClassRegistration(
-					props.slug,
-					props.festivalSlug,
-					entry.id,
-					t,
-				),
+			async (idToken) => {
+				await verifyAdminPromotionPrerequisite({
+					slug,
+					festivalSlug,
+					idToken,
+					childId: entry.childId,
+					classItem,
+					classes,
+					classSubtypes,
+				});
+				if (
+					props.isOpen &&
+					props.slug === slug &&
+					props.festivalSlug === festivalSlug &&
+					props.classItem?.id === classItem.id
+				) {
+					await promoteAdminClassRegistration(
+						slug,
+						festivalSlug,
+						entry.id,
+						idToken,
+					);
+				}
+			},
 			"Could not grant offer.",
 		);
 	}

@@ -1296,18 +1296,60 @@ button.home-primary-action:hover {
 	padding: 0;
 }
 
-.customer-child-status {
-	margin-top: 0;
-	padding-top: 0;
-}
-
 .customer-children-form {
 	display: grid;
 	gap: 0.85rem;
+	padding: 1rem;
+	background: var(--bullet-panel);
+}
+
+.customer-children-add-form {
+	margin-bottom: 0.85rem;
+}
+
+.customer-children-add-form .customer-children-form {
+	border: 1px solid var(--bullet-panel-border);
+	border-radius: 12px;
+}
+
+.customer-children-form-row .customer-children-form {
+	border-bottom: 1px solid var(--bullet-panel-border);
+}
+
+.customer-children-form-row:last-child .customer-children-form {
+	border-bottom: 0;
+	border-end-start-radius: 11px;
+	border-end-end-radius: 11px;
+}
+
+.customer-children-form-heading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.85rem;
+}
+
+.customer-children-form-heading > h3,
+.customer-children-form > [role="alert"] {
+	margin: 0;
+}
+
+.customer-children-form .help-tooltip {
+	position: static;
+}
+
+.customer-children-form .help-tooltip-bubble {
+	left: 0;
+	right: auto;
+	max-width: min(300px, 100%);
+}
+
+.customer-children-age-check {
+	color: var(--bullet-success);
+	font-weight: 700;
 }
 
 .customer-children-name-layout-toggle {
-	justify-self: end;
 	width: 1.5em;
 	height: 1.5em;
 	padding: 0;
@@ -2135,6 +2177,194 @@ form.shopify-integration-card {
 	color: var(--bullet-soft-ink);
 }
 
+.admin-customer-performers {
+	min-width: 0;
+}
+
+.admin-performer-search {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: end;
+	gap: 0.75rem;
+}
+
+.admin-performer-search .field {
+	flex: 1 1 15rem;
+	min-width: 0;
+}
+
+.admin-performer-results,
+.admin-performer-sections,
+.admin-performer-section {
+	display: grid;
+	gap: 0.85rem;
+	min-width: 0;
+}
+
+.admin-customer-performers :is(h3, h4, p) {
+	margin: 0;
+}
+
+.admin-performer-section {
+	container: admin-performer-listing / inline-size;
+}
+
+.admin-performer-scroll-hint {
+	display: none;
+}
+
+@container admin-performer-listing (width < 32rem) {
+	.admin-performer-scroll-hint:not(.archived) {
+		display: block;
+	}
+}
+
+@container admin-performer-listing (width < 18rem) {
+	.admin-performer-scroll-hint {
+		display: block;
+	}
+}
+
+@media (max-width: 640px) {
+	.admin-performer-section .help-tooltip-bubble {
+		max-width: min(300px, 100%);
+	}
+}
+
+button.admin-performer-result {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.25rem 1rem;
+	text-align: start;
+	overflow-wrap: anywhere;
+}
+
+button.admin-performer-result[aria-pressed="true"] {
+	border-color: var(--bullet-accent);
+	background: var(--bullet-panel);
+}
+
+.admin-performer-table-scroll {
+	min-width: 0;
+	overflow-x: auto;
+	border-radius: 12px;
+	container-type: inline-size;
+}
+
+.admin-performer-table [role="cell"] {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.admin-performer-active-table {
+	min-width: 32rem;
+}
+
+.admin-performer-active-table > :is(.listing-table-header, .listing-table-row) {
+	grid-template-columns: minmax(0, 1fr) 6rem minmax(8rem, 1fr) 6.5rem;
+}
+
+.admin-performer-archived-table {
+	min-width: 18rem;
+}
+
+.admin-performer-archived-table
+	> :is(.listing-table-header, .listing-table-row) {
+	grid-template-columns: minmax(0, 1fr) 6rem 6.5rem;
+}
+
+.admin-performer-table button.secondary-button {
+	min-height: 2.25rem;
+	padding: 0.45rem 0.75rem;
+}
+
+.admin-performer-table button.secondary-button:disabled {
+	opacity: 0.55;
+}
+
+.admin-performer-confirmation-row {
+	border-bottom: 1px solid var(--bullet-panel-border);
+	background: var(--bullet-panel);
+}
+
+.admin-performer-confirmation-row:last-child {
+	border-bottom: 0;
+}
+
+.admin-performer-confirmation {
+	position: sticky;
+	inset-inline-start: 0;
+	max-width: min(100%, 100cqi);
+	padding: 1rem;
+}
+
+.listing-table.customer-children-table {
+	overflow: visible;
+}
+
+.customer-children-table > :is(.listing-table-header, .listing-table-row) {
+	grid-template-columns: minmax(0, 1fr) minmax(5rem, 10rem) 2.25rem;
+}
+
+.customer-children-table > .listing-table-header {
+	border-top: 0;
+	border-start-start-radius: 11px;
+	border-start-end-radius: 11px;
+}
+
+.customer-children-table [role="cell"] {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.customer-child-status {
+	display: flex;
+	align-items: center;
+	gap: 0.25rem;
+}
+
+.customer-children-edit-column {
+	text-align: center;
+}
+
+.parent-shell .customer-children-table button.customer-children-edit {
+	width: 2.25rem;
+	min-height: 2.25rem;
+	padding: 0;
+	border: 1px solid var(--bullet-panel-border);
+	border-radius: 8px;
+	background: var(--bullet-panel);
+	color: var(--bullet-ink);
+	box-shadow: none;
+	font-size: 1.15rem;
+	line-height: 1;
+}
+
+.parent-shell
+	.customer-children-table
+	button.customer-children-edit:hover:not([aria-disabled="true"]) {
+	border-color: var(--bullet-soft-ink);
+}
+
+.parent-shell
+	.customer-children-table
+	button.customer-children-edit[aria-disabled="true"] {
+	cursor: not-allowed;
+	opacity: 0.55;
+}
+
+@media (max-width: 640px) {
+	.customer-children-table > :is(.listing-table-header, .listing-table-row) {
+		grid-template-columns: minmax(0, 1fr) 6rem 2.25rem;
+		gap: 0.5rem;
+	}
+
+	.customer-children-table .help-tooltip-bubble {
+		max-width: min(300px, 100%);
+	}
+}
+
 .entitlement-summary-counts {
 	display: flex;
 	flex-wrap: wrap;
@@ -2165,10 +2395,15 @@ form.shopify-integration-card {
 	text-align: right;
 }
 
-.admin-page-content > .panel.flow-panel.entitlement-report {
+.admin-page-content > .panel.flow-panel.entitlement-report,
+.admin-page-content > .panel.flow-panel.room-assignments,
+.admin-page-content > .panel.flow-panel.festival-classes-panel {
 	width: 100%;
 	min-width: 0;
 	max-width: none;
+}
+
+.admin-page-content > .panel.flow-panel.entitlement-report {
 	container-type: inline-size;
 	container-name: entitlement-report;
 }
@@ -2466,18 +2701,72 @@ form.shopify-integration-card {
 	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
+.listing-table.festival-classes-table {
+	overflow-x: auto;
+}
+
 .festival-classes-table .listing-table-header,
 .festival-classes-table .listing-table-row {
 	grid-template-columns: minmax(130px, 1.8fr) minmax(90px, 1fr) minmax(
 			90px,
 			1fr
-		) 4.5rem 3.5rem 4.5rem 4.5rem 4.5rem 5rem minmax(170px, auto);
+		) 4.5rem 3.5rem 4.5rem 4.5rem 4.5rem minmax(8.5rem, auto) minmax(
+			170px,
+			auto
+		);
 }
 
 .festival-classes-table .listing-table-actions .secondary-button {
 	padding: 0.55rem 0.9rem;
 	font-size: 0.86rem;
 	white-space: nowrap;
+}
+
+.class-prereq-warning-trigger {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+	border: 1px solid rgba(146, 64, 14, 0.35);
+	cursor: pointer;
+	font-family: inherit;
+	line-height: 1.2;
+	text-align: left;
+}
+
+.class-prereq-warning-trigger:hover {
+	background: #92400e;
+}
+
+.class-prereq-warning-trigger:focus-visible {
+	outline: 2px solid var(--bullet-accent);
+	outline-offset: 2px;
+}
+
+.class-prereq-warning-icon {
+	width: 0.9rem;
+	height: 0.9rem;
+	flex-shrink: 0;
+}
+
+.class-prereq-warning-detail {
+	grid-column: 1 / -1;
+	margin-top: 0.25rem;
+	padding: 0.65rem 0.85rem;
+	border-radius: 8px;
+	border: 1px solid rgba(180, 83, 9, 0.35);
+	background: rgba(180, 83, 9, 0.08);
+	color: var(--bullet-ink);
+	font-size: 0.88rem;
+	line-height: 1.45;
+}
+
+.class-prereq-warning-detail p {
+	margin: 0;
+}
+
+.class-prereq-warning-near-matches {
+	margin: 0.35rem 0 0;
+	padding-left: 1.25rem;
 }
 
 .classes-table-scroll {
@@ -2489,6 +2778,44 @@ form.shopify-integration-card {
 .room-assignments,
 .room-assignments-scroll {
 	min-width: 0;
+}
+
+.room-assignment-summary {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+	gap: 0.75rem;
+	margin-block: 1rem;
+}
+
+.room-assignment-summary-card {
+	min-width: 0;
+	padding: 1rem;
+	border: 1px solid var(--bullet-panel-border);
+	border-radius: 12px;
+	background: var(--bullet-panel);
+}
+
+.room-assignment-summary-card p {
+	margin-block: 0.5rem 0;
+	color: var(--bullet-soft-ink);
+	font-size: 0.9rem;
+}
+
+.room-assignment-summary-label {
+	display: block;
+	margin-bottom: 0.35rem;
+	color: var(--bullet-soft-ink);
+	font-size: 0.74rem;
+	font-weight: 700;
+	letter-spacing: 0.05em;
+	text-transform: uppercase;
+}
+
+.room-assignment-summary-value {
+	display: block;
+	color: var(--bullet-ink);
+	font-size: 1.55rem;
+	line-height: 1.1;
 }
 
 .room-assignments-grid {
@@ -2548,6 +2875,63 @@ form.shopify-integration-card {
 
 .assignment-class-checks input[type="checkbox"] {
 	width: auto;
+}
+
+.scheduling-capacity {
+	min-width: 0;
+}
+
+.scheduling-capacity-table {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.scheduling-capacity-table th,
+.scheduling-capacity-table td {
+	min-width: 6rem;
+	padding: 0.5rem;
+	text-align: left;
+	vertical-align: top;
+}
+
+.scheduling-capacity-table small {
+	display: block;
+	margin-top: 0.25rem;
+	font-weight: normal;
+}
+
+.scheduling-capacity-list {
+	min-width: 9rem;
+	margin-block: 0 0.5rem;
+	padding-inline-start: 1.25rem;
+}
+
+.scheduling-capacity-editor form > fieldset,
+.scheduling-capacity-editor-group {
+	display: grid;
+	gap: 0.75rem;
+}
+
+.scheduling-capacity-editor-group > :is(h4, p),
+.scheduling-capacity-equipment > p {
+	margin: 0;
+}
+
+.scheduling-capacity-fields {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+	gap: 0.75rem;
+}
+
+.scheduling-capacity-interval {
+	min-width: 0;
+	margin: 0;
+	padding: 0.75rem;
+}
+
+.scheduling-capacity-equipment {
+	display: grid;
+	gap: 0.5rem;
 }
 
 .classes-filter-bar {
@@ -2911,7 +3295,8 @@ form.shopify-integration-card {
 		gap: 0.75rem;
 	}
 
-	.masthead {
+	.masthead,
+	.masthead.home-masthead {
 		grid-template-columns: 1fr;
 	}
 

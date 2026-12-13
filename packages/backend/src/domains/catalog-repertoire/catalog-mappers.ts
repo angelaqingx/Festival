@@ -31,7 +31,11 @@ export interface CreateFestivalClassConfigurationInput
 		| "isActive"
 		| "shopifyProductGid"
 		| "shopifyVariantGid"
+		| "minimumPerformers"
+		| "maximumPerformers"
 	> {
+	minimumPerformers?: number;
+	maximumPerformers?: number;
 	isActive?: boolean;
 	shopifyProductGid?: string;
 	shopifyVariantGid?: string;
@@ -44,6 +48,8 @@ export interface UpdateFestivalClassConfigurationInput {
 	displayName?: string;
 	minimumAge?: number;
 	maximumAge?: number;
+	minimumPerformers?: number;
+	maximumPerformers?: number;
 	price?: string;
 	maximumPerformancePieces?: 1 | 2 | 3;
 	performanceMinutes?: number;
@@ -113,6 +119,8 @@ export interface FestivalClassConfigurationRow {
 	division_id: string;
 	minimum_age: number;
 	maximum_age: number;
+	minimum_performers: number;
+	maximum_performers: number;
 	price: string;
 	maximum_performance_pieces: number;
 	performance_minutes: number;
@@ -249,6 +257,8 @@ export function mapFestivalClassConfiguration(
 		divisionId: row.division_id,
 		minimumAge: Number(row.minimum_age),
 		maximumAge: Number(row.maximum_age),
+		minimumPerformers: Number(row.minimum_performers),
+		maximumPerformers: Number(row.maximum_performers),
 		price: row.price,
 		maximumPerformancePieces: Number(row.maximum_performance_pieces) as
 			| 1

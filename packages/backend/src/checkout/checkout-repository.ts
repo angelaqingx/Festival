@@ -2,9 +2,11 @@ import {
 	AppError,
 	type ClassRegistrationMetadata,
 	type ClassRegistrationSnapshot,
+	type FestivalClassConfiguration,
 	type RepertoirePiece,
 } from "@festival/common";
 import {
+	type BlockingCheckoutState,
 	type CheckoutCartRecord,
 	type CheckoutIntentRecord,
 	type CheckoutIntentType,
@@ -17,6 +19,7 @@ import {
 import { PENDING_CLASS_CHECKOUT_LIMIT } from "../domains/class-checkout/pending-checkout-queries.js";
 import type { PendingClassCheckoutCandidates } from "../domains/class-checkout/pending-checkout-types.js";
 import type { ClassRegistrationRepository } from "../domains/class-registration/index.js";
+import type { EnsembleRegistrationRepository } from "../domains/ensemble-registration/index.js";
 import { withInMemoryCapacityLock } from "../repo/in-memory-capacity-lock.js";
 import type { InMemoryClassCheckoutExecutionRepository } from "./class-checkout-execution.js";
 import { withInMemoryCheckoutAdmissionLock } from "./in-memory-checkout-admission-lock.js";
@@ -81,6 +84,15 @@ export class InMemoryCheckoutRepository implements CheckoutRepository {
 	private hasClassCheckoutPaymentEvidence = (_intent: CheckoutIntentRecord) =>
 		false;
 	private classRegistrations?: ClassRegistrationRepository;
+	private ensembleRegistrations?: EnsembleRegistrationRepository;
+	private findFestivalClass?: (
+		organizationId: string,
+		festivalId: string,
+		festivalClassId: string,
+	) =>
+		| Promise<FestivalClassConfiguration | null>
+		| FestivalClassConfiguration
+		| null;
 
 	constructor(
 		private readonly now: () => Date = () => new Date(),
@@ -100,6 +112,8 @@ export class InMemoryCheckoutRepository implements CheckoutRepository {
 			registrationMetadata: this.registrationMetadata,
 			classExecutions: this.classExecutions,
 			classRegistrations: this.classRegistrations,
+			ensembleRegistrations: this.ensembleRegistrations,
+			findFestivalClass: this.findFestivalClass,
 			now: this.now,
 			hasPaymentEvidence: (intent) =>
 				this.hasClassCheckoutPaymentEvidence(intent),
@@ -112,11 +126,26 @@ export class InMemoryCheckoutRepository implements CheckoutRepository {
 		this.classRegistrations = repo;
 	}
 
-	hasBlockingCheckoutForRegistration(
+	setEnsembleRegistrationRepository(
+		repo: EnsembleRegistrationRepository | undefined,
+		findFestivalClass?: (
+			organizationId: string,
+			festivalId: string,
+			festivalClassId: string,
+		) =>
+			| Promise<FestivalClassConfiguration | null>
+			| FestivalClassConfiguration
+			| null,
+	): void {
+		this.ensembleRegistrations = repo;
+		this.findFestivalClass = findFestivalClass;
+	}
+
+	getBlockingCheckoutStateForRegistration(
 		organizationId: string,
 		registrationId: string,
 		checkoutIntentId: string | null,
-	): boolean {
+	): BlockingCheckoutState {
 		const nowMs = this.now().getTime();
 		for (const intent of this.intents.values()) {
 			if (
@@ -157,10 +186,27 @@ export class InMemoryCheckoutRepository implements CheckoutRepository {
 					Date.parse(intent.expiresAtIso) > nowMs &&
 					execution?.state !== "rejected")
 			) {
-				return true;
+				return intent.status === "needs_review" ||
+					this.hasClassCheckoutPaymentEvidence(intent)
+					? "needs_review_or_paid"
+					: "open_checkout";
 			}
 		}
-		return false;
+		return "none";
+	}
+
+	hasBlockingCheckoutForRegistration(
+		organizationId: string,
+		registrationId: string,
+		checkoutIntentId: string | null,
+	): boolean {
+		return (
+			this.getBlockingCheckoutStateForRegistration(
+				organizationId,
+				registrationId,
+				checkoutIntentId,
+			) !== "none"
+		);
 	}
 
 	setClassCheckoutPaymentEvidenceLookup(

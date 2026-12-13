@@ -1,0 +1,46 @@
+groups:
+  - name: festival_upstream_dns_alerts
+    rules:
+      - alert: UpstreamDnsFailoverActive
+        expr: |
+          (
+            sum(increase(festival_upstream_dns_failover_total[15m])) > 5
+          )
+          or
+          (
+            sum(
+              festival_upstream_dns_failover_total
+              unless
+              (festival_upstream_dns_failover_total offset 15m)
+            ) > 5
+          )
+        for: 0m
+        labels:
+          severity: warning
+          owner: platform-ops
+        annotations:
+          summary: "Upstream DNS failover is actively rerouting backend traffic"
+          description: "More than 5 upstream DNS failovers occurred within 15m. Investigate silent IPv6/Anycast degradation on the primary upstream IP and review Eric's revisit conditions if failovers persist."
+          runbook: "cloud-setup/monitoring/alerts-and-synthetics.md#runbook-11-upstream-dns-failover-active"
+
+      - alert: UpstreamDnsFailoverExhausted
+        expr: |
+          (
+            sum(increase(festival_upstream_dns_lease_exhausted_total[5m])) > 0
+          )
+          or
+          (
+            sum(
+              festival_upstream_dns_lease_exhausted_total
+              unless
+              (festival_upstream_dns_lease_exhausted_total offset 5m)
+            ) > 0
+          )
+        for: 0m
+        labels:
+          severity: critical
+          owner: platform-ops
+        annotations:
+          summary: "Upstream DNS failover exhausted all resolved IP candidates"
+          description: "All resolved upstream IPs are unreachable and upstream DNS failover lease candidates were exhausted within 5m."
+          runbook: "cloud-setup/monitoring/alerts-and-synthetics.md#runbook-12-upstream-dns-failover-exhausted"

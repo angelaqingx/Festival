@@ -87,6 +87,7 @@ const ROUTE_PATTERNS: readonly RoutePattern[] = [
 		["admin", "room-assignments"],
 		"festival-admin-room-assignments",
 	),
+	festivalRoute(["admin", "scheduling"], "festival-admin-scheduling"),
 	festivalRoute(["registrar", "lookup"], "festival-registrar-lookup", true),
 	festivalRoute(["volunteers"], "festival-volunteers"),
 	{
@@ -180,6 +181,11 @@ const ROUTE_PATTERNS: readonly RoutePattern[] = [
 	slugRoute(
 		["org", ":slug", "admin", "checkout-recovery"],
 		"org-admin-checkout-recovery",
+		true,
+	),
+	slugRoute(
+		["org", ":slug", "admin", "customers", "performers"],
+		"org-admin-customer-performers",
 		true,
 	),
 	{

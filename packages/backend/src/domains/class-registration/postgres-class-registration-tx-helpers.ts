@@ -4,6 +4,7 @@ import {
 	type ClassRegistrationState,
 	type ClassRegistrationTransitionRecord,
 } from "@festival/common";
+import { sql } from "bun";
 import {
 	type ClassRegistrationTransitionRow,
 	mapTransitionRow,
@@ -21,10 +22,18 @@ export function isPgUniqueViolation(
 	constraintName?: string,
 ): boolean {
 	if (!error || typeof error !== "object") return false;
-	const candidate = error as { code?: unknown; constraint?: unknown };
-	if (candidate.code !== "23505") return false;
+	const candidate = error as {
+		code?: unknown;
+		errno?: unknown;
+		constraint?: unknown;
+		message?: unknown;
+	};
+	if (candidate.code !== "23505" && candidate.errno !== "23505") return false;
 	if (!constraintName) return true;
-	return candidate.constraint === constraintName;
+	return (
+		candidate.constraint === constraintName ||
+		String(candidate.message ?? "").includes(constraintName)
+	);
 }
 
 export function assertParentOwnership(
@@ -39,6 +48,44 @@ export function assertParentOwnership(
 	}
 }
 
+export async function lockActivePerformersTx(
+	tx: SqlRunner,
+	schema: string,
+	input: {
+		organizationId: string;
+		parentCustomerId: string;
+		childIds: readonly string[];
+	},
+	action: "register" | "waitlist",
+): Promise<void> {
+	if (input.childIds.length === 0) return;
+	// A concurrent archive updates this row. Read the archive state after taking the lock.
+	const performers = (await tx.unsafe(
+		`SELECT archived_at IS NOT NULL AS archived
+		 FROM ${schema}.festival_children
+		 WHERE organization_id = $1 AND parent_customer_id = $2 AND id = ANY($3::text[])
+		 ORDER BY id
+		 FOR SHARE`,
+		[
+			input.organizationId,
+			input.parentCustomerId,
+			sql.array([...input.childIds], "text"),
+		],
+	)) as Array<{ archived: boolean }>;
+	if (performers.some((performer) => performer.archived)) {
+		throw action === "waitlist"
+			? new AppError(
+					"Archived performer profiles cannot join a waitlist.",
+					409,
+					"child_archived",
+				)
+			: new AppError(
+					"Archived performer profiles cannot be registered for classes.",
+					409,
+				);
+	}
+}
+
 export async function acquireClassCapacityLockTx(
 	tx: SqlRunner,
 	schema: string,
@@ -46,6 +93,23 @@ export async function acquireClassCapacityLockTx(
 	await tx.unsafe("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
 		`${schema}:class-capacity-cutoff`,
 	]);
+}
+
+export async function assertWaitlistClassActiveTx(
+	tx: SqlRunner,
+	schema: string,
+	organizationId: string,
+	festivalId: string,
+	festivalClassId: string,
+): Promise<void> {
+	const [record] = (await tx.unsafe(
+		`SELECT is_active FROM ${schema}.festival_class_configurations
+		 WHERE organization_id = $1 AND festival_id = $2 AND id = $3`,
+		[organizationId, festivalId, festivalClassId],
+	)) as Array<{ is_active: boolean }>;
+	if (record?.is_active === false) {
+		throw new AppError("This class is inactive.", 409, "class_inactive");
+	}
 }
 
 export async function acquireClassRegistrationAdvisoryLocksTx(

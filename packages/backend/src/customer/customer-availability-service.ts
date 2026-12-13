@@ -12,6 +12,7 @@ import {
 	type SubjectFestivalAvailability,
 	validateSaveCustomerFestivalAvailabilityRequest,
 } from "@festival/common";
+import type { MembershipCommerceRepository } from "../commerce/membership-commerce-repository.js";
 import { AppError } from "../errors/app-error.js";
 import type { OrganizationRepository } from "../repo/organization-repository.js";
 import type { CustomerAccountRepository } from "./customer-account-repository.js";
@@ -136,6 +137,10 @@ export class CustomerAvailabilityService {
 		private readonly accounts: CustomerAccountRepository,
 		private readonly customerAccountService: CustomerAccountService,
 		_now: () => Date = () => new Date(),
+		private readonly commerce?: Pick<
+			MembershipCommerceRepository,
+			"listClassEntitlements"
+		>,
 	) {}
 
 	private async hasActiveAccompanistMembership(
@@ -153,11 +158,26 @@ export class CustomerAvailabilityService {
 	private async resolveEligibleSubjects(
 		organizationId: string,
 		customerId: string,
+		festivalId?: string,
 	): Promise<AvailabilitySubject[]> {
-		const [isAccompanist, children] = await Promise.all([
+		const [isAccompanist, children, entitlements] = await Promise.all([
 			this.hasActiveAccompanistMembership(organizationId, customerId),
-			this.accounts.listChildren(organizationId, customerId),
+			this.accounts.listChildren(organizationId, customerId, {
+				includeArchived: true,
+			}),
+			festivalId && this.commerce
+				? this.commerce.listClassEntitlements({
+						organizationId,
+						parentCustomerId: customerId,
+						festivalId,
+					})
+				: Promise.resolve([]),
 		]);
+		const confirmedChildIds = new Set(
+			entitlements
+				.filter((entitlement) => entitlement.status === "confirmed")
+				.map((entitlement) => entitlement.childId),
+		);
 		const subjects: AvailabilitySubject[] = [];
 		if (isAccompanist) {
 			subjects.push({
@@ -167,6 +187,9 @@ export class CustomerAvailabilityService {
 			});
 		}
 		for (const child of children) {
+			if (child.archivedAt != null && !confirmedChildIds.has(child.id)) {
+				continue;
+			}
 			subjects.push({
 				subjectType: "child",
 				subjectId: child.id,
@@ -174,51 +197,6 @@ export class CustomerAvailabilityService {
 			});
 		}
 		return subjects;
-	}
-
-	private async resolveAvailabilityContext(
-		organizationId: string,
-		customerId: string,
-		preloaded?: {
-			readonly festivals?: readonly Festival[];
-			readonly eligibleSubjects?: readonly AvailabilitySubject[];
-		},
-	): Promise<{
-		festivals: readonly Festival[];
-		eligibleSubjects: readonly AvailabilitySubject[];
-	}> {
-		const hasFestivals = preloaded?.festivals !== undefined;
-		const hasSubjects = preloaded?.eligibleSubjects !== undefined;
-		if (hasFestivals && hasSubjects) {
-			return {
-				festivals: preloaded.festivals as readonly Festival[],
-				eligibleSubjects:
-					preloaded.eligibleSubjects as readonly AvailabilitySubject[],
-			};
-		}
-		if (hasFestivals) {
-			const eligibleSubjects = await this.resolveEligibleSubjects(
-				organizationId,
-				customerId,
-			);
-			return {
-				festivals: preloaded.festivals as readonly Festival[],
-				eligibleSubjects,
-			};
-		}
-		if (hasSubjects) {
-			const festivals = await this.organizations.listFestivals(organizationId);
-			return {
-				festivals,
-				eligibleSubjects:
-					preloaded.eligibleSubjects as readonly AvailabilitySubject[],
-			};
-		}
-		const [festivals, eligibleSubjects] = await Promise.all([
-			this.organizations.listFestivals(organizationId),
-			this.resolveEligibleSubjects(organizationId, customerId),
-		]);
-		return { festivals, eligibleSubjects };
 	}
 
 	private async buildAvailabilityResponse(
@@ -230,13 +208,17 @@ export class CustomerAvailabilityService {
 			readonly eligibleSubjects?: readonly AvailabilitySubject[];
 		},
 	): Promise<CustomerFestivalAvailabilityResponse> {
-		const { festivals, eligibleSubjects } =
-			await this.resolveAvailabilityContext(
+		const festivals =
+			preloaded?.festivals ??
+			(await this.organizations.listFestivals(organizationId));
+		const selected = selectFestival(festivals, festivalId);
+		const eligibleSubjects =
+			preloaded?.eligibleSubjects ??
+			(await this.resolveEligibleSubjects(
 				organizationId,
 				customerId,
-				preloaded,
-			);
-		const selected = selectFestival(festivals, festivalId);
+				selected?.id,
+			));
 		if (!selected) {
 			return {
 				organizationId,
@@ -328,6 +310,7 @@ export class CustomerAvailabilityService {
 		const eligibleSubjects = await this.resolveEligibleSubjects(
 			access.organizationId,
 			access.customerId,
+			selected.id,
 		);
 		verifySubjectsAuthorized(input, eligibleSubjects);
 		const entries = toAvailabilityEntries(

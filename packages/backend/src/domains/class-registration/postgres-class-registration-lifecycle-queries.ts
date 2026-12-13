@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { AppError, type ClassRegistrationState } from "@festival/common";
+import { closeEnsembleJoinCodeByRegistrationTx } from "../ensemble-registration/index.js";
 import {
 	type ClassRegistrationRow,
 	mapClassRegistrationRow,
@@ -7,10 +8,13 @@ import {
 	type SqlRunner,
 } from "./postgres-class-registration-read-queries.js";
 import {
+	acquireClassCapacityLockTx,
 	assertNoBlockingCheckoutTx,
 	assertParentOwnership,
+	assertWaitlistClassActiveTx,
 	insertTransitionTx,
 	isPgUniqueViolation,
+	lockActivePerformersTx,
 	lockClassRegistrationTx,
 	upsertRegistrationDetailsTx,
 } from "./postgres-class-registration-tx-helpers.js";
@@ -31,6 +35,24 @@ export async function createWaitlistRegistrationTx(
 ): Promise<ClassRegistrationMutationResult> {
 	assertValidClassRegistrationTransition(null, "waitlist");
 	assertParentOwnership(input.actor, input.parentCustomerId);
+	await acquireClassCapacityLockTx(tx, schema);
+	await assertWaitlistClassActiveTx(
+		tx,
+		schema,
+		input.organizationId,
+		input.festivalId,
+		input.festivalClassId,
+	);
+	await lockActivePerformersTx(
+		tx,
+		schema,
+		{
+			organizationId: input.organizationId,
+			parentCustomerId: input.parentCustomerId,
+			childIds: [input.childId],
+		},
+		"waitlist",
+	);
 	const registrationId = randomUUID();
 	let rows: ClassRegistrationRow[];
 	try {
@@ -233,6 +255,12 @@ export async function withdrawRegistrationTx(
 		[input.organizationId, current.id],
 	)) as ClassRegistrationRow[];
 	if (!updatedRows[0]) throw new Error("Unable to withdraw registration.");
+	await closeEnsembleJoinCodeByRegistrationTx(
+		tx,
+		schema,
+		input.organizationId,
+		current.id,
+	);
 	const transition = await insertTransitionTx(tx, schema, {
 		organizationId: input.organizationId,
 		registrationId: current.id,

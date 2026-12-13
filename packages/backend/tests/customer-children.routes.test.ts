@@ -37,6 +37,7 @@ function createFakeCustomerAccountService() {
 	const calls = {
 		listChildren: [] as Spy[],
 		createChild: [] as Spy[],
+		updateChild: [] as Spy[],
 		refreshChildAgeSnapshot: [] as Spy[],
 	};
 	const chk = (s?: string, c?: string) => {
@@ -86,6 +87,18 @@ function createFakeCustomerAccountService() {
 			});
 			return { ageSnapshot: DUMMY_SNAPSHOT };
 		},
+		updateChild: async (
+			slug: string,
+			sessionId?: string,
+			csrf?: string,
+			origin?: string,
+			childId?: string,
+			input?: unknown,
+		) => {
+			chk(sessionId, csrf ?? "");
+			calls.updateChild.push({ slug, sessionId, csrf, origin, childId, input });
+			return { child: DUMMY_CHILD };
+		},
 	} as unknown as CustomerAccountService;
 	return { service, calls };
 }
@@ -110,6 +123,7 @@ function req(app: Hono, m: string, p: string, h?: Headers, b?: string) {
 const EP = [
 	["GET", "/children"],
 	["POST", "/children", "{}", JSON_HDR],
+	["PATCH", "/children/child_1", "{}", JSON_HDR],
 	["POST", "/children/child_1/age-snapshot", "{}", JSON_HDR],
 ] as const;
 
@@ -188,6 +202,54 @@ describe("buildCustomerChildrenRoutes", () => {
 			childId: "child_1",
 			input: payload,
 		});
+	});
+
+	it("validates and forwards a child edit with separate name parts", async () => {
+		const { service, calls } = createFakeCustomerAccountService();
+		const app = createTestApp({ customerAccountService: service });
+		const headers = {
+			...AUTH,
+			...JSON_HDR,
+			"X-CSRF-Token": "valid-csrf",
+			Origin: "https://example.com",
+		};
+		const path = "/children/child_1";
+		const nameParts = {
+			firstName: "Alice Mae",
+			familyName: "Smith",
+			nickName: "Al",
+		};
+		const payload = { nameParts };
+		const res = await req(app, "PATCH", path, headers, JSON.stringify(payload));
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ child: DUMMY_CHILD });
+		expect(calls.updateChild).toEqual([
+			{
+				slug: "fest",
+				sessionId: "sess_1",
+				csrf: "valid-csrf",
+				origin: "https://example.com",
+				childId: "child_1",
+				input: payload,
+			},
+		]);
+		const invalid = await req(
+			app,
+			"PATCH",
+			path,
+			headers,
+			JSON.stringify({ birthday: "2026-02-30" }),
+		);
+		expect(invalid.status).toBe(400);
+		const denied = await req(
+			app,
+			"PATCH",
+			path,
+			{ ...headers, "X-CSRF-Token": "invalid" },
+			JSON.stringify(payload),
+		);
+		expect(denied.status).toBe(403);
+		expect(calls.updateChild).toHaveLength(1);
 	});
 
 	it("returns 503 across all endpoints when service is unavailable", async () => {

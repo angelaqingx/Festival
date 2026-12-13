@@ -1,0 +1,159 @@
+rule_files:
+  - upstream-dns-alert-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: Healthy baseline emits zero upstream DNS failover alerts
+    interval: 1m
+    input_series:
+      - series: 'festival_upstream_dns_failover_total{family="6",code="ECONNREFUSED",outcome="recovered"}'
+        values: '0x15'
+      - series: 'festival_upstream_dns_lease_exhausted_total{policy="all-answers"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: UpstreamDnsFailoverActive
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: UpstreamDnsFailoverExhausted
+        exp_alerts: []
+
+  - name: UpstreamDnsFailoverActive does not fire when <= 5 failovers occur in 15m
+    interval: 1m
+    input_series:
+      - series: 'festival_upstream_dns_failover_total{family="6",code="ECONNREFUSED",outcome="recovered"}'
+        values: '0 0 5 5 5'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: UpstreamDnsFailoverActive
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: UpstreamDnsFailoverActive
+        exp_alerts: []
+
+  - name: UpstreamDnsFailoverActive fires when > 5 failovers occur in 15m and resolves after 15m of quiet
+    interval: 1m
+    input_series:
+      - series: 'festival_upstream_dns_failover_total{family="6",code="ECONNREFUSED",outcome="recovered"}'
+        values: '0 0 6x20'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: UpstreamDnsFailoverActive
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: UpstreamDnsFailoverActive
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: platform-ops
+            exp_annotations:
+              summary: "Upstream DNS failover is actively rerouting backend traffic"
+              description: "More than 5 upstream DNS failovers occurred within 15m. Investigate silent IPv6/Anycast degradation on the primary upstream IP and review Eric's revisit conditions if failovers persist."
+              runbook: "cloud-setup/monitoring/alerts-and-synthetics.md#runbook-11-upstream-dns-failover-active"
+      - eval_time: 4m
+        alertname: UpstreamDnsFailoverActive
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: platform-ops
+            exp_annotations:
+              summary: "Upstream DNS failover is actively rerouting backend traffic"
+              description: "More than 5 upstream DNS failovers occurred within 15m. Investigate silent IPv6/Anycast degradation on the primary upstream IP and review Eric's revisit conditions if failovers persist."
+              runbook: "cloud-setup/monitoring/alerts-and-synthetics.md#runbook-11-upstream-dns-failover-active"
+      - eval_time: 18m
+        alertname: UpstreamDnsFailoverActive
+        exp_alerts: []
+
+  - name: UpstreamDnsFailoverActive fires on a brand-new series appearing with value 6
+    interval: 1m
+    input_series:
+      - series: 'festival_upstream_dns_failover_total{family="6",code="ECONNREFUSED",outcome="recovered"}'
+        values: '_ _ 6 6'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: UpstreamDnsFailoverActive
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: UpstreamDnsFailoverActive
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: platform-ops
+            exp_annotations:
+              summary: "Upstream DNS failover is actively rerouting backend traffic"
+              description: "More than 5 upstream DNS failovers occurred within 15m. Investigate silent IPv6/Anycast degradation on the primary upstream IP and review Eric's revisit conditions if failovers persist."
+              runbook: "cloud-setup/monitoring/alerts-and-synthetics.md#runbook-11-upstream-dns-failover-active"
+      - eval_time: 3m
+        alertname: UpstreamDnsFailoverActive
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: platform-ops
+            exp_annotations:
+              summary: "Upstream DNS failover is actively rerouting backend traffic"
+              description: "More than 5 upstream DNS failovers occurred within 15m. Investigate silent IPv6/Anycast degradation on the primary upstream IP and review Eric's revisit conditions if failovers persist."
+              runbook: "cloud-setup/monitoring/alerts-and-synthetics.md#runbook-11-upstream-dns-failover-active"
+
+  - name: UpstreamDnsFailoverExhausted fires immediately on 1 lease exhaustion and resolves after 5m of quiet
+    interval: 1m
+    input_series:
+      - series: 'festival_upstream_dns_lease_exhausted_total{policy="all-answers"}'
+        values: '0 0 1x10'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: UpstreamDnsFailoverExhausted
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: UpstreamDnsFailoverExhausted
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: platform-ops
+            exp_annotations:
+              summary: "Upstream DNS failover exhausted all resolved IP candidates"
+              description: "All resolved upstream IPs are unreachable and upstream DNS failover lease candidates were exhausted within 5m."
+              runbook: "cloud-setup/monitoring/alerts-and-synthetics.md#runbook-12-upstream-dns-failover-exhausted"
+      - eval_time: 4m
+        alertname: UpstreamDnsFailoverExhausted
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: platform-ops
+            exp_annotations:
+              summary: "Upstream DNS failover exhausted all resolved IP candidates"
+              description: "All resolved upstream IPs are unreachable and upstream DNS failover lease candidates were exhausted within 5m."
+              runbook: "cloud-setup/monitoring/alerts-and-synthetics.md#runbook-12-upstream-dns-failover-exhausted"
+      - eval_time: 8m
+        alertname: UpstreamDnsFailoverExhausted
+        exp_alerts: []
+
+  - name: UpstreamDnsFailoverExhausted fires on a brand-new series appearing with value 1
+    interval: 1m
+    input_series:
+      - series: 'festival_upstream_dns_lease_exhausted_total{policy="all-answers"}'
+        values: '_ _ 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: UpstreamDnsFailoverExhausted
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: UpstreamDnsFailoverExhausted
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: platform-ops
+            exp_annotations:
+              summary: "Upstream DNS failover exhausted all resolved IP candidates"
+              description: "All resolved upstream IPs are unreachable and upstream DNS failover lease candidates were exhausted within 5m."
+              runbook: "cloud-setup/monitoring/alerts-and-synthetics.md#runbook-12-upstream-dns-failover-exhausted"
+      - eval_time: 3m
+        alertname: UpstreamDnsFailoverExhausted
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: platform-ops
+            exp_annotations:
+              summary: "Upstream DNS failover exhausted all resolved IP candidates"
+              description: "All resolved upstream IPs are unreachable and upstream DNS failover lease candidates were exhausted within 5m."
+              runbook: "cloud-setup/monitoring/alerts-and-synthetics.md#runbook-12-upstream-dns-failover-exhausted"

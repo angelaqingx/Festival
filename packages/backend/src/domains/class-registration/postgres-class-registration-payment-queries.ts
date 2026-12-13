@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { AppError, type ClassRegistrationState } from "@festival/common";
+import { closeEnsembleJoinCodeByRegistrationTx } from "../ensemble-registration/index.js";
 import {
 	type ClassRegistrationRow,
 	mapClassRegistrationRow,
@@ -117,6 +118,12 @@ export async function confirmVerifiedPaymentTx(
 		if (!updatedRows[0]) {
 			throw new Error("Unable to confirm registration payment.");
 		}
+		await closeEnsembleJoinCodeByRegistrationTx(
+			tx,
+			schema,
+			input.organizationId,
+			target.id,
+		);
 		if (input.details) {
 			await upsertRegistrationDetailsTx(tx, schema, {
 				organizationId: input.organizationId,

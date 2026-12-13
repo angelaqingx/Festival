@@ -62,6 +62,7 @@ export interface ClassEntitlementFilter {
 	parentCustomerId?: string;
 	childId?: string;
 	childIds?: string[];
+	orChildIds?: string[];
 	status?: ClassEntitlementStatus;
 }
 
@@ -220,13 +221,23 @@ function buildClassEntitlementFilterSql(filter: ClassEntitlementFilter): {
 		params.push(value);
 		conditions.push(`${column} = $${params.length}`);
 	}
-	if (filter.festivalClassIds) {
-		params.push(sql.array(filter.festivalClassIds, "text"));
-		conditions.push(`festival_class_id = ANY($${params.length}::text[])`);
-	}
-	if (filter.childIds) {
-		params.push(sql.array(filter.childIds, "text"));
-		conditions.push(`child_id = ANY($${params.length}::text[])`);
+	if (filter.festivalClassIds && filter.orChildIds) {
+		params.push(
+			sql.array(filter.festivalClassIds, "text"),
+			sql.array(filter.orChildIds, "text"),
+		);
+		conditions.push(
+			`(festival_class_id = ANY($${params.length - 1}::text[]) OR child_id = ANY($${params.length}::text[]))`,
+		);
+	} else {
+		if (filter.festivalClassIds) {
+			params.push(sql.array(filter.festivalClassIds, "text"));
+			conditions.push(`festival_class_id = ANY($${params.length}::text[])`);
+		}
+		if (filter.childIds) {
+			params.push(sql.array(filter.childIds, "text"));
+			conditions.push(`child_id = ANY($${params.length}::text[])`);
+		}
 	}
 	return {
 		whereClause:

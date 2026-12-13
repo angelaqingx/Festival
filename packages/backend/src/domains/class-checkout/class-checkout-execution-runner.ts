@@ -5,7 +5,6 @@ import type {
 	ClassCheckoutExecution,
 	ClassCheckoutStorefrontBinding,
 } from "./checkout-execution-types.js";
-import { requireClassCheckoutIntentLineMapping } from "./checkout-line-helpers.js";
 import type {
 	CheckoutIntentRecord,
 	CheckoutRepository,
@@ -14,8 +13,6 @@ import {
 	attachCartAndStartCheckout,
 	buildMultiLineCapacityCheck,
 	createShopifyCartForIntent,
-	resolveStorefrontBinding,
-	sameStorefrontBinding,
 } from "./class-checkout-cart-handoff.js";
 import {
 	ClassCheckoutPersistenceUnavailableError,
@@ -33,11 +30,13 @@ import {
 	type ExecutionRuntimeCtx,
 	emitCheckoutEvents,
 	persistMetadataAndFinalWindowGuard,
-	releasePreparedRetryable,
 	validateSessionAndCustomer,
+	verifyLineMappingAndBinding,
 } from "./class-checkout-metadata-guard.js";
-import { resolveReplacementCheckoutInput } from "./class-checkout-recovery-preflight.js";
-import { verifyLegacyCartEvidence } from "./class-checkout-replay-helpers.js";
+import {
+	type PreflightRecoveryResult,
+	resolveReplacementCheckoutInput,
+} from "./class-checkout-recovery-preflight.js";
 import {
 	type ClassCheckoutResult,
 	resolveNonCreatedOutcome,
@@ -123,102 +122,34 @@ async function rejectExpiredClaimIfNeeded(
 	);
 }
 
-async function verifyLineMappingAndBinding(
-	ctx: ExecutionRuntimeCtx,
-	params: {
-		organizationId: string;
-		intent: CheckoutIntentRecord;
-		shopifyCustomerGid: string | null;
-		expectedLineSpecs: Array<{
-			festivalClassId: string;
-			childId: string;
-			shopifyProductGid: string;
-			shopifyVariantGid: string;
-			amount: string;
-			currencyCode: string;
-		}>;
-		knownCartId: string | null;
-		claim?: ClassCheckoutClaim;
-		execution: ClassCheckoutExecution | null;
-	},
-): Promise<ClassCheckoutStorefrontBinding> {
-	if (!params.knownCartId) {
-		try {
-			requireClassCheckoutIntentLineMapping(
-				params.intent,
-				params.expectedLineSpecs,
-			);
-		} catch {
-			await releasePreparedRetryable(ctx, params.claim);
-			throw new AppError(
-				"Checkout intent line persistence is incomplete.",
-				503,
-				"checkout_retryable_upstream",
-			);
-		}
-	}
-	let binding: ClassCheckoutStorefrontBinding;
-	try {
-		binding = resolveStorefrontBinding(
-			await ctx.deps.organizations.getShopifyIntegration(params.organizationId),
-		);
-	} catch (error) {
-		await releasePreparedRetryable(ctx, params.claim);
-		throw error;
-	}
-	if (
-		params.claim &&
-		params.execution &&
-		params.knownCartId &&
-		params.execution.storefrontBinding === null
-	) {
-		await verifyLegacyCartAndBinding(ctx, {
-			intent: params.intent,
-			knownCartId: params.knownCartId,
-			shopifyCustomerGid: params.shopifyCustomerGid,
-			binding,
-			execution: params.execution,
-			claim: params.claim,
-		});
-	}
-	return binding;
+export interface ExecuteClaimedParams {
+	input: StartClassCheckoutInput;
+	intent: CheckoutIntentRecord;
+	validatedLines: ValidatedClassLineData[];
+	shopifyCustomerGid: string | null;
+	festivalId: string;
+	windowCtx?: WindowCtx;
+	preclaimed?: ClassCheckoutClaim;
 }
 
-async function verifyLegacyCartAndBinding(
-	ctx: ExecutionRuntimeCtx,
-	params: {
-		intent: CheckoutIntentRecord;
-		knownCartId: string;
-		shopifyCustomerGid: string | null;
-		binding: ClassCheckoutStorefrontBinding;
-		execution: ClassCheckoutExecution;
-		claim: ClassCheckoutClaim;
-	},
+async function assertReplacementNotBlocked(
+	executions: NonNullable<CheckoutRepository["classExecutions"]> | undefined,
+	input: StartClassCheckoutInput,
 ): Promise<void> {
-	await verifyLegacyCartEvidence(
-		{
-			organizations: ctx.deps.organizations,
-			checkout: ctx.deps.checkout,
-			storefront: ctx.deps.storefront,
-			now: ctx.now,
-			resolveBinding: resolveStorefrontBinding,
-			sameBinding: sameStorefrontBinding,
-		},
-		{
-			intent: params.intent,
-			shopifyCartId: params.knownCartId,
-			shopifyCustomerGid: params.shopifyCustomerGid,
-			binding: params.binding,
-			execution: params.execution,
-			claim: params.claim,
-		},
-	);
-	await ctx.deps.checkout.classExecutions?.transition({
-		claim: params.claim,
-		checkpoint: params.execution.checkpoint,
-		storefrontBinding: params.binding,
-		eventType: "storefront_verified",
-	});
+	if (
+		executions &&
+		(await executions.isUnissuedCartReplacementBlocked({
+			organizationId: input.organizationId,
+			customerId: input.customerId,
+			replacementKey: input.idempotencyKey,
+		}))
+	) {
+		throw new AppError(
+			"A payment has already been observed for the replaced checkout attempt.",
+			409,
+			"checkout_restart_payment_uncertain",
+		);
+	}
 }
 
 function buildExpectedLineSpecs(validatedLines: ValidatedClassLineData[]) {
@@ -280,43 +211,16 @@ async function resolveOrCreateCartAndCheckoutUrl(
 		intent: params.intent,
 		shopifyCartId,
 		binding: params.binding,
-		capacityCheck: buildMultiLineCapacityCheck(
-			ctx.deps,
-			params.input.organizationId,
-			params.validatedLines,
-		),
+		capacityCheck: ctx.deps.checkout.handlesCapacityCutoffInTransaction
+			? undefined
+			: buildMultiLineCapacityCheck(
+					ctx.deps,
+					params.input.organizationId,
+					params.validatedLines,
+				),
 		claim: params.claim,
 	});
 	return checkoutUrl;
-}
-
-export interface ExecuteClaimedParams {
-	input: StartClassCheckoutInput;
-	intent: CheckoutIntentRecord;
-	validatedLines: ValidatedClassLineData[];
-	shopifyCustomerGid: string | null;
-	festivalId: string;
-	windowCtx?: WindowCtx;
-}
-
-async function assertReplacementNotBlocked(
-	executions: NonNullable<CheckoutRepository["classExecutions"]> | undefined,
-	input: StartClassCheckoutInput,
-): Promise<void> {
-	if (
-		executions &&
-		(await executions.isUnissuedCartReplacementBlocked({
-			organizationId: input.organizationId,
-			customerId: input.customerId,
-			replacementKey: input.idempotencyKey,
-		}))
-	) {
-		throw new AppError(
-			"A payment has already been observed for the replaced checkout attempt.",
-			409,
-			"checkout_restart_payment_uncertain",
-		);
-	}
 }
 
 export async function executeClaimedCheckout(
@@ -324,11 +228,9 @@ export async function executeClaimedCheckout(
 	params: ExecuteClaimedParams,
 ): Promise<ClassCheckoutResult> {
 	const { input, intent, validatedLines, shopifyCustomerGid } = params;
-	const { claim, knownCartId, execution } = await claimExecutionIfSupported(
-		ctx,
-		input.organizationId,
-		intent.id,
-	);
+	const { claim, knownCartId, execution } = params.preclaimed
+		? { claim: params.preclaimed, knownCartId: null, execution: null }
+		: await claimExecutionIfSupported(ctx, input.organizationId, intent.id);
 	const executions = ctx.deps.checkout.classExecutions;
 	await rejectExpiredClaimIfNeeded(executions, {
 		claim,
@@ -368,15 +270,27 @@ export async function executeClaimedCheckout(
 	};
 }
 
+export interface StartClassCheckoutOptions {
+	preflighted?: boolean;
+	preflight?: PreflightRecoveryResult;
+	verifiedCustomer?: {
+		shopifyCustomerGid: string | null;
+	};
+}
+
 async function checkExistingStartOutcome(
 	ctx: ExecutionRuntimeCtx,
 	input: StartClassCheckoutInput,
 	shopifyCustomerGid: string | null,
+	preflight?: PreflightRecoveryResult,
 ): Promise<ClassCheckoutResult | null> {
+	if (preflight?.cleanPreflight) return null;
 	const executions = ctx.deps.checkout.classExecutions;
-	const existingIntent = ctx.deps.checkout.findIntentByKey
-		? await ctx.deps.checkout.findIntentByKey(input)
-		: null;
+	const existingIntent = preflight
+		? preflight.existingIntent
+		: ctx.deps.checkout.findIntentByKey
+			? await ctx.deps.checkout.findIntentByKey(input)
+			: null;
 	const existingExec =
 		existingIntent && executions
 			? await executions.get(input.organizationId, existingIntent.id)
@@ -415,38 +329,69 @@ async function checkExistingStartOutcome(
 export async function startClassCheckout(
 	ctx: ExecutionRuntimeCtx,
 	input: StartClassCheckoutInput,
-	preflightRecovery: (input: StartClassCheckoutInput) => Promise<void>,
+	preflightRecovery: (
+		input: StartClassCheckoutInput,
+	) => Promise<PreflightRecoveryResult | undefined>,
+	options?: StartClassCheckoutOptions,
 ): Promise<ClassCheckoutResult> {
-	const customer = await validateSessionAndCustomer(ctx, input);
-	input = await resolveReplacementCheckoutInput(ctx.deps.checkout, input);
-	await preflightRecovery(input);
+	const customer = options?.verifiedCustomer
+		? options.verifiedCustomer
+		: await validateSessionAndCustomer(ctx, input);
+	let preflight = options?.preflight;
+	if (preflight) {
+		input = preflight.input;
+	} else if (!options?.preflighted) {
+		preflight = await preflightRecovery(input);
+		if (preflight) input = preflight.input;
+	} else {
+		input = await resolveReplacementCheckoutInput(ctx.deps.checkout, input);
+	}
 	const early = await checkExistingStartOutcome(
 		ctx,
 		input,
 		customer.shopifyCustomerGid,
+		preflight,
 	);
 	if (early) return early;
 	const lineInputs = normalizeClassCheckoutLineInputs(input);
 	if (lineInputs.length === 0) {
 		throw new AppError("Class checkout requires at least one line item.", 400);
 	}
-	const { festival, festivalId, timezone, subtypes, validatedLines } =
-		await validateAndPrepareClassLines(
-			{ ...ctx.deps, now: ctx.now },
-			input,
-			lineInputs,
-		);
+	const {
+		festival,
+		festivalId,
+		timezone,
+		subtypes,
+		parentRegistrations,
+		validatedLines,
+	} = await validateAndPrepareClassLines(
+		{ ...ctx.deps, now: ctx.now },
+		input,
+		lineInputs,
+	);
 	await assertCartEligibility(ctx, {
 		input,
 		festivalId,
+		festival,
+		timezone,
 		validatedLines,
 		subtypes,
+		classRegistrations: parentRegistrations,
 	});
+	const now = ctx.now();
+	const preclaim =
+		ctx.deps.checkout.handlesClaimOnCreate && ctx.deps.checkout.classExecutions
+			? {
+					owner: `worker_${randomUUID()}`,
+					leaseExpiresAtIso: new Date(Date.now() + 30_000).toISOString(),
+				}
+			: undefined;
 	const outcome = await createClassCheckoutIntent(
 		ctx.deps.checkout,
 		input,
 		validatedLines,
-		ctx.now(),
+		now,
+		preclaim,
 	);
 	if (outcome.kind !== "created") {
 		return resolveNonCreatedOutcome(ctx, executeClaimedCheckout, {
@@ -465,5 +410,15 @@ export async function startClassCheckout(
 		shopifyCustomerGid: customer.shopifyCustomerGid,
 		festivalId,
 		windowCtx: { festival, timezone, subtypes },
+		...(preclaim
+			? {
+					preclaimed: {
+						organizationId: input.organizationId,
+						intentId: outcome.intent.id,
+						owner: preclaim.owner,
+						generation: 1,
+					},
+				}
+			: {}),
 	});
 }

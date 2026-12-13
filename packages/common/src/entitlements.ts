@@ -510,9 +510,12 @@ export interface RegistrationEligibleClass {
 	readonly divisionId: string;
 	readonly classSubtypeId: string;
 	readonly classSubtypeName?: string;
+	readonly collaborative?: boolean;
 	readonly requiresConcerto?: boolean;
 	readonly minimumAge: number;
 	readonly maximumAge: number;
+	readonly minimumPerformers?: number;
+	readonly maximumPerformers?: number;
 	readonly price: string;
 	readonly maximumPerformancePieces: number;
 	readonly performanceMinutes: number;

@@ -1,7 +1,10 @@
-import type {
-	FestivalClassConfigurationDto,
-	OrganizationDivision,
-	RegistrationCatalogValue,
+import {
+	DEFAULT_ENSEMBLE_MAX_PERFORMERS,
+	DEFAULT_ENSEMBLE_MIN_PERFORMERS,
+	type FestivalClassConfigurationDto,
+	MIN_ENSEMBLE_PERFORMERS,
+	type OrganizationDivision,
+	type RegistrationCatalogValue,
 } from "@festival/common";
 import { createMemo, createSignal } from "solid-js";
 
@@ -14,6 +17,8 @@ export interface FestivalClassFormDraft {
 	price: string;
 	minimumAge: number;
 	maximumAge: number;
+	minimumPerformers: number;
+	maximumPerformers: number;
 	maximumPerformancePieces: 1 | 2 | 3;
 	performanceMinutes: number;
 	capacity: number;
@@ -27,6 +32,8 @@ export const initialClassFormDraft: FestivalClassFormDraft = {
 	price: "",
 	minimumAge: 0,
 	maximumAge: 18,
+	minimumPerformers: DEFAULT_ENSEMBLE_MIN_PERFORMERS,
+	maximumPerformers: DEFAULT_ENSEMBLE_MAX_PERFORMERS,
 	maximumPerformancePieces: 1,
 	performanceMinutes: 10,
 	capacity: 100,
@@ -56,6 +63,28 @@ export function validateAges(
 	}
 	if (!minError && !maxError && max < min) {
 		maxError = "Maximum age must be greater than or equal to minimum age.";
+	}
+
+	if (minError || maxError) return { minError, maxError };
+	return null;
+}
+
+export function validatePerformers(
+	min: number,
+	max: number,
+): { minError?: string; maxError?: string } | null {
+	let minError: string | undefined;
+	let maxError: string | undefined;
+
+	if (!Number.isInteger(min) || min < MIN_ENSEMBLE_PERFORMERS) {
+		minError = `Minimum performers must be an integer of at least ${MIN_ENSEMBLE_PERFORMERS}.`;
+	}
+	if (!Number.isInteger(max) || max < MIN_ENSEMBLE_PERFORMERS) {
+		maxError = `Maximum performers must be an integer of at least ${MIN_ENSEMBLE_PERFORMERS}.`;
+	}
+	if (!minError && !maxError && max < min) {
+		maxError =
+			"Maximum performers must be greater than or equal to minimum performers.";
 	}
 
 	if (minError || maxError) return { minError, maxError };
@@ -113,6 +142,8 @@ export function classToDraft(
 		price: c.price,
 		minimumAge: c.minimumAge,
 		maximumAge: c.maximumAge,
+		minimumPerformers: c.minimumPerformers ?? DEFAULT_ENSEMBLE_MIN_PERFORMERS,
+		maximumPerformers: c.maximumPerformers ?? DEFAULT_ENSEMBLE_MAX_PERFORMERS,
 		maximumPerformancePieces: c.maximumPerformancePieces as 1 | 2 | 3,
 		performanceMinutes: c.performanceMinutes,
 		capacity: c.capacity,
@@ -128,6 +159,8 @@ export function draftToCreateInput(draft: FestivalClassFormDraft) {
 		price: draft.price.trim(),
 		minimumAge: draft.minimumAge,
 		maximumAge: draft.maximumAge,
+		minimumPerformers: draft.minimumPerformers,
+		maximumPerformers: draft.maximumPerformers,
 		maximumPerformancePieces: draft.maximumPerformancePieces,
 		performanceMinutes: draft.performanceMinutes,
 		capacity: draft.capacity,
@@ -141,6 +174,8 @@ export function draftToUpdateInput(draft: FestivalClassFormDraft) {
 		price: draft.price.trim(),
 		minimumAge: draft.minimumAge,
 		maximumAge: draft.maximumAge,
+		minimumPerformers: draft.minimumPerformers,
+		maximumPerformers: draft.maximumPerformers,
 		maximumPerformancePieces: draft.maximumPerformancePieces,
 		performanceMinutes: draft.performanceMinutes,
 		capacity: draft.capacity,
@@ -186,6 +221,16 @@ export function getModalInitialDraft(
 	return editing ? classToDraft(editing) : initialClassFormDraft;
 }
 
+export function isCollaborativeModalClass(
+	editing: FestivalClassConfigurationDto | null,
+	subtypes: readonly RegistrationCatalogValue[],
+): boolean | undefined {
+	if (!editing) return undefined;
+	return Boolean(
+		subtypes.find((sub) => sub.id === editing.classSubtypeId)?.collaborative,
+	);
+}
+
 export function formatWaitlistTimestamp(isoDate: string): string {
 	if (!isoDate) return "N/A";
 	const d = new Date(isoDate);
@@ -219,6 +264,7 @@ export function createClassesPageSignals() {
 		createSignal<FestivalClassConfigurationDto | null>(null);
 	const [waitlistClass, setWaitlistClass] =
 		createSignal<FestivalClassConfigurationDto | null>(null);
+	const [isEnsembleReportOpen, setIsEnsembleReportOpen] = createSignal(false);
 	const [isSavingModal, setIsSavingModal] = createSignal(false);
 	const [modalError, setModalError] = createSignal<string | null>(null);
 
@@ -232,6 +278,7 @@ export function createClassesPageSignals() {
 		setIsCreateModalOpen(false);
 		setEditingClass(null);
 		setWaitlistClass(null);
+		setIsEnsembleReportOpen(false);
 		setModalError(null);
 	}
 
@@ -257,6 +304,10 @@ export function createClassesPageSignals() {
 		setEditingClass(null);
 	}
 
+	const editingModalCollaborative = createMemo(() =>
+		isCollaborativeModalClass(editingClass(), classSubtypes()),
+	);
+
 	return {
 		classes,
 		setClasses,
@@ -276,8 +327,11 @@ export function createClassesPageSignals() {
 		setIsCreateModalOpen,
 		editingClass,
 		setEditingClass,
+		editingModalCollaborative,
 		waitlistClass,
 		setWaitlistClass,
+		isEnsembleReportOpen,
+		setIsEnsembleReportOpen,
 		isSavingModal,
 		setIsSavingModal,
 		modalError,

@@ -19,9 +19,7 @@ export function RegistrationBlockersPanel(
 				aria-live="polite"
 				data-testid="registration-blockers"
 			>
-				<p class="parent-eyebrow">
-					{props.heading ?? "Action needed before continuing"}
-				</p>
+				<p class="parent-eyebrow">{props.heading ?? "Before you continue"}</p>
 				<ul>
 					<For each={props.blockers}>
 						{(blocker) => (

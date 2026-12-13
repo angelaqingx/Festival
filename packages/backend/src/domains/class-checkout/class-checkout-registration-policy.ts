@@ -1,4 +1,8 @@
-import { AppError, type ClassCheckoutLineItemInput } from "@festival/common";
+import {
+	AppError,
+	type ClassCheckoutLineItemInput,
+	type ClassRegistrationRecord,
+} from "@festival/common";
 import type { ClassRegistrationRepository } from "../class-registration/index.js";
 import type { StartClassCheckoutInput } from "./class-checkout-errors.js";
 
@@ -12,6 +16,7 @@ export async function resolveLineRegistrationPolicy(
 	input: StartClassCheckoutInput,
 	line: ClassCheckoutLineItemInput,
 	festivalId: string,
+	parentRegistrations?: readonly ClassRegistrationRecord[],
 ): Promise<LineRegistrationPolicy> {
 	const registrationId = line.classRegistrationId?.trim();
 	if (registrationId) {
@@ -77,7 +82,30 @@ export async function resolveLineRegistrationPolicy(
 		};
 	}
 
-	if (classRegistrations) {
+	if (parentRegistrations) {
+		const existing = parentRegistrations.find(
+			(reg) =>
+				reg.festivalId === festivalId &&
+				reg.festivalClassId === line.festivalClassId &&
+				reg.childId === line.childId &&
+				reg.state !== "draft" &&
+				reg.state !== "withdrawn",
+		);
+		if (existing?.state === "waitlist") {
+			throw new AppError(
+				"Waitlisted registration cannot be purchased directly.",
+				409,
+				"registration_not_purchasable",
+			);
+		}
+		if (existing?.state === "available_for_registration") {
+			throw new AppError(
+				"Performer already has an offered registration for this class.",
+				409,
+				"already_registered",
+			);
+		}
+	} else if (classRegistrations) {
 		const existing = await classRegistrations.findActiveByChildAndClass(
 			input.organizationId,
 			festivalId,

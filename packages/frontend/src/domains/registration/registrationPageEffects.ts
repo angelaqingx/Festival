@@ -1,13 +1,27 @@
 import { useBeforeLeave } from "@solidjs/router";
-import { createEffect, createResource, onCleanup } from "solid-js";
+import {
+	createEffect,
+	createResource,
+	createSignal,
+	onCleanup,
+	type Resource,
+} from "solid-js";
 import {
 	discoverClassCheckoutRestart,
 	getPublicDivisions,
 	getPublicFestival,
 	listCustomerClassRegistrations,
 } from "../../lib/api.js";
+import type {
+	ClassRegistrationDraft,
+	ParentRegistrationWorkspace,
+} from "../../lib/parent-registration-state.js";
+import { readSafeResource } from "../../lib/readSafeResource.js";
 import type { useRegistrationOptions } from "../../pages/festivalRegistrationHooks.js";
-import type { RegistrationCart } from "./registrationPageActions.js";
+import type {
+	RegistrationCart,
+	WaitlistTarget,
+} from "./registrationPageActions.js";
 
 const PURCHASED_HISTORY_TIMEOUT_MS = 5_000;
 
@@ -88,38 +102,114 @@ export function setupLeaveAndRedirectGuards(params: {
 	registerPath: () => string;
 	navigate: (path: string) => void;
 	options: ReturnType<typeof useRegistrationOptions>;
-	activeDraft: () => boolean;
-	confirmDiscard: () => boolean;
+	classDraft: () => ClassRegistrationDraft | null;
+	pieceDirty: () => boolean;
+	workspace: Pick<
+		ParentRegistrationWorkspace,
+		"waitlistDraft" | "setWaitlistDraft"
+	>;
+	selectedChildId: () => string;
+	selectedClassId: () => string;
+	waitlistTarget: () => WaitlistTarget | null;
+	isSharedWaitlistMode: () => boolean;
+	hasWaitlistEntry: () => boolean;
+	dismissWaitlist: () => void;
 	isAdding: () => boolean;
 	isSubmittingCheckout: () => boolean;
+	isSubmittingWaitlist?: () => boolean;
 	isHandingOff: () => boolean;
-	setAllowLeave: (val: boolean) => void;
 	setCheckoutError: (err: string | null) => void;
 }) {
+	let allowLeave = false;
+	const [submittedClassWaitlist, setSubmittedClassWaitlist] = createSignal<{
+		childId: string;
+		classId: string;
+	}>();
+	const classWaitlistJustSubmitted = () => {
+		const submitted = submittedClassWaitlist();
+		return (
+			params.isSharedWaitlistMode() &&
+			submitted?.childId === params.selectedChildId() &&
+			submitted.classId === params.selectedClassId()
+		);
+	};
+	const hasJoinedClassWaitlist = () =>
+		params.isSharedWaitlistMode() &&
+		(params.hasWaitlistEntry() || classWaitlistJustSubmitted());
+	const activeDraft = () => {
+		if (params.view() !== "class" || allowLeave || hasJoinedClassWaitlist()) {
+			return false;
+		}
+		const draft = params.classDraft();
+		return (
+			params.pieceDirty() ||
+			Boolean(
+				draft &&
+					(draft.pieces().length ||
+						draft.accompanistId() ||
+						draft.instrumentId()),
+			)
+		);
+	};
+	const activeWaitlistDraft = () => {
+		if (allowLeave || !params.authenticated()) return false;
+		const target = params.waitlistTarget();
+		if (target) {
+			return (
+				!params.hasWaitlistEntry() &&
+				Boolean(params.workspace.waitlistDraft(target.childId, target.classId))
+			);
+		}
+		return (
+			params.isSharedWaitlistMode() &&
+			!hasJoinedClassWaitlist() &&
+			(activeDraft() ||
+				Boolean(
+					params.workspace.waitlistDraft(
+						params.selectedChildId(),
+						params.selectedClassId(),
+					),
+				))
+		);
+	};
+	const confirmLeaveWaitlist = () =>
+		!activeWaitlistDraft() ||
+		window.confirm("You haven’t joined the waitlist yet. Leave this form?");
+	const confirmDiscard = () =>
+		!activeDraft() || window.confirm("Discard changes to this registration?");
 	useBeforeLeave((event) => {
-		if (params.isSubmittingCheckout()) {
+		if (event.defaultPrevented) return;
+		if (params.isSubmittingCheckout() || !confirmLeaveWaitlist()) {
 			event.preventDefault();
 		}
 	});
 	const beforeUnload = (event: BeforeUnloadEvent) => {
 		if (
 			!params.isHandingOff() &&
-			(params.activeDraft() || params.isSubmittingCheckout())
+			(activeWaitlistDraft() || activeDraft() || params.isSubmittingCheckout())
 		) {
 			event.preventDefault();
 			event.returnValue = "";
 		}
 	};
 	const requestSignOut = (event: Event) => {
-		if (params.isAdding() || params.isSubmittingCheckout()) {
+		if (event.defaultPrevented) return;
+		if (
+			params.isAdding() ||
+			params.isSubmittingCheckout() ||
+			(params.isSubmittingWaitlist?.() && !hasJoinedClassWaitlist())
+		) {
 			event.preventDefault();
 			params.setCheckoutError(
 				"Please wait for the registration request to finish before signing out.",
 			);
 			return;
 		}
-		if (!params.confirmDiscard()) event.preventDefault();
-		else params.setAllowLeave(true);
+		const canSignOut = activeWaitlistDraft()
+			? confirmLeaveWaitlist()
+			: confirmDiscard();
+		if (!canSignOut) event.preventDefault();
+		else allowLeave = true;
 	};
 	window.addEventListener("beforeunload", beforeUnload);
 	window.addEventListener("festival:request-sign-out", requestSignOut);
@@ -139,6 +229,108 @@ export function setupLeaveAndRedirectGuards(params: {
 			params.navigate(
 				`/org/${params.slug}/account/children?returnTo=${encodeURIComponent(params.registerPath())}`,
 			);
+		}
+	});
+	return {
+		hasJoinedClassWaitlist,
+		classWaitlistJustSubmitted,
+		confirmLeaveWaitlist,
+		closeWaitlist: () => {
+			if (confirmLeaveWaitlist()) params.dismissWaitlist();
+		},
+		setAllowLeave: (value: boolean) => {
+			allowLeave = value;
+		},
+		completeClassWaitlist: (childId: string, classId: string) => {
+			setSubmittedClassWaitlist({ childId, classId });
+			params.workspace.setWaitlistDraft(childId, classId, null);
+		},
+	};
+}
+
+export function createBirthdayDraftHelpers(
+	workspace: Pick<
+		ParentRegistrationWorkspace,
+		"birthdayDraft" | "setBirthdayDraft"
+	>,
+	selectedChildId: () => string,
+) {
+	return {
+		birthdayDraft: () =>
+			selectedChildId() ? workspace.birthdayDraft(selectedChildId()) : "",
+		setBirthdayDraft: (value: string) => {
+			if (selectedChildId())
+				workspace.setBirthdayDraft(selectedChildId(), value);
+		},
+		clearBirthdayDraft: (childId: string, submittedBirthdate: string) => {
+			if (childId && workspace.birthdayDraft(childId) === submittedBirthdate) {
+				workspace.setBirthdayDraft(childId, "");
+			}
+		},
+	};
+}
+
+export function setupStaleSelectionCleanup(
+	divisions: Resource<
+		Awaited<ReturnType<typeof getPublicDivisions>> | undefined
+	>,
+	options: ReturnType<typeof useRegistrationOptions>,
+	workspace: Pick<
+		ParentRegistrationWorkspace,
+		| "childId"
+		| "setChildId"
+		| "divisionId"
+		| "setDivisionId"
+		| "teacherId"
+		| "setTeacherId"
+	>,
+	isCompletingOffer: () => boolean,
+) {
+	createEffect(() => {
+		if (isCompletingOffer()) return;
+		if (
+			options.childrenLoaded() &&
+			!options.childrenLoading() &&
+			!options.childrenError()
+		) {
+			const childId = workspace.childId();
+			const children = options.children();
+			if (
+				childId &&
+				children.length > 0 &&
+				!children.some((c) => c.id === childId)
+			) {
+				workspace.setChildId("");
+				workspace.setDivisionId("");
+				workspace.setTeacherId("");
+				return;
+			}
+		}
+		if (divisions.state === "ready" && !divisions.error) {
+			const divisionIds = (readSafeResource(divisions)?.divisions ?? []).map(
+				(d) => d.id,
+			);
+			const divisionId = workspace.divisionId();
+			if (
+				divisionIds.length > 0 &&
+				divisionId &&
+				!divisionIds.includes(divisionId)
+			) {
+				workspace.setDivisionId("");
+				workspace.setTeacherId("");
+				return;
+			}
+		}
+		if (!options.teachersLoading() && !options.teachersError()) {
+			const teacherId = workspace.teacherId();
+			const teachers = options.teachers();
+			if (
+				teacherId &&
+				teachers.length > 0 &&
+				!teachers.some((t) => t.id === teacherId)
+			) {
+				workspace.setTeacherId("");
+			}
 		}
 	});
 }

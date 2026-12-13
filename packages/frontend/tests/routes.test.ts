@@ -10,6 +10,7 @@ import {
 	buildOrgAdminAccompanistsPath,
 	buildOrgAdminCheckoutRecoveryPath,
 	buildOrgAdminConcertoRepertoirePath,
+	buildOrgAdminCustomerPerformersPath,
 	buildOrgAdminDivisionsPath,
 	buildOrgAdminFestivalsPath,
 	buildOrgAdminIntegrationsPath,
@@ -210,6 +211,18 @@ describe("route helpers", () => {
 				slug: "festival-admins",
 			},
 		);
+		expect(
+			parseRoute("/org/festival-admins/admin/customers/performers"),
+		).toEqual({
+			kind: "org-admin-customer-performers",
+			slug: "festival-admins",
+		});
+		expect(
+			parseRoute("/org/festival-admins/admin/customers/performers/"),
+		).toEqual({
+			kind: "org-admin-customer-performers",
+			slug: "festival-admins",
+		});
 		expect(parseRoute("/org/pafe/admin/concerto-repertoire")).toEqual({
 			kind: "org-admin-concerto-repertoire",
 			slug: "pafe",
@@ -287,6 +300,11 @@ describe("route helpers", () => {
 		expect(
 			isOrganizationPageRoute(
 				parseRoute("/org/festival-admins/admin/checkout-recovery"),
+			),
+		).toBe(false);
+		expect(
+			isOrganizationPageRoute(
+				parseRoute("/org/festival-admins/admin/customers/performers"),
 			),
 		).toBe(false);
 		expect(
@@ -448,5 +466,11 @@ describe("route helpers", () => {
 			slug: "pafe",
 		});
 		expect(buildOrgBillingPath("pafe")).toBe("/organizations/pafe/billing");
+	});
+
+	it("builds the admin customer performers path", () => {
+		expect(buildOrgAdminCustomerPerformersPath("pafe")).toBe(
+			"/org/pafe/admin/customers/performers",
+		);
 	});
 });

@@ -16,6 +16,7 @@ import {
 import type { FestivalAppController } from "../app/useFestivalAppController.js";
 import { Button } from "../components/Button.js";
 import { ConfirmActionDialog } from "../components/ConfirmActionDialog.js";
+import { CustomerEnsembleListSection } from "../components/CustomerEnsembleListSection.js";
 import { CUSTOMER_HELP_TEXT, HelpTooltip } from "../components/HelpTooltip.js";
 import { useOptionalCustomerIdentity } from "../domains/customer/CustomerIdentityContext.js";
 import {
@@ -611,6 +612,19 @@ export function CustomerAccountClassesPage(props: {
 										hideControls={true}
 										onRoleChange={handleRoleChange}
 										onDownloadCsv={() => void handleDownloadCsv()}
+									/>
+								</Show>
+								<Show
+									when={
+										activeRole() === "parent" &&
+										!loading() &&
+										festivals().length > 0
+									}
+								>
+									<CustomerEnsembleListSection
+										slug={props.slug}
+										festivals={festivals()}
+										festivalFilter={festivalFilter()}
 									/>
 								</Show>
 								<Show

@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import type { EnsembleSchedulingGroupHandoff } from "./ensemble-registration.js";
 import { nonEmptyText } from "./schema-utils.js";
 
 export const CLASS_REGISTRATION_STATES = [
@@ -116,6 +117,7 @@ export interface SchedulingEligibleRegistrationHandoff {
 	childId: string;
 	state: "registered";
 	registeredAt: string;
+	ensembleGroup?: EnsembleSchedulingGroupHandoff | null;
 }
 
 export const WithdrawClassRegistrationBodySchema = v.strictObject({

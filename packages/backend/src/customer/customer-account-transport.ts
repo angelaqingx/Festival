@@ -1,13 +1,74 @@
 import { resolve4, resolve6 } from "node:dns/promises";
-import { Agent, request as httpsRequest } from "node:https";
+import {
+	Agent,
+	request as httpsRequest,
+	type RequestOptions,
+} from "node:https";
 import { BlockList, isIP } from "node:net";
 import { AppError } from "@festival/common";
 import { BoundedAsyncCache } from "../lib/bounded-async-cache.js";
+import {
+	createDnsFailoverMetrics,
+	createMutableDnsFailoverMetrics,
+	createRequestBudgetSignal,
+	DEFAULT_DNS_FAILOVER_POLICY,
+	type DnsFailoverMetrics,
+	type DnsFailoverPolicy,
+	executeDnsFailover,
+	isConnectFallbackError,
+	markPostConnectError,
+	mergeDnsFailoverMetrics,
+	recordDnsFailoverEvent,
+	trackPostConnectErrors,
+} from "./customer-account-dns-failover.js";
+
+export {
+	createDnsFailoverMetrics,
+	type DnsFailoverMetrics,
+	type DnsFailoverPolicy,
+	isConnectFallbackError,
+	markPostConnectError,
+	mergeDnsFailoverMetrics,
+};
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const DEFAULT_ENTRY_BYTES = 256 * 1024;
 const DEFAULT_TOTAL_BYTES = 4 * 1024 * 1024;
+
+export const CUSTOMER_ACCOUNT_TLS_OPTIONS = {
+	minVersion: "TLSv1.3",
+	ecdhCurve: "X25519MLKEM768:X25519:P-256:P-384",
+} as const satisfies Pick<RequestOptions, "minVersion" | "ecdhCurve">;
+
+export interface CustomerAccountHttpsRequestParams {
+	url: URL;
+	answer: DnsAnswer;
+	agent: Agent;
+	headers: Record<string, string>;
+	signal: AbortSignal;
+	method?: string;
+	pqTlsEnabled?: boolean;
+}
+
+export function buildCustomerAccountRequestOptions(
+	params: CustomerAccountHttpsRequestParams,
+): RequestOptions {
+	return {
+		hostname: params.answer.address,
+		family: params.answer.family,
+		port: 443,
+		servername: params.url.hostname,
+		path: `${params.url.pathname}${params.url.search}`,
+		method: params.method ?? "GET",
+		headers: params.headers,
+		agent: params.agent,
+		signal: params.signal,
+		// Defense-in-depth: when PQ TLS is enabled, repeat TLS constraints alongside
+		// the lease Agent options so direct request construction cannot weaken them.
+		...(params.pqTlsEnabled ? CUSTOMER_ACCOUNT_TLS_OPTIONS : {}),
+	};
+}
 
 export class CustomerAccountUpstreamError extends AppError {
 	constructor(
@@ -108,6 +169,9 @@ export interface CustomerAccountTransportOptions {
 	dnsTtlMs?: number;
 	maxEntryBytes?: number;
 	maxTotalBytes?: number;
+	pqTlsEnabled?: boolean;
+	dnsFailoverPolicy?: DnsFailoverPolicy;
+	requestTimeoutMs?: number;
 }
 
 const blocked = new BlockList();
@@ -186,6 +250,7 @@ async function defaultRequester(
 	answer: DnsAnswer,
 	agent: Agent,
 	init?: RequestInit,
+	pqTlsEnabled = false,
 ): Promise<CustomerAccountRawResponse> {
 	return new Promise((resolve, reject) => {
 		const headers: Record<string, string> = {};
@@ -206,22 +271,17 @@ async function defaultRequester(
 			if (headers["content-length"] === undefined)
 				headers["content-length"] = String(Buffer.byteLength(body));
 		}
-		const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-		const signal = init?.signal
-			? AbortSignal.any([init.signal, timeout])
-			: timeout;
+		const signal = init?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS);
 		const request = httpsRequest(
-			{
-				hostname: answer.address,
-				family: answer.family,
-				port: 443,
-				servername: url.hostname,
-				path: `${url.pathname}${url.search}`,
-				method: init?.method ?? "GET",
-				headers,
+			buildCustomerAccountRequestOptions({
+				url,
+				answer,
 				agent,
+				headers,
 				signal,
-			},
+				method: init?.method,
+				pqTlsEnabled,
+			}),
 			(response) => {
 				resolve({
 					status: response.statusCode ?? 0,
@@ -231,7 +291,7 @@ async function defaultRequester(
 				});
 			},
 		);
-		request.on("error", reject);
+		trackPostConnectErrors(request, reject);
 		if (body !== undefined) request.write(body);
 		request.end();
 	});
@@ -241,11 +301,22 @@ export class CustomerAccountTransport {
 	private resolver: CustomerAccountResolver;
 	private requester: CustomerAccountRequester;
 	private dnsTtlMs: number;
+	private pqTlsEnabled: boolean;
+	private dnsFailoverPolicy: DnsFailoverPolicy;
+	private requestTimeoutMs: number;
 	private dns: BoundedAsyncCache<string, DnsLease>;
+	private readonly failoverMetrics = createMutableDnsFailoverMetrics();
 
 	constructor(options: CustomerAccountTransportOptions = {}) {
 		this.resolver = options.resolver ?? defaultResolver;
-		this.requester = options.requester ?? defaultRequester;
+		this.pqTlsEnabled = options.pqTlsEnabled ?? false;
+		this.dnsFailoverPolicy =
+			options.dnsFailoverPolicy ?? DEFAULT_DNS_FAILOVER_POLICY;
+		this.requestTimeoutMs = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
+		this.requester =
+			options.requester ??
+			((url, answer, agent, init) =>
+				defaultRequester(url, answer, agent, init, this.pqTlsEnabled));
 		this.dnsTtlMs = options.dnsTtlMs ?? 60_000;
 		this.dns = new BoundedAsyncCache({
 			maxEntries: options.dnsMaxEntries ?? 1_024,
@@ -331,7 +402,11 @@ export class CustomerAccountTransport {
 			return {
 				value: {
 					answers,
-					agent: new Agent({ keepAlive: true }),
+					agent: new Agent({
+						keepAlive: true,
+						// Defense-in-depth: also enforced on per-request options when enabled.
+						...(this.pqTlsEnabled ? CUSTOMER_ACCOUNT_TLS_OPTIONS : {}),
+					}),
 					next: 0,
 					activeRequests: 0,
 					retired: false,
@@ -360,6 +435,32 @@ export class CustomerAccountTransport {
 		});
 	}
 
+	private async requestWithFallback(
+		url: URL,
+		lease: DnsLease,
+		init?: RequestInit,
+	): Promise<CustomerAccountRawResponse> {
+		const budgetSignal = createRequestBudgetSignal(
+			init?.signal,
+			this.requestTimeoutMs,
+		);
+		const attemptInit: RequestInit = { ...init, signal: budgetSignal };
+		const hostname = url.hostname.toLowerCase();
+		return executeDnsFailover({
+			answers: lease.answers,
+			startIndex: lease.next++,
+			policy: this.dnsFailoverPolicy,
+			budgetSignal,
+			attempt: (answer) =>
+				this.requester(url, answer, lease.agent, attemptInit),
+			onExhausted: () =>
+				this.dns.deleteWhere(
+					(key, cached) => key === hostname && cached === lease,
+				),
+			onEvent: (event) => recordDnsFailoverEvent(this.failoverMetrics, event),
+		});
+	}
+
 	async json(url: URL, configuredDomain: string, init?: RequestInit) {
 		this.assertDestination(url, configuredDomain);
 		const signal = init?.signal;
@@ -373,9 +474,7 @@ export class CustomerAccountTransport {
 			 * body is streaming, so releasing at headers would reintroduce the rollover
 			 * race this lifecycle is designed to prevent.
 			 */
-			const answer = lease.answers[lease.next++ % lease.answers.length];
-			if (!answer) throw new Error("Unsafe Customer Account DNS response.");
-			const response = await this.requester(url, answer, lease.agent, init);
+			const response = await this.requestWithFallback(url, lease, init);
 			if (signal?.aborted) {
 				response.cancel?.();
 				signal.throwIfAborted();
@@ -410,5 +509,9 @@ export class CustomerAccountTransport {
 
 	metrics() {
 		return this.dns.metrics();
+	}
+
+	dnsFailoverMetrics(): DnsFailoverMetrics {
+		return { ...this.failoverMetrics };
 	}
 }

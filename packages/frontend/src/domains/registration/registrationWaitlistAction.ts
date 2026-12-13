@@ -7,6 +7,8 @@ import {
 	type JoinClassWaitlistPayload,
 	joinClassWaitlist,
 } from "../../lib/api.js";
+import type { ClassOptionEligibilityState } from "../../pages/useClassOptionEligibility.js";
+import { formatWaitlistPrerequisiteMessage } from "./registrationBlockers.js";
 
 export interface WaitlistContactInput {
 	name: string;
@@ -27,10 +29,13 @@ export interface SharedFormWaitlistContext {
 	pieces: () => RepertoirePiece[];
 	pieceDirty: () => boolean;
 	isRegistrationBlocked: () => boolean;
+	classOptionEligibility?: Pick<
+		ClassOptionEligibilityState,
+		"getOption" | "isEvaluating" | "error"
+	>;
 	isSubmitting: () => boolean;
 	setIsSubmitting: (val: boolean) => void;
 	setError: (err: string | null) => void;
-	setSuccess: (msg: string | null) => void;
 	onEntryChanged?: (
 		entry?: CustomerWaitlistEntryDto | null,
 	) => void | Promise<void>;
@@ -44,7 +49,6 @@ export function createSharedFormWaitlistHandler(
 		contact: WaitlistContactInput,
 	): Promise<boolean> {
 		ctx.setError(null);
-		ctx.setSuccess(null);
 		const child = ctx.selectedChild();
 		const cls = ctx.selectedClass();
 		if (
@@ -52,8 +56,17 @@ export function createSharedFormWaitlistHandler(
 			!cls ||
 			ctx.pieceDirty() ||
 			ctx.isSubmitting() ||
-			ctx.isRegistrationBlocked()
+			ctx.isRegistrationBlocked() ||
+			ctx.classOptionEligibility?.isEvaluating() ||
+			ctx.classOptionEligibility?.error()
 		) {
+			return false;
+		}
+		const prerequisite = ctx.classOptionEligibility?.getOption(
+			cls.id,
+		)?.waitlistRequiredPrerequisite;
+		if (prerequisite) {
+			ctx.setError(formatWaitlistPrerequisiteMessage(prerequisite));
 			return false;
 		}
 		if (!contact.consent) {
@@ -90,11 +103,8 @@ export function createSharedFormWaitlistHandler(
 				ctx.getCsrf(),
 				payload,
 			);
-			await ctx.onEntryChanged?.(res.entry);
 			ctx.clearWaitlistDraft?.(child.id, cls.id);
-			ctx.setSuccess(
-				"You have been added to the waitlist ($0). No checkout is required.",
-			);
+			await ctx.onEntryChanged?.(res.entry);
 			return true;
 		} catch (err) {
 			ctx.setError(
@@ -112,27 +122,20 @@ export function createSharedFormWaitlistHandler(
 export function useSharedFormWaitlist(
 	ctx: Omit<
 		SharedFormWaitlistContext,
-		"isSubmitting" | "setIsSubmitting" | "setError" | "setSuccess"
+		"isSubmitting" | "setIsSubmitting" | "setError"
 	>,
 ) {
 	const [isSubmitting, setIsSubmitting] = createSignal(false);
 	const [error, setError] = createSignal<string | null>(null);
-	const [success, setSuccess] = createSignal<string | null>(null);
 	const submit = createSharedFormWaitlistHandler({
 		...ctx,
 		isSubmitting,
 		setIsSubmitting,
 		setError,
-		setSuccess,
 	});
 	return {
 		isSubmitting,
 		error,
-		success,
 		submit,
-		resetFeedback: () => {
-			setError(null);
-			setSuccess(null);
-		},
 	};
 }

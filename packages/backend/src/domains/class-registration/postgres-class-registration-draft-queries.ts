@@ -1,16 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { AppError, type ClassRegistrationState } from "@festival/common";
+import { discardEnsembleGroupByRegistrationTx } from "../ensemble-registration/index.js";
 import {
 	type ClassRegistrationRow,
 	mapClassRegistrationRow,
+	queryClassRegistrationDetails,
 	REGISTRATION_SELECT_COLUMNS,
 	type SqlRunner,
 } from "./postgres-class-registration-read-queries.js";
 import {
 	assertNoBlockingCheckoutTx,
 	assertParentOwnership,
+	assertWaitlistClassActiveTx,
 	insertTransitionTx,
 	isPgUniqueViolation,
+	lockActivePerformersTx,
 	lockClassRegistrationTx,
 	lockCollaborativeClassTx,
 	upsertRegistrationDetailsTx,
@@ -18,10 +22,12 @@ import {
 import { assertValidClassRegistrationTransition } from "./state-machine.js";
 import type {
 	ChangeDraftClassInput,
+	ClassRegistrationDetailsRecord,
 	ClassRegistrationMutationResult,
 	CreateDraftRegistrationInput,
 	DiscardDraftInput,
 	SubmitDraftToWaitlistInput,
+	UpdateDraftDetailsInput,
 } from "./types.js";
 
 export async function createDraftTx(
@@ -166,6 +172,52 @@ export async function changeDraftClassTx(
 	};
 }
 
+export async function updateDraftDetailsTx(
+	tx: SqlRunner,
+	schema: string,
+	input: UpdateDraftDetailsInput,
+): Promise<ClassRegistrationDetailsRecord> {
+	await lockClassRegistrationTx(tx, schema, input.organizationId, [
+		input.registrationId,
+	]);
+	const lockedRows = (await tx.unsafe(
+		`SELECT ${REGISTRATION_SELECT_COLUMNS}
+		 FROM ${schema}.class_registrations
+		 WHERE organization_id = $1 AND id = $2
+		 FOR UPDATE`,
+		[input.organizationId, input.registrationId],
+	)) as ClassRegistrationRow[];
+	const current = lockedRows[0];
+	if (!current) {
+		throw new AppError("Class registration not found.", 404);
+	}
+	assertParentOwnership(input.actor, current.parent_customer_id);
+	if (current.state !== "draft") {
+		throw new AppError("Only Draft registrations can be edited.", 409);
+	}
+	await assertNoBlockingCheckoutTx(
+		tx,
+		schema,
+		input.organizationId,
+		current.id,
+		current.checkout_intent_id,
+	);
+	await upsertRegistrationDetailsTx(tx, schema, {
+		organizationId: input.organizationId,
+		festivalId: current.festival_id,
+		registrationId: current.id,
+		details: input.details,
+	});
+	const details = await queryClassRegistrationDetails(
+		tx,
+		schema,
+		input.organizationId,
+		current.id,
+	);
+	if (!details) throw new Error("Unable to load updated draft details.");
+	return details;
+}
+
 export async function submitDraftToWaitlistTx(
 	tx: SqlRunner,
 	schema: string,
@@ -188,12 +240,29 @@ export async function submitDraftToWaitlistTx(
 		current.state as ClassRegistrationState,
 		"waitlist",
 	);
+	await assertWaitlistClassActiveTx(
+		tx,
+		schema,
+		current.organization_id,
+		current.festival_id,
+		current.festival_class_id,
+	);
 	await assertNoBlockingCheckoutTx(
 		tx,
 		schema,
 		input.organizationId,
 		current.id,
 		current.checkout_intent_id,
+	);
+	await lockActivePerformersTx(
+		tx,
+		schema,
+		{
+			organizationId: input.organizationId,
+			parentCustomerId: current.parent_customer_id,
+			childIds: [current.child_id],
+		},
+		"waitlist",
 	);
 	const updatedRows = (await tx.unsafe(
 		`UPDATE ${schema}.class_registrations
@@ -268,6 +337,12 @@ export async function discardDraftTx(
 		[input.organizationId, current.id],
 	)) as ClassRegistrationRow[];
 	if (!updatedRows[0]) throw new Error("Unable to discard draft registration.");
+	await discardEnsembleGroupByRegistrationTx(tx, schema, {
+		organizationId: input.organizationId,
+		classRegistrationId: current.id,
+		actorType: input.actor.actorType,
+		actorId: input.actor.actorId,
+	});
 	const transition = await insertTransitionTx(tx, schema, {
 		organizationId: input.organizationId,
 		registrationId: current.id,

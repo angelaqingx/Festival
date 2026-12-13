@@ -3,8 +3,10 @@ import type {
 	FestivalChildAgeSnapshot,
 	FestivalChildRecord,
 } from "@festival/common";
+import type { UpdateChildProfileInput } from "../domains/customer-identity/index.js";
 import type {
 	ApplyCustomerProfileInput,
+	ChildArchiveBlockers,
 	CustomerAccountIntegrationRecord,
 	CustomerAccountRepository,
 	CustomerOAuthStateRecord,
@@ -15,7 +17,9 @@ import type {
 	CustomerSessionTouchInput,
 	CustomerStaffAccessConsentRecord,
 	FestivalCustomerRecord,
+	ListChildrenOptions,
 } from "./customer-account-repository.js";
+import { InMemoryChildProfileStore } from "./in-memory-child-profile-store.js";
 
 function laterIso(left: string, right: string) {
 	return new Date(left) >= new Date(right) ? left : right;
@@ -34,8 +38,7 @@ export class InMemoryCustomerAccountRepository
 	private customers = new Map<string, FestivalCustomerRecord>();
 	private customerByShopifyIdentity = new Map<string, string>();
 	private consents = new Map<string, CustomerStaffAccessConsentRecord>();
-	private children = new Map<string, FestivalChildRecord>();
-	private childAgeSnapshots = new Map<string, FestivalChildAgeSnapshot>();
+	private childStore = new InMemoryChildProfileStore();
 	readonly profileAccessAudits: CustomerProfileAccessAuditRecord[] = [];
 	private customerIdentityKey(
 		organizationId: string,
@@ -377,124 +380,118 @@ export class InMemoryCustomerAccountRepository
 			if (session.organizationId === org && !session.revokedAtIso)
 				this.sessions.set(id, { ...session, revokedAtIso: at });
 	}
-	async createChild(input: Omit<FestivalChildRecord, "id" | "createdAtIso">) {
-		if (
-			[...this.children.values()].some(
-				(child) =>
-					child.organizationId === input.organizationId &&
-					child.parentCustomerId === input.parentCustomerId &&
-					child.displayName.toLowerCase() === input.displayName.toLowerCase(),
-			)
-		)
-			throw new Error("Child display name is already registered.");
-		const child = {
-			...input,
-			id: randomUUID(),
-			createdAtIso: new Date().toISOString(),
-		};
-		this.children.set(child.id, child);
-		return child;
+	setChildArchiveBlockers(
+		organizationId: string,
+		parentCustomerId: string,
+		childId: string,
+		blockers: ChildArchiveBlockers,
+	) {
+		this.childStore.setChildArchiveBlockers(
+			organizationId,
+			parentCustomerId,
+			childId,
+			blockers,
+		);
 	}
-	async findChild(
+	createChild(input: Omit<FestivalChildRecord, "id" | "createdAtIso">) {
+		return this.childStore.createChild(input);
+	}
+	findChild(organizationId: string, parentCustomerId: string, childId: string) {
+		return this.childStore.findChild(organizationId, parentCustomerId, childId);
+	}
+	findChildrenByIds(
+		organizationId: string,
+		parentCustomerId: string,
+		childIds: readonly string[],
+	) {
+		return this.childStore.findChildrenByIds(
+			organizationId,
+			parentCustomerId,
+			childIds,
+		);
+	}
+	listChildren(
+		organizationId: string,
+		parentCustomerId: string,
+		options?: ListChildrenOptions,
+	) {
+		return this.childStore.listChildren(
+			organizationId,
+			parentCustomerId,
+			options,
+		);
+	}
+	updateChildProfile(input: UpdateChildProfileInput) {
+		return this.childStore.updateChildProfile(input);
+	}
+	archiveChild(
+		organizationId: string,
+		parentCustomerId: string,
+		childId: string,
+		archivedAt: string,
+	) {
+		return this.childStore.archiveChild(
+			organizationId,
+			parentCustomerId,
+			childId,
+			archivedAt,
+		);
+	}
+	unarchiveChild(
 		organizationId: string,
 		parentCustomerId: string,
 		childId: string,
 	) {
-		const child = this.children.get(childId);
-		return child &&
-			child.organizationId === organizationId &&
-			child.parentCustomerId === parentCustomerId
-			? child
-			: null;
+		return this.childStore.unarchiveChild(
+			organizationId,
+			parentCustomerId,
+			childId,
+		);
 	}
-	async findChildrenByIds(
+	getChildArchiveBlockers(
+		organizationId: string,
+		parentCustomerId: string,
+		childId: string,
+	) {
+		return this.childStore.getChildArchiveBlockers(
+			organizationId,
+			parentCustomerId,
+			childId,
+		);
+	}
+	getChildrenArchiveBlockers(
 		organizationId: string,
 		parentCustomerId: string,
 		childIds: readonly string[],
-	): Promise<FestivalChildRecord[]> {
-		if (childIds.length === 0) return [];
-		const targetIds = new Set(childIds);
-		return [...this.children.values()].filter(
-			(child) =>
-				child.organizationId === organizationId &&
-				child.parentCustomerId === parentCustomerId &&
-				targetIds.has(child.id),
+	) {
+		return this.childStore.getChildrenArchiveBlockers(
+			organizationId,
+			parentCustomerId,
+			childIds,
 		);
 	}
-	async listChildren(organizationId: string, parentCustomerId: string) {
-		return [...this.children.values()].filter(
-			(child) =>
-				child.organizationId === organizationId &&
-				child.parentCustomerId === parentCustomerId,
-		);
-	}
-	async createChildAgeSnapshot(
+	createChildAgeSnapshot(
 		input: Omit<
 			FestivalChildAgeSnapshot,
 			"id" | "createdAtIso" | "supersededAtIso"
 		> & { createdAtIso?: string },
+		parentCustomerId?: string,
 	) {
-		const now = input.createdAtIso ?? new Date().toISOString();
-		for (const snapshot of this.childAgeSnapshots.values())
-			if (
-				snapshot.organizationId === input.organizationId &&
-				snapshot.childId === input.childId &&
-				!snapshot.supersededAtIso
-			)
-				this.childAgeSnapshots.set(snapshot.id, {
-					...snapshot,
-					supersededAtIso: now,
-				});
-		const snapshot = {
-			organizationId: input.organizationId,
-			childId: input.childId,
-			age: input.age,
-			validUntilIso: input.validUntilIso,
-			id: randomUUID(),
-			createdAtIso: now,
-		};
-		this.childAgeSnapshots.set(snapshot.id, snapshot);
-		return snapshot;
+		return this.childStore.createChildAgeSnapshot(input, parentCustomerId);
 	}
-	async findActiveChildAgeSnapshot(organizationId: string, childId: string) {
-		return (
-			[...this.childAgeSnapshots.values()]
-				.filter(
-					(snapshot) =>
-						snapshot.organizationId === organizationId &&
-						snapshot.childId === childId &&
-						!snapshot.supersededAtIso,
-				)
-				.sort(
-					(left, right) =>
-						right.createdAtIso.localeCompare(left.createdAtIso) ||
-						right.id.localeCompare(left.id),
-				)[0] ?? null
-		);
+	findActiveChildAgeSnapshot(organizationId: string, childId: string) {
+		return this.childStore.findActiveChildAgeSnapshot(organizationId, childId);
 	}
-	async listChildAgeSnapshots(organizationId: string, childId: string) {
-		return [...this.childAgeSnapshots.values()].filter(
-			(snapshot) =>
-				snapshot.organizationId === organizationId &&
-				snapshot.childId === childId,
-		);
+	listChildAgeSnapshots(organizationId: string, childId: string) {
+		return this.childStore.listChildAgeSnapshots(organizationId, childId);
 	}
-	async createChildWithAgeSnapshot(input: {
+	createChildWithAgeSnapshot(input: {
 		child: Omit<FestivalChildRecord, "id" | "createdAtIso">;
 		snapshot: Omit<
 			FestivalChildAgeSnapshot,
 			"id" | "childId" | "organizationId" | "createdAtIso" | "supersededAtIso"
 		>;
-	}): Promise<{
-		child: FestivalChildRecord;
-		ageSnapshot: FestivalChildAgeSnapshot;
-	}> {
-		const child = await this.createChild(input.child);
-		const ageSnapshot = await this.createChildAgeSnapshot({
-			...input.snapshot,
-			organizationId: input.child.organizationId,
-			childId: child.id,
-		});
-		return { child, ageSnapshot };
+	}) {
+		return this.childStore.createChildWithAgeSnapshot(input);
 	}
 }

@@ -15,6 +15,7 @@ export type AppRoute =
 			slug: string;
 			festivalSlug: string;
 	  }
+	| { kind: "festival-admin-scheduling"; slug: string; festivalSlug: string }
 	| { kind: "festival-registrar-lookup"; slug: string; festivalSlug: string }
 	| { kind: "festival-volunteers"; slug: string; festivalSlug: string }
 	| { kind: "festival-register"; slug: string; festivalSlug: string }
@@ -46,6 +47,7 @@ export type AppRoute =
 	| { kind: "org-admin-volunteers"; slug: string }
 	| { kind: "org-admin-rooms"; slug: string }
 	| { kind: "org-admin-concerto-repertoire"; slug: string }
+	| { kind: "org-admin-customer-performers"; slug: string }
 	| { kind: "org-music-review"; slug: string }
 	| { kind: "org-billing"; slug: string }
 	| { kind: "org-communications"; slug: string }
@@ -100,6 +102,13 @@ export function buildFestivalAdminRoomAssignmentsPath(
 	festivalSlug: string,
 ): string {
 	return `${buildFestivalAdminPath(slug, festivalSlug)}/room-assignments`;
+}
+
+export function buildFestivalAdminSchedulingPath(
+	slug: string,
+	festivalSlug: string,
+): string {
+	return `${buildFestivalAdminPath(slug, festivalSlug)}/scheduling`;
 }
 
 export function buildFestivalRegistrarLookupPath(
@@ -227,6 +236,10 @@ export function buildOrgCommunicationsPath(slug: string): string {
 
 export function buildOrgAdminCheckoutRecoveryPath(slug: string): string {
 	return `/org/${slug}/admin/checkout-recovery`;
+}
+
+export function buildOrgAdminCustomerPerformersPath(slug: string): string {
+	return `/org/${slug}/admin/customers/performers`;
 }
 
 export function buildOrgCheckoutRecoveryPath(

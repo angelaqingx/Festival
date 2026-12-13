@@ -1,4 +1,9 @@
-import { DEFAULT_FESTIVAL_CLASS_CAPACITY } from "@festival/common";
+import {
+	DEFAULT_ENSEMBLE_MAX_PERFORMERS,
+	DEFAULT_ENSEMBLE_MIN_PERFORMERS,
+	DEFAULT_FESTIVAL_CLASS_CAPACITY,
+	MIN_ENSEMBLE_PERFORMERS,
+} from "@festival/common";
 import { AppError } from "../errors/app-error.js";
 import type {
 	CreateFestivalClassInput,
@@ -68,6 +73,49 @@ function parseNumeric(
 		throw new AppError(`${name} must be an integer.`, 400);
 	}
 	return value;
+}
+
+function parsePerformerBound(value: unknown, name: string): number | undefined {
+	if (value === undefined) return undefined;
+	if (
+		typeof value !== "number" ||
+		!Number.isInteger(value) ||
+		value < MIN_ENSEMBLE_PERFORMERS
+	) {
+		throw new AppError(
+			`${name} must be an integer greater than or equal to ${MIN_ENSEMBLE_PERFORMERS}.`,
+			400,
+		);
+	}
+	return value;
+}
+
+function parsePerformers(
+	raw: Record<string, unknown>,
+	applyDefaults: boolean,
+): { minimumPerformers?: number; maximumPerformers?: number } {
+	const min = parsePerformerBound(raw.minimumPerformers, "Minimum performers");
+	const max = parsePerformerBound(raw.maximumPerformers, "Maximum performers");
+	const effectiveMin = applyDefaults
+		? (min ?? DEFAULT_ENSEMBLE_MIN_PERFORMERS)
+		: min;
+	const effectiveMax = applyDefaults
+		? (max ?? DEFAULT_ENSEMBLE_MAX_PERFORMERS)
+		: max;
+	if (
+		effectiveMin !== undefined &&
+		effectiveMax !== undefined &&
+		effectiveMax < effectiveMin
+	) {
+		throw new AppError(
+			"Maximum performers must be greater than or equal to minimum performers.",
+			400,
+		);
+	}
+	return {
+		...(effectiveMin !== undefined ? { minimumPerformers: effectiveMin } : {}),
+		...(effectiveMax !== undefined ? { maximumPerformers: effectiveMax } : {}),
+	};
 }
 
 function parseAges(
@@ -170,6 +218,7 @@ export function validateCreateClassInput(
 		divisionId: parseString(raw.divisionId, "Division ID", true) as string,
 		minimumAge: ages.minimumAge as number,
 		maximumAge: ages.maximumAge as number,
+		...parsePerformers(raw, true),
 		price: parsePrice(raw.price, true) as string,
 		maximumPerformancePieces: parsePieces(raw.maximumPerformancePieces) ?? 1,
 		performanceMinutes: parseNumeric(
@@ -196,6 +245,7 @@ export function validateUpdateClassInput(
 	return {
 		...parseOptionalUpdates(raw),
 		...parseAges(raw, false),
+		...parsePerformers(raw, false),
 		...parseMetadata(raw),
 	};
 }

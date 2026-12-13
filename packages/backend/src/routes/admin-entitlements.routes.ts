@@ -289,6 +289,11 @@ async function executeManualApprove(input: {
 		projection: prepared.projection,
 		grant: prepared.grant,
 	});
+	if (resolved.grant) {
+		input.shopifyOrderProjectionService.notifyMembershipChanged?.(
+			input.organizationId,
+		);
+	}
 	return {
 		decision: resolved.decision,
 		...(resolved.grant ? { grant: resolved.grant } : {}),

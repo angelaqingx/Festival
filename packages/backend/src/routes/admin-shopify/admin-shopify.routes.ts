@@ -33,6 +33,10 @@ import {
 	queryValidator,
 } from "../shared/schema-validator.js";
 import {
+	ADMIN_CUSTOMER_CHILDREN_ROUTE_SECURITY,
+	buildAdminCustomerChildrenRoutes,
+} from "./admin-customer-children.routes.js";
+import {
 	ADMIN_SHOPIFY_PRODUCTS_ROUTE_SECURITY,
 	assertAllowedFields,
 	assertNoForbiddenMembershipProductFields,
@@ -98,6 +102,7 @@ export const ADMIN_SHOPIFY_ROUTE_SECURITY = [
 		csrfRequired: false,
 		browserAllowed: true,
 	}),
+	...ADMIN_CUSTOMER_CHILDREN_ROUTE_SECURITY,
 	...ADMIN_SHOPIFY_PRODUCTS_ROUTE_SECURITY,
 ] as const satisfies readonly CoLocatedRouteSecurity[];
 
@@ -460,6 +465,11 @@ export function buildAdminShopifyRoutes(options: AdminShopifyRoutesOptions) {
 		shopifyMembershipProductService,
 	});
 	const customerRoutes = buildAdminCustomerRoutes(options, repository);
+	const customerChildrenRoutes = buildAdminCustomerChildrenRoutes({
+		authVerifier,
+		repository,
+		customerAccountService: options.customerAccountService,
+	});
 
 	return new Hono<{ Variables: Partial<ApiVariables> }>()
 		.post(
@@ -487,6 +497,7 @@ export function buildAdminShopifyRoutes(options: AdminShopifyRoutesOptions) {
 			shopifyDiagnosticsHandler(c, shopifyIntegrationDiagnosticService),
 		)
 		.route("/", customerRoutes)
+		.route("/", customerChildrenRoutes)
 		.route("/", productRoutes);
 }
 

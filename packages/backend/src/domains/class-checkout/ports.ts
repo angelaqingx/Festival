@@ -139,6 +139,7 @@ export interface CheckoutChildRecord {
 	displayName: string;
 	name?: string;
 	parentCustomerId?: string;
+	archivedAt?: string | null;
 	ageSnapshot?: {
 		age: number;
 		createdAtIso: string;
@@ -190,6 +191,7 @@ export interface CheckoutCustomerIdentityPort {
 	listChildren(
 		organizationId: string,
 		customerId: string,
+		options?: { includeArchived?: boolean },
 	): Promise<CheckoutChildRecord[]>;
 	findChild(
 		organizationId: string,
@@ -250,6 +252,7 @@ export interface CheckoutCommerceReadPort {
 		organizationId: string,
 		festivalClassIds: readonly string[],
 	): Promise<Map<string, number>>;
+	readonly supportsClassOrChildFilter?: boolean;
 	listClassEntitlements(filter: {
 		organizationId?: string;
 		parentCustomerId?: string;
@@ -258,6 +261,7 @@ export interface CheckoutCommerceReadPort {
 		festivalClassIds?: string[];
 		childId?: string;
 		childIds?: string[];
+		orChildIds?: string[];
 		status?: ClassEntitlement["status"];
 	}): Promise<ClassEntitlement[]>;
 	listOrderProjectionsByGids?(

@@ -20,6 +20,7 @@ import { ShopifyPendingCheckoutOrders } from "../checkout/shopify-pending-checko
 import type { MembershipCommerceRepository } from "../commerce/membership-commerce-repository.js";
 import type { AppEnv } from "../config/env.js";
 import type { CustomerAccountRepository } from "../customer/customer-account-repository.js";
+import { CustomerAccountTransport } from "../customer/customer-account-transport.js";
 import { PendingClassCheckoutService } from "../domains/class-checkout/pending-class-checkout-service.js";
 import {
 	type ClassRegistrationRepository,
@@ -27,6 +28,12 @@ import {
 	InMemoryClassRegistrationRepository,
 	PostgresClassRegistrationRepository,
 } from "../domains/class-registration/index.js";
+import {
+	type EnsembleRegistrationRepository,
+	EnsembleRegistrationService,
+	InMemoryEnsembleRegistrationRepository,
+	PostgresEnsembleRegistrationRepository,
+} from "../domains/ensemble-registration/index.js";
 import {
 	InMemoryRegistrationChangeRepository,
 	PostgresRegistrationChangeRepository,
@@ -50,13 +57,16 @@ export interface ClassCheckoutRepositories {
 	checkoutRecoveryRepository: CheckoutRecoveryRepository;
 	waitlistRepository: WaitlistRepository;
 	classRegistrationRepository: ClassRegistrationRepository;
+	ensembleRegistrationRepository: EnsembleRegistrationRepository;
 }
 
 export interface ClassCheckoutComposition extends ClassCheckoutRepositories {
+	storefrontTransport?: CustomerAccountTransport;
 	membershipCheckoutService: MembershipCheckoutService | undefined;
 	classCheckoutService: ClassCheckoutService | undefined;
 	pendingClassCheckoutService: PendingClassCheckoutService | undefined;
 	classRegistrationService: ClassRegistrationService;
+	ensembleRegistrationService: EnsembleRegistrationService | undefined;
 	checkoutRecoveryService: CheckoutRecoveryService;
 	waitlistService: WaitlistService | undefined;
 }
@@ -111,6 +121,17 @@ export async function createClassCheckoutRepositories(
 	) {
 		await classRegistrationRepository.ensureReady();
 	}
+	const ensembleRegistrationRepository =
+		options.ensembleRegistrationRepository ??
+		(env.databaseSchema
+			? new PostgresEnsembleRegistrationRepository(env.databaseSchema)
+			: new InMemoryEnsembleRegistrationRepository());
+	if (
+		ensembleRegistrationRepository instanceof
+		PostgresEnsembleRegistrationRepository
+	) {
+		await ensembleRegistrationRepository.ensureReady();
+	}
 	if (
 		checkoutRepository instanceof InMemoryCheckoutRepository &&
 		classRegistrationRepository instanceof InMemoryClassRegistrationRepository
@@ -128,17 +149,50 @@ export async function createClassCheckoutRepositories(
 				),
 		);
 	}
+	if (
+		classRegistrationRepository instanceof
+			InMemoryClassRegistrationRepository &&
+		ensembleRegistrationRepository instanceof
+			InMemoryEnsembleRegistrationRepository
+	) {
+		classRegistrationRepository.setEnsembleHooks(
+			ensembleRegistrationRepository,
+		);
+		ensembleRegistrationRepository.setLookups({
+			findRegistration: (orgId, regId) => {
+				const rec = classRegistrationRepository
+					.snapshotState()
+					.records.get(regId);
+				return rec && rec.organizationId === orgId ? rec : null;
+			},
+		});
+	}
 	return {
 		checkoutRepository,
 		registrationChangeRepository,
 		checkoutRecoveryRepository,
 		waitlistRepository,
 		classRegistrationRepository,
+		ensembleRegistrationRepository,
 	};
+}
+
+function buildCheckoutTransport(env?: AppEnv): CustomerAccountTransport {
+	if (!env) return new CustomerAccountTransport();
+	const maxTotal = env.customerCacheMaxTotalBytes ?? 16 * 1_024 * 1_024;
+	return new CustomerAccountTransport({
+		dnsMaxEntries: env.customerDnsCacheMaxEntries,
+		dnsTtlMs: (env.customerDnsCacheTtlSeconds ?? 60) * 1_000,
+		maxEntryBytes: env.customerCacheMaxEntryBytes,
+		maxTotalBytes: Math.floor(maxTotal / 4),
+		pqTlsEnabled: env.customerAccountPqTlsEnabled,
+		dnsFailoverPolicy: env.customerDnsFailoverPolicy,
+	});
 }
 
 function createCheckoutServices(params: {
 	options: CreateAppOptions;
+	env?: AppEnv;
 	repositories: ClassCheckoutRepositories;
 	repository: OrganizationRepository;
 	customerAccountRepository: CustomerAccountRepository | undefined;
@@ -149,6 +203,7 @@ function createCheckoutServices(params: {
 }) {
 	const {
 		options,
+		env,
 		repositories,
 		repository,
 		customerAccountRepository,
@@ -158,6 +213,9 @@ function createCheckoutServices(params: {
 		publicMembershipProductService,
 	} = params;
 	const { checkoutRepository, checkoutRecoveryRepository } = repositories;
+	const storefrontTransport = secretKeyring
+		? buildCheckoutTransport(env)
+		: undefined;
 
 	const membershipCheckoutService =
 		options.membershipCheckoutService ??
@@ -166,7 +224,11 @@ function createCheckoutServices(params: {
 					repository,
 					publicMembershipProductService,
 					checkoutRepository,
-					new ShopifyMembershipCheckoutClient(repository, secretKeyring),
+					new ShopifyMembershipCheckoutClient(
+						repository,
+						secretKeyring,
+						storefrontTransport,
+					),
 					commerceRepository,
 				)
 			: undefined);
@@ -177,12 +239,18 @@ function createCheckoutServices(params: {
 					repository,
 					customerAccountRepository,
 					checkoutRepository,
-					new ShopifyMembershipCheckoutClient(repository, secretKeyring),
+					new ShopifyMembershipCheckoutClient(
+						repository,
+						secretKeyring,
+						storefrontTransport,
+					),
 					commerceRepository,
 					undefined,
 					consoleClassCheckoutFailureLogger,
 					repertoireRepository,
 					repositories.classRegistrationRepository,
+					repositories.ensembleRegistrationRepository,
+					repositories.waitlistRepository,
 				)
 			: undefined);
 	const pendingClassCheckoutService =
@@ -196,6 +264,7 @@ function createCheckoutServices(params: {
 					storefront: new ShopifyMembershipCheckoutClient(
 						repository,
 						secretKeyring,
+						storefrontTransport,
 					),
 					orders: new ShopifyPendingCheckoutOrders(repository, secretKeyring),
 				})
@@ -208,11 +277,16 @@ function createCheckoutServices(params: {
 			commerceRepository,
 			checkoutRepository,
 			storefront: secretKeyring
-				? new ShopifyMembershipCheckoutClient(repository, secretKeyring)
+				? new ShopifyMembershipCheckoutClient(
+						repository,
+						secretKeyring,
+						storefrontTransport,
+					)
 				: undefined,
 			listings: publicMembershipProductService,
 		});
 	return {
+		storefrontTransport,
 		membershipCheckoutService,
 		classCheckoutService,
 		pendingClassCheckoutService,
@@ -226,6 +300,7 @@ function createRegistrationServices(params: {
 	repository: OrganizationRepository;
 	customerAccountRepository: CustomerAccountRepository | undefined;
 	commerceRepository: MembershipCommerceRepository;
+	repertoireRepository: RepertoireRepository;
 }) {
 	const {
 		options,
@@ -233,6 +308,7 @@ function createRegistrationServices(params: {
 		repository,
 		customerAccountRepository,
 		commerceRepository,
+		repertoireRepository,
 	} = params;
 	const classRegistrationService =
 		options.classRegistrationService ??
@@ -247,13 +323,46 @@ function createRegistrationServices(params: {
 					entitlementCount: (orgId: string, classId: string) =>
 						commerceRepository.countConfirmedClassEntitlements(orgId, classId),
 					entitlementRepository: commerceRepository,
+					repertoire: repertoireRepository,
+					classRegistrations: classRegistrationService,
+					withMutationLock:
+						repositories.waitlistRepository instanceof
+							InMemoryWaitlistRepository &&
+						repositories.classRegistrationRepository instanceof
+							InMemoryClassRegistrationRepository
+							? withInMemoryCapacityLock
+							: undefined,
 				})
 			: undefined);
-	return { classRegistrationService, waitlistService };
+	if (repositories.checkoutRepository instanceof InMemoryCheckoutRepository) {
+		repositories.checkoutRepository.setEnsembleRegistrationRepository(
+			repositories.ensembleRegistrationRepository,
+			(orgId, festId, clsId) =>
+				repository.findFestivalClassConfigurationById(orgId, festId, clsId),
+		);
+	}
+	const ensembleRegistrationService =
+		options.ensembleRegistrationService ??
+		(customerAccountRepository
+			? new EnsembleRegistrationService({
+					ensembles: repositories.ensembleRegistrationRepository,
+					classRegistrations: classRegistrationService,
+					organizations: repository,
+					customers: customerAccountRepository,
+					checkout: repositories.checkoutRepository,
+					repertoire: repertoireRepository,
+				})
+			: undefined);
+	return {
+		classRegistrationService,
+		waitlistService,
+		ensembleRegistrationService,
+	};
 }
 
 export function createClassCheckoutComposition(params: {
 	options: CreateAppOptions;
+	env?: AppEnv;
 	repositories: ClassCheckoutRepositories;
 	repository: OrganizationRepository;
 	customerAccountRepository: CustomerAccountRepository | undefined;

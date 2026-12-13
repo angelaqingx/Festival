@@ -88,6 +88,29 @@ export interface AdminCustomerSearchResponse {
 	customers: AdminCustomerSearchResult[];
 }
 
+export interface AdminCustomerChildItem {
+	id: string;
+	displayName: string;
+	createdAt: string;
+	archivedAt: string | null;
+	activeWaitlistCount: number;
+	pendingCheckoutCount: number;
+	canArchive: boolean;
+}
+
+export interface AdminCustomerChildrenResponse {
+	customer: {
+		customerId: string;
+		name: string | null;
+		email: string | null;
+	};
+	children: AdminCustomerChildItem[];
+}
+
+export interface AdminCustomerChildResponse {
+	child: AdminCustomerChildItem;
+}
+
 const PROFILE_TEXT_LIMIT = 255;
 const PROFILE_ADDRESS_LIMIT = 512;
 export const PROFILE_PHONE_PATTERN = /^\+?[0-9][0-9 ().-]{5,30}$/;

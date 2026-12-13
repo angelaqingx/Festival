@@ -62,8 +62,19 @@ export function useRegistrationOptions(input: RegistrationOptionsInput) {
 			if (request !== childrenRequest) return;
 			setChildren(res.children);
 			setChildrenLoaded(true);
-			if (!input.childId() && res.children.length === 1 && res.children[0])
+			const currentChildId = input.childId();
+			const hasCurrentChild = res.children.some(
+				(child) => child.id === currentChildId,
+			);
+			if (!currentChildId && res.children.length === 1 && res.children[0]) {
 				input.onAutoSelectChild?.(res.children[0].id);
+			} else if (currentChildId && !hasCurrentChild) {
+				input.onAutoSelectChild?.(
+					res.children.length === 1 && res.children[0]
+						? res.children[0].id
+						: "",
+				);
+			}
 		} catch {
 			if (request === childrenRequest)
 				setChildrenError("Performers could not be loaded. Please try again.");
@@ -190,6 +201,7 @@ export interface RegistrationWaitlistInput {
 	isAuthenticated: Accessor<boolean>;
 	selectedClassId: Accessor<string>;
 	selectedChildId: Accessor<string>;
+	waitlistTarget?: Accessor<{ childId: string; classId: string } | null>;
 }
 
 export function useRegistrationWaitlist(input: RegistrationWaitlistInput) {
@@ -201,28 +213,46 @@ export function useRegistrationWaitlist(input: RegistrationWaitlistInput) {
 	const [waitlistEntries, setWaitlistEntries] = createSignal<
 		CustomerWaitlistEntryDto[]
 	>([]);
+	let listRequest = 0;
 
-	const currentWaitlistEntry = () => {
-		const classId = input.selectedClassId();
-		const childId = input.selectedChildId();
-		if (!classId || !childId) return null;
+	const activeWaitlistEntry = (childId: string, classId: string) => {
+		if (!input.isAuthenticated() || !classId || !childId) return null;
 		return (
 			waitlistEntries().find(
 				(e) =>
 					e.festivalClassId === classId &&
 					e.childId === childId &&
-					e.status !== "withdrawn",
+					e.status === "active",
 			) ?? null
 		);
 	};
+	const currentWaitlistEntry = () => {
+		const target = input.waitlistTarget?.();
+		return activeWaitlistEntry(
+			target?.childId ?? input.selectedChildId(),
+			target?.classId ?? input.selectedClassId(),
+		);
+	};
+	const isWaitlistConfirmed = (classId: string) =>
+		Boolean(activeWaitlistEntry(input.selectedChildId(), classId));
 
-	const handleWaitlistEntryChanged = async () => {
+	const handleWaitlistEntryChanged = async (
+		entry?: CustomerWaitlistEntryDto | null,
+	) => {
+		if (!input.isAuthenticated()) return;
+		const request = ++listRequest;
+		if (entry) {
+			setWaitlistEntries((existing) => [
+				...existing.filter((candidate) => candidate.id !== entry.id),
+				entry,
+			]);
+		}
 		try {
 			const res = await listFestivalWaitlistEntries(
 				input.slug,
 				input.festivalSlug,
 			);
-			setWaitlistEntries(res.entries ?? []);
+			if (request === listRequest) setWaitlistEntries(res.entries ?? []);
 		} catch {}
 	};
 
@@ -242,6 +272,7 @@ export function useRegistrationWaitlist(input: RegistrationWaitlistInput) {
 				.catch(() => {});
 			void handleWaitlistEntryChanged();
 		} else {
+			listRequest++;
 			setSessionProfile(null);
 			setWaitlistEntries([]);
 		}
@@ -250,6 +281,7 @@ export function useRegistrationWaitlist(input: RegistrationWaitlistInput) {
 	return {
 		sessionProfile,
 		currentWaitlistEntry,
+		isWaitlistConfirmed,
 		handleWaitlistEntryChanged,
 	};
 }

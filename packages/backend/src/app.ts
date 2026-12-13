@@ -52,12 +52,22 @@ import type {
 	ClassRegistrationRepository,
 	ClassRegistrationService,
 } from "./domains/class-registration/index.js";
+import type {
+	EnsembleRegistrationRepository,
+	EnsembleRegistrationService,
+} from "./domains/ensemble-registration/index.js";
 import { DomainCacheInvalidator } from "./lib/domain-cache-invalidator.js";
 import type { RegistrationChangeRepository } from "./registration/registration-change-repository.js";
 import type { RepertoireRepository } from "./repertoire/index.js";
 import type { AppUserRepository } from "./repo/app-user-repository.js";
 import type { OrganizationRepository } from "./repo/organization-repository.js";
 import type { RoomRepository } from "./rooms/room-repository.js";
+import { PostgresScheduleRepository } from "./scheduling/postgres-schedule-repository.js";
+import {
+	InMemoryScheduleRepository,
+	type ScheduleRepository,
+} from "./scheduling/schedule-repository.js";
+import { ScheduleService } from "./scheduling/schedule-service.js";
 import type { AdminClassCatalogService } from "./services/admin-class-catalog.service.js";
 import type { ParticipantProfileService } from "./services/participant-profile-service.js";
 import type { PublicMembershipProductService } from "./shopify/public-membership-product-service.js";
@@ -99,6 +109,8 @@ export interface CreateAppOptions {
 	firebaseClaimsReconciliationService?: FirebaseClaimsReconciliationService;
 	classRegistrationRepository?: ClassRegistrationRepository;
 	classRegistrationService?: ClassRegistrationService;
+	ensembleRegistrationRepository?: EnsembleRegistrationRepository;
+	ensembleRegistrationService?: EnsembleRegistrationService;
 	registrationChangeRepository?: RegistrationChangeRepository;
 	classEntitlementRepository?: ClassEntitlementRepository;
 	billingRepository?: BillingRepository;
@@ -109,6 +121,8 @@ export interface CreateAppOptions {
 	participantProfileService?: ParticipantProfileService;
 	waitlistRepository?: WaitlistRepository;
 	waitlistService?: WaitlistService;
+	scheduleRepository?: ScheduleRepository;
+	scheduleService?: ScheduleService;
 	cacheInvalidator?: DomainCacheInvalidator;
 }
 
@@ -131,7 +145,7 @@ function resolveRuntimeEnv(options: CreateAppOptions): AppEnv {
 	return env;
 }
 
-async function composeAppDependencies(
+export async function composeAppDependencies(
 	options: CreateAppOptions,
 	env: AppEnv,
 ): Promise<RuntimeDependencies> {
@@ -140,6 +154,14 @@ async function composeAppDependencies(
 	const checkoutRepos = await createClassCheckoutRepositories(options, env);
 	const customerRepos = await createCustomerIdentityRepositories(options, env);
 	const repertoireRepository = await createRepertoireRepository(options, env);
+	const scheduleRepository: ScheduleRepository =
+		options.scheduleRepository ??
+		(env.databaseSchema
+			? new PostgresScheduleRepository(env.databaseSchema)
+			: new InMemoryScheduleRepository());
+	if (scheduleRepository instanceof PostgresScheduleRepository) {
+		await scheduleRepository.ensureReady();
+	}
 
 	const commerceProjection = await createCommerceProjectionComposition({
 		options,
@@ -155,33 +177,31 @@ async function composeAppDependencies(
 		repository: tenantOrgRepos.repository,
 		adminClassShopifySync: commerceProjection.adminClassShopifySync,
 		commerceRepository: commerceProjection.commerceRepository,
+		classRegistrationRepository: checkoutRepos.classRegistrationRepository,
 		repertoireRepository,
-	});
-	const tenantOrg = createTenantOrgComposition({
-		env,
-		repositories: tenantOrgRepos,
-		adminClassCatalogService: catalogRepertoire.adminClassCatalogService,
-		commerceRepository: commerceProjection.commerceRepository,
 	});
 	const customerIdentity = createCustomerIdentityComposition({
 		options,
 		env,
 		repositories: customerRepos,
-		repository: tenantOrg.repository,
+		repository: tenantOrgRepos.repository,
 		secretKeyring: commerceProjection.secretKeyring,
 		commerceRepository: commerceProjection.commerceRepository,
 		checkoutRepository: checkoutRepos.checkoutRepository,
 		repertoireRepository: catalogRepertoire.repertoireRepository,
+		scheduleRepository,
+		roomRepository: tenantOrgRepos.roomRepository,
 	});
 	const teacherDirectory = createTeacherDirectoryComposition({
 		options,
-		repository: tenantOrg.repository,
+		repository: tenantOrgRepos.repository,
 		commerceRepository: commerceProjection.commerceRepository,
 	});
 	const classCheckout = createClassCheckoutComposition({
 		options,
+		env,
 		repositories: checkoutRepos,
-		repository: tenantOrg.repository,
+		repository: tenantOrgRepos.repository,
 		customerAccountRepository: customerIdentity.customerAccountRepository,
 		commerceRepository: commerceProjection.commerceRepository,
 		repertoireRepository: catalogRepertoire.repertoireRepository,
@@ -189,7 +209,24 @@ async function composeAppDependencies(
 		publicMembershipProductService:
 			commerceProjection.publicMembershipProductService,
 	});
+	const tenantOrg = createTenantOrgComposition({
+		env,
+		repositories: tenantOrgRepos,
+		adminClassCatalogService: catalogRepertoire.adminClassCatalogService,
+		commerceRepository: commerceProjection.commerceRepository,
+		classRegistrationService: classCheckout.classRegistrationService,
+	});
 	const volunteersComms = await createVolunteersCommsComposition(options, env);
+	const scheduleService =
+		options.scheduleService ??
+		new ScheduleService({
+			repository: scheduleRepository,
+			organizations: tenantOrg.repository,
+			rooms: tenantOrgRepos.roomRepository,
+			availability: customerRepos.customerAvailabilityRepository,
+			customers: customerRepos.customerAccountRepository,
+			classRegistrations: classCheckout.classRegistrationService,
+		});
 	const cacheInvalidator =
 		options.cacheInvalidator ?? new DomainCacheInvalidator();
 
@@ -204,6 +241,7 @@ async function composeAppDependencies(
 		commerceProjection,
 		classCheckout,
 		volunteersComms,
+		scheduleService,
 	};
 }
 

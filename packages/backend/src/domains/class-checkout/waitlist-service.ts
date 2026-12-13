@@ -111,6 +111,12 @@ export class WaitlistService {
 		if (!child) {
 			throw new AppError("Selected child was not found.", 404);
 		}
+		if (child.archivedAt != null) {
+			throw new AppError(
+				"Archived performer profiles cannot join a waitlist.",
+				409,
+			);
+		}
 		const festivalClass = await resolveWaitlistClassConfig(
 			this.catalog,
 			params.organizationId,
@@ -218,6 +224,7 @@ export class WaitlistService {
 		const children = await this.customers.listChildren(
 			params.organizationId,
 			params.parentCustomerId,
+			{ includeArchived: true },
 		);
 		const childNameById = new Map(children.map((c) => [c.id, c.displayName]));
 		const festivalById = new Map(festivals.map((f) => [f.id, f]));
@@ -244,7 +251,9 @@ export class WaitlistService {
 			uniqueParents.map(async (parentId) => {
 				const [customer, children] = await Promise.all([
 					this.customers.getCustomer(params.organizationId, parentId),
-					this.customers.listChildren(params.organizationId, parentId),
+					this.customers.listChildren(params.organizationId, parentId, {
+						includeArchived: true,
+					}),
 				]);
 				parentsById.set(parentId, {
 					name: customer?.name.value ?? "",

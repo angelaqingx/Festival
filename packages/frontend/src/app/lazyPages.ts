@@ -42,6 +42,11 @@ export const AdminConcertoRepertoirePage = lazyPage(() =>
 		default: module.AdminConcertoRepertoirePage,
 	})),
 );
+export const AdminCustomerPerformersPage = lazyPage(() =>
+	import("../pages/AdminCustomerPerformersPage.js").then((module) => ({
+		default: module.AdminCustomerPerformersPage,
+	})),
+);
 export const AdminDivisionsPage = lazyPage(() =>
 	import("../pages/AdminDivisionsPage.js").then((module) => ({
 		default: module.AdminDivisionsPage,
@@ -153,6 +158,11 @@ export const FestivalAdminDashboardPage = lazyPage(() =>
 		default: module.FestivalAdminDashboardPage,
 	})),
 );
+export const FestivalAdminSchedulingPage = lazyPage(() =>
+	import("../pages/FestivalAdminSchedulingPage.js").then((module) => ({
+		default: module.FestivalAdminSchedulingPage,
+	})),
+);
 export const FestivalClassRegistrationPage = lazyPage(() =>
 	import("../pages/FestivalClassRegistrationPage.js").then((module) => ({
 		default: module.FestivalClassRegistrationPage,
@@ -234,6 +244,7 @@ export const routePages = {
 	"festival-admin": FestivalAdminDashboardPage,
 	"festival-admin-classes": FestivalAdminClassesPage,
 	"festival-admin-room-assignments": FestivalRoomAssignmentsPage,
+	"festival-admin-scheduling": FestivalAdminSchedulingPage,
 	"festival-registrar-lookup": RegistrarLookupPage,
 	"org-membership": MembershipPage,
 	"org-accompanist-membership": AccompanistMembershipPage,
@@ -260,6 +271,7 @@ export const routePages = {
 	"org-billing": BillingReconciliationPage,
 	"org-communications": CommunicationTemplatesPage,
 	"org-admin-checkout-recovery": AdminCheckoutRecoveryPage,
+	"org-admin-customer-performers": AdminCustomerPerformersPage,
 	"org-checkout-recovery": CustomerCheckoutRecoveryPage,
 } satisfies Record<AppRoute["kind"], PreloadablePage | null>;
 

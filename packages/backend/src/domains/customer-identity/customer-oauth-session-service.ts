@@ -9,6 +9,7 @@ import {
 	type CacheMetrics,
 	CustomerAccountTransport,
 	type CustomerAccountTransportOptions,
+	type DnsFailoverMetrics,
 	type DomainCacheInvalidator,
 	type S10DomainEventListener,
 	type ShopifySecretKeyring,
@@ -32,6 +33,7 @@ import {
 	resolveCustomerCheckoutSessionFlow,
 	resolveCustomerReadAccessFlow,
 	resolveFormAccessFlow,
+	resolveFormAndDeferredCheckoutAccessFlow,
 	type SessionGuardContext,
 	validateSessionRecord,
 } from "./customer-session-guard.js";
@@ -363,6 +365,14 @@ export class CustomerOAuthSessionService {
 			string | undefined,
 		]
 	) => resolveFormAccessFlow(this.guardCtx(), ...args);
+	formAndDeferredCheckoutAccess = (
+		...args: [
+			string,
+			string | undefined,
+			string | undefined,
+			string | undefined,
+		]
+	) => resolveFormAndDeferredCheckoutAccessFlow(this.guardCtx(), ...args);
 	customerSession = (
 		...args: [
 			string,
@@ -403,5 +413,8 @@ export class CustomerOAuthSessionService {
 			jwks: this.jwksCache.metrics(),
 			organizationBySlug: this.organizationBySlugCache.metrics(),
 		};
+	}
+	dnsFailoverMetrics(): DnsFailoverMetrics {
+		return this.transport.dnsFailoverMetrics();
 	}
 }

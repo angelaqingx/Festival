@@ -29,6 +29,8 @@ const scenarios = {
 		"expired-reload",
 		"expired-submitted-reload",
 		"sold-out-cart-waitlist",
+		"stale-performer-selection",
+		"unsubmitted-class-waitlist",
 		"validation-rejection-retires-key",
 		"validation-rejection-400-retires-key",
 		"validation-rejection-404-retires-key",

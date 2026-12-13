@@ -4,14 +4,7 @@ import type {
 	BillingMismatchRecord,
 	CreditBalance,
 } from "@festival/common";
-import {
-	createEffect,
-	createMemo,
-	createSignal,
-	For,
-	onMount,
-	Show,
-} from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { FestivalAppController } from "../app/useFestivalAppController.js";
 import { AccessDeniedPanel } from "../components/AccessDeniedPanel.js";
 import { Button } from "../components/Button.js";
@@ -83,11 +76,13 @@ export function BillingReconciliationPage(
 
 	async function loadMismatches() {
 		const slug = orgSlug();
-		if (!slug) return;
+		const user = props.app.firebaseUser();
+		if (!slug || !user || !props.app.isAdminMember()) return;
 		setIsLoadingMismatches(true);
 		setMismatchError(null);
 		try {
-			const res = await listBillingMismatches(slug);
+			const idToken = await user.getIdToken();
+			const res = await listBillingMismatches(slug, idToken);
 			setMismatches(res.mismatches);
 		} catch (err) {
 			setMismatchError(
@@ -100,15 +95,17 @@ export function BillingReconciliationPage(
 
 	async function loadCustomerData(targetCustomerId: string) {
 		const slug = orgSlug();
+		const user = props.app.firebaseUser();
 		const trimmed = targetCustomerId.trim();
-		if (!slug || !trimmed) return;
+		if (!slug || !trimmed || !user || !props.app.isAdminMember()) return;
 		setSelectedCustomerId(trimmed);
 		setIsLoadingCustomer(true);
 		setCustomerError(null);
 		try {
+			const idToken = await user.getIdToken();
 			const [balanceRes, ledgerRes] = await Promise.all([
-				getCustomerCreditBalance(slug, trimmed),
-				getCustomerBillingLedger(slug, trimmed),
+				getCustomerCreditBalance(slug, trimmed, idToken),
+				getCustomerBillingLedger(slug, trimmed, idToken),
 			]);
 			setCreditBalance(balanceRes.creditBalance);
 			setLedgerEntries(ledgerRes.ledger ?? ledgerRes.ledgerEntries ?? []);
@@ -123,11 +120,17 @@ export function BillingReconciliationPage(
 
 	async function loadAdjustments(custFilter?: string) {
 		const slug = orgSlug();
-		if (!slug) return;
+		const user = props.app.firebaseUser();
+		if (!slug || !user || !props.app.isAdminMember()) return;
 		setIsLoadingAdjustments(true);
 		setAdjustmentsError(null);
 		try {
-			const res = await listBillingAdjustments(slug, custFilter || undefined);
+			const idToken = await user.getIdToken();
+			const res = await listBillingAdjustments(
+				slug,
+				custFilter || undefined,
+				idToken,
+			);
 			setAdjustments(res.adjustments);
 		} catch (err) {
 			setAdjustmentsError(
@@ -138,13 +141,11 @@ export function BillingReconciliationPage(
 		}
 	}
 
-	onMount(() => {
-		void loadMismatches();
-	});
-
 	createEffect(() => {
 		const slug = orgSlug();
-		if (slug) {
+		const user = props.app.firebaseUser();
+		const isAdmin = props.app.isAdminMember();
+		if (slug && user && isAdmin) {
 			void loadMismatches();
 		}
 	});

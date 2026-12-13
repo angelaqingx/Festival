@@ -1,11 +1,4 @@
-import {
-	createEffect,
-	createMemo,
-	createSignal,
-	For,
-	onMount,
-	Show,
-} from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { FestivalAppController } from "../app/useFestivalAppController.js";
 import { AccessDeniedPanel } from "../components/AccessDeniedPanel.js";
 import { Button } from "../components/Button.js";
@@ -75,20 +68,26 @@ export function CommunicationTemplatesPage(
 
 	async function loadTemplates() {
 		const slug = orgSlug();
-		if (!slug) return;
+		const user = props.app.firebaseUser();
+		if (!slug || !user || !props.app.isAdminMember()) return;
 		setTemplatesLoading(true);
 		setTemplatesError(null);
 		try {
+			const idToken = await user.getIdToken();
 			const channel =
 				templateChannelFilter() !== "all" ? templateChannelFilter() : undefined;
 			const isActive =
 				templateActiveFilter() === "all"
 					? undefined
 					: templateActiveFilter() === "active";
-			const data = await listCommunicationTemplates(slug, {
-				channel: channel as MessageChannel | undefined,
-				isActive,
-			});
+			const data = await listCommunicationTemplates(
+				slug,
+				{
+					channel: channel as MessageChannel | undefined,
+					isActive,
+				},
+				idToken,
+			);
 			setTemplates(data);
 		} catch (err) {
 			setTemplatesError(
@@ -101,18 +100,24 @@ export function CommunicationTemplatesPage(
 
 	async function loadLogs() {
 		const slug = orgSlug();
-		if (!slug) return;
+		const user = props.app.firebaseUser();
+		if (!slug || !user || !props.app.isAdminMember()) return;
 		setLogsLoading(true);
 		setLogsError(null);
 		try {
+			const idToken = await user.getIdToken();
 			const channel =
 				logChannelFilter() !== "all" ? logChannelFilter() : undefined;
 			const status =
 				logStatusFilter() !== "all" ? logStatusFilter() : undefined;
-			const data = await listCommunicationLogs(slug, {
-				channel: channel as MessageChannel | undefined,
-				status: status as MessageLogStatus | undefined,
-			});
+			const data = await listCommunicationLogs(
+				slug,
+				{
+					channel: channel as MessageChannel | undefined,
+					status: status as MessageLogStatus | undefined,
+				},
+				idToken,
+			);
 			setLogs(data);
 		} catch (err) {
 			setLogsError(err instanceof Error ? err.message : "Failed to load logs.");
@@ -121,13 +126,11 @@ export function CommunicationTemplatesPage(
 		}
 	}
 
-	onMount(() => {
-		void loadTemplates();
-	});
-
 	createEffect(() => {
 		const slug = orgSlug();
-		if (!slug) return;
+		const user = props.app.firebaseUser();
+		const isAdmin = props.app.isAdminMember();
+		if (!slug || !user || !isAdmin) return;
 		if (activeTab() === "templates") {
 			void loadTemplates();
 		} else {

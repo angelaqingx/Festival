@@ -9,6 +9,7 @@ import type {
 	SchedulingEligibleRegistrationHandoff,
 } from "@festival/common";
 import type { sql } from "bun";
+import { querySchedulingGroupsByRegistrationIds } from "../ensemble-registration/index.js";
 import type { ClassRegistrationDetailsRecord } from "./types.js";
 
 export type SqlRunner = Pick<typeof sql, "unsafe">;
@@ -330,14 +331,18 @@ export async function querySchedulingEligibleRegistrations(
 	festivalClassId?: string,
 ): Promise<SchedulingEligibleRegistrationHandoff[]> {
 	const rows = (await runner.unsafe(
-		`SELECT id, organization_id, festival_id, festival_class_id,
-		        parent_customer_id, child_id, registered_at
-		 FROM ${schema}.class_registrations
-		 WHERE organization_id = $1
-		   AND festival_id = $2
-		   AND ($3::text IS NULL OR festival_class_id = $3)
-		   AND state = 'registered'
-		 ORDER BY registered_at ASC, id ASC`,
+		`SELECT r.id, r.organization_id, r.festival_id, r.festival_class_id,
+		        r.parent_customer_id, r.child_id, r.registered_at,
+		        g.id AS ensemble_group_id
+		 FROM ${schema}.class_registrations r
+		 LEFT JOIN ${schema}.ensemble_groups g
+		   ON g.organization_id = r.organization_id
+		  AND g.class_registration_id = r.id
+		 WHERE r.organization_id = $1
+		   AND r.festival_id = $2
+		   AND ($3::text IS NULL OR r.festival_class_id = $3)
+		   AND r.state = 'registered'
+		 ORDER BY r.registered_at ASC, r.id ASC`,
 		[organizationId, festivalId, festivalClassId ?? null],
 	)) as Array<{
 		id: string;
@@ -346,16 +351,37 @@ export async function querySchedulingEligibleRegistrations(
 		festival_class_id: string;
 		parent_customer_id: string;
 		child_id: string;
-		registered_at: string | Date;
+		registered_at: string | Date | null;
+		ensemble_group_id?: string | null;
 	}>;
-	return rows.map((row) => ({
-		registrationId: row.id,
-		organizationId: row.organization_id,
-		festivalId: row.festival_id,
-		festivalClassId: row.festival_class_id,
-		parentCustomerId: row.parent_customer_id,
-		childId: row.child_id,
-		state: "registered",
-		registeredAt: toIso(row.registered_at),
-	}));
+	const ensembleRegistrationIds = rows
+		.filter((row) => row.ensemble_group_id != null)
+		.map((row) => row.id);
+	const ensembleGroupsByRegistrationId =
+		ensembleRegistrationIds.length > 0
+			? await querySchedulingGroupsByRegistrationIds(
+					runner,
+					schema,
+					organizationId,
+					ensembleRegistrationIds,
+				)
+			: new Map();
+	return rows.map((row) => {
+		if (row.registered_at === null) {
+			throw new Error(
+				`Registered class registration ${row.id} is missing registeredAt.`,
+			);
+		}
+		return {
+			registrationId: row.id,
+			organizationId: row.organization_id,
+			festivalId: row.festival_id,
+			festivalClassId: row.festival_class_id,
+			parentCustomerId: row.parent_customer_id,
+			childId: row.child_id,
+			state: "registered",
+			registeredAt: toIso(row.registered_at),
+			ensembleGroup: ensembleGroupsByRegistrationId.get(row.id) ?? null,
+		};
+	});
 }

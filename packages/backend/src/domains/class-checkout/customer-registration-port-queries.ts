@@ -106,7 +106,9 @@ async function loadPortRegistrationLookups(
 						customerId,
 						uniqueChildIds,
 					)
-				: deps.customers.listChildren(organizationId, customerId),
+				: deps.customers.listChildren(organizationId, customerId, {
+						includeArchived: true,
+					}),
 			deps.checkout.listRegistrationMetadataByEntitlementIds
 				? deps.checkout.listRegistrationMetadataByEntitlementIds(
 						organizationId,
@@ -265,6 +267,12 @@ export async function requireCustomerChildAge(
 	);
 	if (!child) {
 		throw new AppError("Selected child was not found.", 404);
+	}
+	if (child.archivedAt != null) {
+		throw new AppError(
+			"Archived performer profiles cannot be registered for classes.",
+			409,
+		);
 	}
 	const snapshot = await customers.findActiveChildAgeSnapshot(
 		organizationId,

@@ -255,6 +255,12 @@ export async function validateChildOwnership(
 	if (!child) {
 		throw new AppError("Child not found.", 404);
 	}
+	if (child.archivedAt != null) {
+		throw new AppError(
+			"Archived performer profiles cannot be registered for classes.",
+			409,
+		);
+	}
 	return child;
 }
 

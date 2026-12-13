@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { sql } from "bun";
+import { PostgresWaitlistRepository } from "../../../src/waitlist/index.js";
 import { currentPostgresFixture } from "../../postgres-test-fixture.js";
 import { createPhase2PostgresFixture } from "./phase2-postgres-checkout-payment-fixture.js";
 
@@ -7,6 +8,82 @@ const currentSchema = currentPostgresFixture("class_reg_checkout_pay");
 const integrationTest = process.env.POSTGRES_INTEGRATION_URL ? test : test.skip;
 
 describe("Phase 2 Postgres integration: class registration checkout & payment", () => {
+	integrationTest(
+		"serializes new checkout and waitlist writes with performer archiving",
+		async () => {
+			const f = await createPhase2PostgresFixture({
+				schema: await currentSchema(),
+			});
+			const cls = await f.addClass({
+				displayName: "Archive Lock Duet",
+				capacity: 4,
+				collaborative: true,
+			});
+			const { registration: draft } = await f.createDraftReg(cls);
+			const checkout = f.makeDirectIntentInput(cls, draft.id);
+			const blocker = await sql.reserve();
+			let pending: ReturnType<typeof f.checkout.createIntent> | undefined;
+			try {
+				await blocker.unsafe("BEGIN");
+				const [{ pid }] = await blocker.unsafe(
+					`UPDATE ${f.schema}.festival_children SET archived_at = NOW()
+					 WHERE organization_id = $1 AND parent_customer_id = $2 AND id = $3
+					 RETURNING pg_backend_pid() AS pid`,
+					[draft.organizationId, draft.parentCustomerId, draft.childId],
+				);
+				pending = f.checkout.createIntent(checkout);
+				void pending.catch(() => undefined);
+				let waiting = false;
+				const deadline = Date.now() + 2_000;
+				do {
+					const rows = await sql.unsafe(
+						"SELECT pid FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))",
+						[pid],
+					);
+					waiting = rows.length > 0;
+					if (!waiting) await Bun.sleep(5);
+				} while (!waiting && Date.now() < deadline);
+				expect(waiting).toBe(true);
+				await blocker.unsafe("COMMIT");
+			} finally {
+				try {
+					await blocker.unsafe("ROLLBACK");
+				} finally {
+					blocker.release();
+					await pending?.catch(() => undefined);
+				}
+			}
+			await expect(pending).rejects.toMatchObject({ status: 409 });
+			expect(await f.checkout.findIntentByKey(checkout)).toBeNull();
+
+			const waitlist = {
+				organizationId: draft.organizationId,
+				festivalId: draft.festivalId,
+				festivalClassId: draft.festivalClassId,
+				parentCustomerId: draft.parentCustomerId,
+				childId: draft.childId,
+			};
+			await expect(
+				f.registrationService.submitDraftToWaitlist({
+					organizationId: draft.organizationId,
+					registrationId: draft.id,
+					actor: f.parentActor,
+				}),
+			).rejects.toMatchObject({ status: 409, code: "child_archived" });
+			await expect(
+				f.registrationService.createWaitlistRegistration({
+					...waitlist,
+					actor: f.parentActor,
+				}),
+			).rejects.toMatchObject({ status: 409, code: "child_archived" });
+			await expect(
+				new PostgresWaitlistRepository(f.schema).createOrReactivateEntry(
+					waitlist,
+				),
+			).rejects.toMatchObject({ status: 409, code: "child_archived" });
+		},
+	);
+
 	integrationTest(
 		"1. createIntent persists checkout_intent_lines.class_registration_id and atomically links class_registrations",
 		async () => {

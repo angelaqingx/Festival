@@ -4,7 +4,7 @@ An ensemble is one class registration for a named performing group. One parent o
 
 ## Registration and group data
 
-**Common registration fields.** Use the organization, festival, catalog class, division, subclass, musical pieces, playing time, teacher, accompanist, owning parent, and primary performer. Use the shared teacher and accompanist fields and state-specific edit permissions from [the class registration lifecycle](https://github.com/pafenorthwest/Festival/pull/482). Ensemble appears alongside the other subclasses. Each Ensemble catalog class belongs to one division.
+**Common registration fields.** Use the organization, festival, catalog class, division, subclass, musical pieces, playing time, teacher, accompanist, owning parent, and primary performer. Use the shared teacher and accompanist fields and state-specific edit permissions from [the class registration lifecycle](class-registration-lifecycle.md). Ensemble appears alongside the other subclasses. Each Ensemble catalog class belongs to one division.
 
 **Draft and registration identity.** When the owner saves the group, create the shared registration in Draft and link the group ID, join code, and roster to it. The server allows Draft only when the selected class’s subclass has the persisted Collaborative checkbox enabled in the festival admin’s Class subtypes builder. Ensemble is the only launch use case. Other registration types keep the in-progress form in the browser until waitlist submission or verified payment.
 
@@ -69,10 +69,10 @@ Ensemble scheduling reuses the [Phase 4 scheduling workflow](class-registration/
 
 ## Implementation sequence
 
-Both phases target the January 12, 2027 registration opening.
+Both phases targeted the January 12, 2027 registration opening and are now implemented and closed.
 
-1. **[Schema and data representation](https://github.com/pafenorthwest/Festival/issues/494).** Define the Ensemble class size settings and defaults, and link the stable group identity, join code, and roster to the shared registration from Draft onward. Reuse the persisted Collaborative flag and Draft state from the shared lifecycle. Use one owning parent and one primary performer, and reuse the existing festival-age snapshots for roster members.
-2. **[Backend API and frontend](https://github.com/pafenorthwest/Festival/issues/493).** Implement create and join, roster changes and ownership checks, cart and checkout behavior, the admin roster report, and the frontend flows. Apply the shared registration and payment lifecycle.
+1. **[Schema and data representation](https://github.com/pafenorthwest/Festival/issues/494) — Merged (closed via [PR #566](https://github.com/pafenorthwest/Festival/pull/566)).** Define the Ensemble class size settings and defaults, and link the stable group identity, join code, and roster to the shared registration from Draft onward. Reuse the persisted Collaborative flag and Draft state from the shared lifecycle. Use one owning parent and one primary performer, and reuse the existing festival-age snapshots for roster members.
+2. **[Backend API and frontend](https://github.com/pafenorthwest/Festival/issues/493) — Merged (closed via [PR #568](https://github.com/pafenorthwest/Festival/pull/568)).** Implement create and join, roster changes and ownership checks, cart and checkout behavior, the admin roster report, and the frontend flows. Apply the shared registration and payment lifecycle.
 
 ## Related work
 

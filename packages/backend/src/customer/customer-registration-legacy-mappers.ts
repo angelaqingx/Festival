@@ -129,9 +129,12 @@ export function toEligibleClass(
 		divisionId: item.divisionId,
 		classSubtypeId: item.classSubtypeId,
 		...(subtype ? { classSubtypeName: subtype.displayName } : {}),
+		collaborative: Boolean(subtype?.collaborative),
 		requiresConcerto: doesClassRequireConcerto(item, subtype),
 		minimumAge: item.minimumAge,
 		maximumAge: item.maximumAge,
+		minimumPerformers: item.minimumPerformers,
+		maximumPerformers: item.maximumPerformers,
 		price: item.price,
 		maximumPerformancePieces: item.maximumPerformancePieces,
 		performanceMinutes: item.performanceMinutes,
@@ -319,11 +322,12 @@ export async function loadEligibleClassesList(
 			false,
 		),
 	]);
+	const subtypeById = new Map(subtypes.map((s) => [s.id, s]));
 	const eligible = classes.filter(
 		(c) =>
 			c.divisionId === input.divisionId &&
-			c.minimumAge <= input.childAge &&
-			input.childAge <= c.maximumAge,
+			(subtypeById.get(c.classSubtypeId)?.collaborative === true ||
+				(c.minimumAge <= input.childAge && input.childAge <= c.maximumAge)),
 	);
 	const placedCounts = await loadConfirmedCounts(
 		commerce,
@@ -332,7 +336,7 @@ export async function loadEligibleClassesList(
 	);
 	const { isFestivalRegistrationOpen } = await import("@festival/common");
 	const ctx = {
-		subtypeById: new Map(subtypes.map((s) => [s.id, s])),
+		subtypeById,
 		isRegistrationOpen: isFestivalRegistrationOpen(
 			input.festival,
 			input.now,

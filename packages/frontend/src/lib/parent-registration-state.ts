@@ -1,5 +1,11 @@
 import type { RepertoirePiece } from "@festival/common";
-import { type Accessor, createSignal, type Setter } from "solid-js";
+import { type Accessor, batch, createSignal, type Setter } from "solid-js";
+import {
+	clearPersistedRegistrationWorkspace,
+	clearPersistedRegistrationWorkspacesForOrg,
+	readPersistedRegistrationWorkspace,
+	writePersistedRegistrationWorkspace,
+} from "../domains/registration/registrationWorkspaceStorage.js";
 import {
 	clearCartCheckoutIdempotencyKey,
 	getOrCreateCartCheckoutIdempotencyKey,
@@ -97,10 +103,22 @@ function createClassRegistrationDraft(): ClassRegistrationDraft {
 export function createParentRegistrationState() {
 	const workspaces = new Map<string, ParentRegistrationWorkspace>();
 	const workspaceClearers = new Map<string, () => void>();
+	const workspaceHydrators = new Map<string, (sessionToken: string) => void>();
 	const sessionTokens = new Map<string, string>();
 	const [activeFestivals, setActiveFestivals] = createSignal<
 		Record<string, string>
 	>({});
+
+	function wrapSetter(
+		setter: Setter<string>,
+		onAfter: () => void,
+	): Setter<string> {
+		return ((value: unknown) => {
+			const next = setter(value as never);
+			onAfter();
+			return next;
+		}) as Setter<string>;
+	}
 
 	function workspace(slug: string, festivalSlug: string) {
 		const key = JSON.stringify([slug, festivalSlug]);
@@ -116,14 +134,60 @@ export function createParentRegistrationState() {
 			const [waitlistDrafts, setWaitlistDrafts] = createSignal<
 				Record<string, WaitlistFormDraft>
 			>({});
+			const persist = () => {
+				const sessionToken = sessionTokens.get(slug);
+				if (!sessionToken) return;
+				writePersistedRegistrationWorkspace(slug, festivalSlug, sessionToken, {
+					childId: childId(),
+					divisionId: divisionId(),
+					teacherId: teacherId(),
+					cartItems: cart.items(),
+				});
+			};
+			const cart = createRegistrationCart([], {
+				slug,
+				festivalSlug,
+				onItemsChange: persist,
+				onCheckoutComplete: (remaining) => {
+					const sessionToken = sessionTokens.get(slug);
+					if (!sessionToken) return;
+					if (remaining.length === 0) {
+						clearPersistedRegistrationWorkspace(
+							slug,
+							festivalSlug,
+							sessionToken,
+						);
+					} else {
+						persist();
+					}
+				},
+			});
+			const hydrate = (sessionToken: string) => {
+				const saved = readPersistedRegistrationWorkspace(
+					slug,
+					festivalSlug,
+					sessionToken,
+				);
+				if (!saved) return;
+				batch(() => {
+					if (!childId() && saved.childId) setChildId(saved.childId);
+					if (!divisionId() && saved.divisionId)
+						setDivisionId(saved.divisionId);
+					if (!teacherId() && saved.teacherId) setTeacherId(saved.teacherId);
+					if (saved.cartItems.length > 0) cart.hydrateItems(saved.cartItems);
+				});
+			};
+			const persistedChildSetter = wrapSetter(setChildId, persist);
+			const persistedDivisionSetter = wrapSetter(setDivisionId, persist);
+			const persistedTeacherSetter = wrapSetter(setTeacherId, persist);
 			current = {
-				cart: createRegistrationCart([], { slug, festivalSlug }),
+				cart,
 				childId,
-				setChildId,
+				setChildId: persistedChildSetter,
 				divisionId,
-				setDivisionId,
+				setDivisionId: persistedDivisionSetter,
 				teacherId,
-				setTeacherId,
+				setTeacherId: persistedTeacherSetter,
 				classDraft: (scope) => {
 					const draftKey = JSON.stringify([
 						scope.childId,
@@ -166,23 +230,37 @@ export function createParentRegistrationState() {
 				},
 			};
 			workspaces.set(key, current);
+			workspaceHydrators.set(key, hydrate);
 			workspaceClearers.set(key, () => {
 				for (const draft of classDrafts.values()) draft.clear();
 				classDrafts.clear();
 				setBirthdayDrafts({});
 				setWaitlistDrafts({});
 			});
+			const boundToken = sessionTokens.get(slug);
+			if (boundToken) hydrate(boundToken);
 		}
 		return current;
 	}
 
 	function clear(slug?: string) {
+		const previousTokens = new Map(sessionTokens);
+		if (slug) sessionTokens.delete(slug);
+		else sessionTokens.clear();
 		for (const [key, current] of workspaces) {
 			const [organizationSlug, festivalSlug] = JSON.parse(key) as [
 				string,
 				string,
 			];
 			if (slug && slug !== organizationSlug) continue;
+			const previousToken = previousTokens.get(organizationSlug);
+			if (previousToken) {
+				clearPersistedRegistrationWorkspace(
+					organizationSlug,
+					festivalSlug,
+					previousToken,
+				);
+			}
 			current.cart.clearCart();
 			clearCartCheckoutIdempotencyKey(organizationSlug, festivalSlug);
 			current.setChildId("");
@@ -190,14 +268,18 @@ export function createParentRegistrationState() {
 			current.setTeacherId("");
 			workspaceClearers.get(key)?.();
 		}
-		if (slug) sessionTokens.delete(slug);
-		else sessionTokens.clear();
+		clearPersistedRegistrationWorkspacesForOrg(slug);
 	}
 
 	function bindSession(slug: string, csrfToken: string) {
 		const previousToken = sessionTokens.get(slug);
 		if (previousToken && previousToken !== csrfToken) clear(slug);
 		sessionTokens.set(slug, csrfToken);
+		if (previousToken === csrfToken) return;
+		for (const [key, hydrate] of workspaceHydrators) {
+			const [organizationSlug] = JSON.parse(key) as [string, string];
+			if (organizationSlug === slug) hydrate(csrfToken);
+		}
 	}
 
 	return {

@@ -5,6 +5,7 @@ import { useVolunteers } from "../domains/volunteers/VolunteersContext.js";
 import {
 	buildOrgAdminCheckoutRecoveryPath,
 	buildOrgAdminConcertoRepertoirePath,
+	buildOrgAdminCustomerPerformersPath,
 	buildOrgAdminDivisionsPath,
 	buildOrgAdminFestivalsPath,
 	buildOrgAdminIntegrationsPath,
@@ -243,6 +244,25 @@ export function AdminHomePage(props: AdminHomePageProps) {
 				>
 					<strong>Checkout Recovery</strong>
 					<span>Recover and manage interrupted checkout sessions.</span>
+				</button>
+				<button
+					type="button"
+					class="admin-workflow-card customer-performers-card"
+					disabled={!props.app.isAdminMember()}
+					data-preload-path={buildOrgAdminCustomerPerformersPath(
+						props.app.slug,
+					)}
+					onClick={() => {
+						if (!props.app.isAdminMember()) return;
+						props.app.navigate(
+							buildOrgAdminCustomerPerformersPath(props.app.slug),
+						);
+					}}
+				>
+					<strong>Customer Performers</strong>
+					<span>
+						Search customers to archive or restore performer profiles.
+					</span>
 				</button>
 				<button
 					type="button"

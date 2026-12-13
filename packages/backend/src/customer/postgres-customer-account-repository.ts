@@ -9,6 +9,7 @@ import {
 	PostgresCustomerIntegrationRepository,
 	PostgresCustomerProfileRepository,
 	PostgresCustomerSessionRepository,
+	type UpdateChildProfileInput,
 } from "../domains/customer-identity/index.js";
 import { initializePostgresSchema } from "../repo/postgres-schema.js";
 import type {
@@ -21,6 +22,7 @@ import type {
 	CustomerSessionTokenReplacementInput,
 	CustomerSessionTouchInput,
 	CustomerStaffAccessConsentRecord,
+	ListChildrenOptions,
 } from "./customer-account-repository.js";
 
 /** Thin legacy facade composing the split customer-identity Postgres repositories. */
@@ -183,16 +185,74 @@ export class PostgresCustomerAccountRepository
 			childIds,
 		);
 	}
-	listChildren(organizationId: string, parentCustomerId: string) {
-		return this.children.listChildren(organizationId, parentCustomerId);
+	listChildren(
+		organizationId: string,
+		parentCustomerId: string,
+		options?: ListChildrenOptions,
+	) {
+		return this.children.listChildren(
+			organizationId,
+			parentCustomerId,
+			options,
+		);
+	}
+	updateChildProfile(input: UpdateChildProfileInput) {
+		return this.children.updateChildProfile(input);
+	}
+	archiveChild(
+		organizationId: string,
+		parentCustomerId: string,
+		childId: string,
+		archivedAt: string,
+	) {
+		return this.children.archiveChild(
+			organizationId,
+			parentCustomerId,
+			childId,
+			archivedAt,
+		);
+	}
+	unarchiveChild(
+		organizationId: string,
+		parentCustomerId: string,
+		childId: string,
+	) {
+		return this.children.unarchiveChild(
+			organizationId,
+			parentCustomerId,
+			childId,
+		);
+	}
+	getChildArchiveBlockers(
+		organizationId: string,
+		parentCustomerId: string,
+		childId: string,
+	) {
+		return this.children.getChildArchiveBlockers(
+			organizationId,
+			parentCustomerId,
+			childId,
+		);
+	}
+	getChildrenArchiveBlockers(
+		organizationId: string,
+		parentCustomerId: string,
+		childIds: readonly string[],
+	) {
+		return this.children.getChildrenArchiveBlockers(
+			organizationId,
+			parentCustomerId,
+			childIds,
+		);
 	}
 	createChildAgeSnapshot(
 		input: Omit<
 			FestivalChildAgeSnapshot,
 			"id" | "createdAtIso" | "supersededAtIso"
 		> & { createdAtIso?: string },
+		parentCustomerId?: string,
 	) {
-		return this.children.createChildAgeSnapshot(input);
+		return this.children.createChildAgeSnapshot(input, parentCustomerId);
 	}
 	findActiveChildAgeSnapshot(organizationId: string, childId: string) {
 		return this.children.findActiveChildAgeSnapshot(organizationId, childId);

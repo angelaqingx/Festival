@@ -9,6 +9,7 @@ import {
 	validateCapacity,
 	validateDisplayName,
 	validateMinutes,
+	validatePerformers,
 	validatePieces,
 	validatePrice,
 } from "../pages/festivalAdminClassesHelpers.js";
@@ -24,6 +25,7 @@ interface FestivalClassModalProps {
 	initialDraft: FestivalClassFormDraft;
 	divisionName?: string;
 	subtypeName?: string;
+	isCollaborative?: boolean;
 	isSaving: boolean;
 	error: string | null;
 	onSave: (draft: FestivalClassFormDraft) => Promise<void> | void;
@@ -37,6 +39,8 @@ interface FieldErrors {
 	price?: string;
 	minimumAge?: string;
 	maximumAge?: string;
+	minimumPerformers?: string;
+	maximumPerformers?: string;
 	performanceMinutes?: string;
 	capacity?: string;
 }
@@ -44,6 +48,7 @@ interface FieldErrors {
 function runValidation(
 	draft: FestivalClassFormDraft,
 	isCreate: boolean,
+	isCollaborative: boolean,
 ): FieldErrors {
 	const errors: FieldErrors = {};
 	if (isCreate) {
@@ -59,6 +64,14 @@ function runValidation(
 	const ageErrs = validateAges(draft.minimumAge, draft.maximumAge);
 	if (ageErrs?.minError) errors.minimumAge = ageErrs.minError;
 	if (ageErrs?.maxError) errors.maximumAge = ageErrs.maxError;
+	if (isCollaborative) {
+		const perfErrs = validatePerformers(
+			draft.minimumPerformers,
+			draft.maximumPerformers,
+		);
+		if (perfErrs?.minError) errors.minimumPerformers = perfErrs.minError;
+		if (perfErrs?.maxError) errors.maximumPerformers = perfErrs.maxError;
+	}
 	const minErr = validateMinutes(draft.performanceMinutes);
 	if (minErr) errors.performanceMinutes = minErr;
 	const piecesErr = validatePieces(draft.maximumPerformancePieces);
@@ -73,6 +86,13 @@ export function FestivalClassModal(props: FestivalClassModalProps) {
 		...props.initialDraft,
 	});
 	const [errors, setErrors] = createSignal<FieldErrors>({});
+
+	const isCollaborative = () =>
+		props.isCollaborative ??
+		Boolean(
+			props.activeSubtypes.find((s) => s.id === draft().classSubtypeId)
+				?.collaborative,
+		);
 
 	createEffect(() => {
 		if (props.isOpen) {
@@ -91,7 +111,11 @@ export function FestivalClassModal(props: FestivalClassModalProps) {
 
 	function handleSubmit(event: Event) {
 		event.preventDefault();
-		const errs = runValidation(draft(), props.mode === "create");
+		const errs = runValidation(
+			draft(),
+			props.mode === "create",
+			isCollaborative(),
+		);
 		setErrors(errs);
 		if (Object.keys(errs).length === 0) {
 			void props.onSave(draft());
@@ -252,6 +276,52 @@ export function FestivalClassModal(props: FestivalClassModalProps) {
 								</Show>
 							</label>
 						</div>
+						<Show when={isCollaborative()}>
+							<div class="form-grid-2col">
+								<label class="field">
+									<span>Minimum performers</span>
+									<input
+										type="number"
+										min="2"
+										step="1"
+										value={draft().minimumPerformers}
+										onInput={(e) =>
+											updateField(
+												"minimumPerformers",
+												Number.parseInt(e.currentTarget.value, 10) || 0,
+											)
+										}
+										aria-invalid={Boolean(errors().minimumPerformers)}
+									/>
+									<Show when={errors().minimumPerformers}>
+										<p class="field-error" role="alert">
+											{errors().minimumPerformers}
+										</p>
+									</Show>
+								</label>
+								<label class="field">
+									<span>Maximum performers</span>
+									<input
+										type="number"
+										min="2"
+										step="1"
+										value={draft().maximumPerformers}
+										onInput={(e) =>
+											updateField(
+												"maximumPerformers",
+												Number.parseInt(e.currentTarget.value, 10) || 0,
+											)
+										}
+										aria-invalid={Boolean(errors().maximumPerformers)}
+									/>
+									<Show when={errors().maximumPerformers}>
+										<p class="field-error" role="alert">
+											{errors().maximumPerformers}
+										</p>
+									</Show>
+								</label>
+							</div>
+						</Show>
 						<label class="field">
 							<span>Maximum performance pieces</span>
 							<select

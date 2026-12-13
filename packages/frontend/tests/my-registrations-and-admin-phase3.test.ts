@@ -7,6 +7,7 @@ import type {
 	FestivalClassConfigurationDto,
 	RegistrarEvidenceCategory,
 	RegistrarLookupEntryDto,
+	RegistrationCatalogValue,
 } from "@festival/common";
 import { createComponent, createSignal } from "solid-js";
 import {
@@ -47,6 +48,10 @@ const AdminBlockingDraftsPanel = await dom(
 const FestivalClassRegistrationsModal = await dom(
 	"components/FestivalClassRegistrationsModal.tsx",
 	"FestivalClassRegistrationsModal",
+);
+const AdminRegistrationAuditModal = await dom(
+	"pages/AdminRegistrationAuditModal.tsx",
+	"AdminRegistrationAuditModal",
 );
 const RegistrarLookupPage = await dom(
 	"pages/RegistrarLookupPage.tsx",
@@ -391,7 +396,18 @@ describe("FestivalClassRegistrationsModal", () => {
 	const classItem = {
 		id: "cls-1",
 		displayName: "Junior Piano",
+		organizationId: "org-1",
+		festivalId: "festival-1",
+		classSubtypeId: "solo",
+		divisionId: "piano",
+		minimumAge: 10,
+		maximumAge: 12,
 	} as FestivalClassConfigurationDto;
+	const classSubtypes = [
+		{ id: "solo", displayName: "Solo" },
+		{ id: "concerto", displayName: "Concerto", requiredSubtypeId: "solo" },
+	] as RegistrationCatalogValue[];
+	const concerto = { ...classItem, id: "cls-2", classSubtypeId: "concerto" };
 	const entry = (
 		id: string,
 		state: AdminClassRegistrationEntryDto["state"],
@@ -471,6 +487,8 @@ describe("FestivalClassRegistrationsModal", () => {
 				slug: "pafe",
 				festivalSlug: "spring",
 				classItem,
+				classes: [classItem],
+				classSubtypes,
 				idToken: "admin-token",
 				onClose: () => undefined,
 			}),
@@ -510,6 +528,104 @@ describe("FestivalClassRegistrationsModal", () => {
 			]);
 		} finally {
 			dispose();
+		}
+	});
+
+	it("checks a matching confirmed Solo before either admin promotion action", async () => {
+		installBrowserStubs("/org/pafe/admin/festivals/spring/classes");
+		const queued = entry("queued", "waitlist");
+		const response = (activeEntries: AdminClassRegistrationEntryDto[]) => ({
+			counts: {
+				waitlist: 1,
+				availableForRegistration: 0,
+				registered: 0,
+				withdrawn: 0,
+			},
+			activeEntries,
+			withdrawnEntries: [],
+			openOfferContacts: [],
+		});
+		const wrongAge = { ...classItem, id: "other-age", maximumAge: 13 };
+		let soloState: ClassRegistrationState = "available_for_registration";
+		const promoted: string[] = [];
+		apiMocks.listAdminClassRegistrations = async (_s, _f, id) => {
+			if (id === "cls-2") return response([queued]);
+			expect(id).toBe("cls-1");
+			return response([
+				entry("solo-other-child", "registered"),
+				entry("solo-same-child", soloState, { childId: queued.childId }),
+			]);
+		};
+		apiMocks.promoteAdminClassRegistration = async (_s, _f, id) => {
+			promoted.push(id);
+			return {};
+		};
+		apiMocks.promoteAdminRegistration = apiMocks.promoteAdminClassRegistration;
+		apiMocks.getAdminRegistrationClassContext = async () => ({
+			festivalClassId: concerto.id,
+			childId: queued.childId,
+		});
+		apiMocks.getRegistrationChangeLog = async () => ({ changeLogs: [] });
+		apiMocks.listFestivalClasses = async () => [classItem, concerto, wrongAge];
+		apiMocks.listFestivalClassSubtypes = async () => ({ classSubtypes });
+
+		const roster = mountInBoundary(() =>
+			createComponent(FestivalClassRegistrationsModal, {
+				isOpen: true,
+				slug: "pafe",
+				festivalSlug: "spring",
+				classItem: concerto,
+				classes: [classItem, concerto, wrongAge],
+				classSubtypes,
+				idToken: "admin-token",
+				onClose: () => undefined,
+			}),
+		);
+		const audit = mountInBoundary(() =>
+			createComponent(AdminRegistrationAuditModal, {
+				isOpen: true,
+				slug: "pafe",
+				festivalShortName: "spring",
+				registrationId: queued.id,
+				idToken: "admin-token",
+				onClose: () => undefined,
+			}),
+		);
+		const grantRosterOffer = () =>
+			fireClick(byTestId(roster.root, "grant-offer-queued"));
+		const grantAuditOffer = () => {
+			const form = must(
+				allEls(audit.root).find(
+					(el) =>
+						el.tag === "form" &&
+						textOf(el).includes("Promote Waitlist Entitlement"),
+				),
+				"audit promotion form",
+			);
+			(form.props.onSubmit as (event: { preventDefault: () => void }) => void)({
+				preventDefault: () => undefined,
+			});
+		};
+		try {
+			await flush();
+			grantRosterOffer();
+			grantAuditOffer();
+			await flush();
+			expect(promoted).toEqual([]);
+			const prerequisiteMessage = "Confirm the performer's Solo registration";
+			expect(textOf(roster.root)).toContain(prerequisiteMessage);
+			expect(textOf(audit.root)).toContain(prerequisiteMessage);
+
+			soloState = "registered";
+			grantRosterOffer();
+			grantAuditOffer();
+			await flush();
+			expect(promoted).toEqual([queued.id, queued.id]);
+			expect(roster.boundaryErrors).toEqual([]);
+			expect(audit.boundaryErrors).toEqual([]);
+		} finally {
+			roster.dispose();
+			audit.dispose();
 		}
 	});
 });

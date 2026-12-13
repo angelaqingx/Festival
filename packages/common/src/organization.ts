@@ -1,3 +1,6 @@
+import type { CatalogPrerequisiteWarning } from "./catalog-prerequisite-warnings.js";
+import type { CustomerChildNameParts } from "./customer.js";
+
 export const ORGANIZATION_ROLES = [
 	"Admin",
 	"Division Chair",
@@ -128,6 +131,8 @@ export interface FestivalClassConfiguration {
 	divisionId: string;
 	minimumAge: number;
 	maximumAge: number;
+	minimumPerformers: number;
+	maximumPerformers: number;
 	price: string;
 	maximumPerformancePieces: 1 | 2 | 3;
 	performanceMinutes: number;
@@ -137,6 +142,7 @@ export interface FestivalClassConfiguration {
 	shopifyVariantGid: string;
 	createdAtIso: string;
 	updatedAtIso: string;
+	prerequisiteWarning?: CatalogPrerequisiteWarning | null;
 }
 
 export interface FestivalChildRecord {
@@ -144,7 +150,9 @@ export interface FestivalChildRecord {
 	organizationId: string;
 	parentCustomerId: string;
 	displayName: string;
+	nameParts?: CustomerChildNameParts;
 	createdAtIso: string;
+	archivedAt?: string | null;
 }
 
 export interface FestivalChildAgeSnapshot {
