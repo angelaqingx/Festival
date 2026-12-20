@@ -20,6 +20,10 @@ const FestivalSchedulingCapacityPanel = await dom(
 	"pages/FestivalSchedulingCapacityPanel.tsx",
 	"FestivalSchedulingCapacityPanel",
 );
+const FestivalRoomAssignmentsPage = await dom(
+	"pages/FestivalRoomAssignmentsPage.tsx",
+	"FestivalRoomAssignmentsPage",
+);
 const ApiError = (await dom(
 	"lib/api/client.ts",
 	"ApiError",
@@ -28,7 +32,11 @@ const ApiError = (await dom(
 	status: number,
 ) => Error;
 
-afterEach(resetHarness);
+const originalFetch = globalThis.fetch;
+afterEach(() => {
+	globalThis.fetch = originalFetch;
+	resetHarness();
+});
 
 const hall = { id: "hall", name: "Hall", pianoConfigurations: [] };
 const catalogClass = {
@@ -173,15 +181,81 @@ describe("scheduling capacity stale save", () => {
 	});
 });
 
-describe("room assignments page wiring", () => {
-	it("applies a refreshed capacity to the grid and net-minutes summary", async () => {
-		const page = await Bun.file(
-			new URL("../src/pages/FestivalRoomAssignmentsPage.tsx", import.meta.url),
-		).text();
+it.each([
+	"conflict",
+	"summary",
+] as const)("keeps newer room hours when the %s response arrives last", async (delayedRequest) => {
+	installBrowserStubs("/org/slug/festival/f/admin/room-assignments");
+	const stale = capacityAt(1, "08:30");
+	const afterConflict = capacityAt(2, "09:00");
+	const latest = capacityAt(3, "09:30");
+	const conflictResponse = Promise.withResolvers<Response>();
+	const summaryResponse = Promise.withResolvers<Response>();
+	let reads = 0;
+	globalThis.fetch = (async (input, init) => {
+		if (!String(input).endsWith("/capacity"))
+			return Response.json(stale.schedule);
+		if (init?.method === "PUT")
+			return Response.json(
+				{ error: "Capacity settings changed." },
+				{ status: 409 },
+			);
 
-		expect(page).toContain(
-			"onRefresh={(latest) => mutateCapacitySummary(latest)}",
+		reads += 1;
+		if (reads === 1) return Response.json({}, { status: 500 });
+		if (reads === 2) return Response.json(stale);
+		if (reads === 3) return conflictResponse.promise;
+		if (reads === 4 && delayedRequest === "summary")
+			return summaryResponse.promise;
+		return Response.json(latest);
+	}) as typeof fetch;
+	const { root, boundaryErrors } = mountInBoundary(() =>
+		createComponent(FestivalRoomAssignmentsPage, {
+			app: {
+				isAdminMember: () => true,
+				firebaseUser: () => ({ getIdToken: async () => "token" }),
+			},
+			slug: "slug",
+			festivalSlug: "f",
+		}),
+	);
+	await flush();
+
+	const [dialog] = allEls(root)
+		.filter((el) => el.tag === "dialog")
+		.filter(
+			(el) =>
+				el.props["aria-labelledby"] === "scheduling-capacity-editor-title",
 		);
-		expect(page).toContain("capacity={capacityData()}");
+	Object.assign(dialog, { showModal: () => undefined, close: () => undefined });
+	const edit = byText(root, "button", "Edit festival default hours") as DNode;
+	(edit.props.onClick as (event: unknown) => void)({ currentTarget: edit });
+	await flush();
+
+	const form = allEls(dialog).find((el) => el.tag === "form") as DNode;
+	(form.props.onSubmit as (event: unknown) => void)({
+		preventDefault: () => undefined,
 	});
+	await flush();
+
+	const retry = byText(root, "button", "Retry minutes") as DNode;
+	(retry.props.onClick as () => void)();
+	await flush();
+
+	const grid = allEls(root).find(
+		(el) => el.props["aria-label"] === "Daily room assignments",
+	) as DNode;
+	if (delayedRequest === "conflict") {
+		expect(textOf(grid)).toContain("09:30");
+		conflictResponse.resolve(Response.json(afterConflict));
+	} else {
+		conflictResponse.resolve(Response.json(latest));
+		await flush();
+		expect(textOf(grid)).toContain("09:30");
+		summaryResponse.resolve(Response.json(afterConflict));
+	}
+	await flush();
+
+	expect(boundaryErrors).toEqual([]);
+	expect(textOf(grid)).toContain("09:30");
 });
