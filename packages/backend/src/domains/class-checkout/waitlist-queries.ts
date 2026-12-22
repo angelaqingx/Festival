@@ -12,6 +12,10 @@ import {
 } from "../class-registration/index.js";
 import { ABANDONED_CART_CLEARED } from "./checkout-execution-types.js";
 import type { SqlRunner } from "./registration-metadata-queries.js";
+import {
+	assertChildNotEnrolledTx,
+	assertClassWaitlistOpenTx,
+} from "./waitlist-guards.js";
 import type {
 	CreateOrReactivateWaitlistEntryParams,
 	CreateOrReactivateWaitlistEntryResult,
@@ -283,6 +287,7 @@ export async function createOrReactivateWaitlistEntryTx(
 		params.organizationId,
 		`${params.festivalClassId}:${params.childId}`,
 	]);
+	await assertChildNotEnrolledTx(tx, schema, params);
 	const activeRows = (await tx.unsafe(
 		`SELECT ${WAITLIST_SELECT_COLUMNS}
 		FROM ${schema}.class_registrations
@@ -316,6 +321,7 @@ export async function createOrReactivateWaitlistEntryTx(
 		},
 		"waitlist",
 	);
+	await assertClassWaitlistOpenTx(tx, schema, params);
 	return insertNewWaitlistEntryTx(tx, schema, params);
 }
 
